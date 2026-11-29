@@ -1,6 +1,7 @@
 namespace zbc;
 
 import Workspace.parser;
+import Workspace.imports;
 
 class ZbcTables {
     const BUILTIN = ["System", "Math", "File", "Directory", "Process", "Task"];
@@ -20,8 +21,8 @@ class Bundler {
             if ($s[0] !== ":Import") { continue; }
             $path = $s[2];
             if (in_array($path[0], ZbcTables.BUILTIN)) { continue; }
-            $key = join($path, ".");
-            $file = System.resolveImport($path, $dir);
+            $key = imports.display($path);
+            $file = imports.resolve($path, $dir);
             if ($file === null) { throw new Exception("nie znaleziono modułu " . $key . " (import w " . $dir . ")"); }
             if (has_key($this->mods, $key)) {
                 if ($this->files[$key] !== $file) {
