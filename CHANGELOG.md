@@ -1,5 +1,11 @@
 # Zmiany (wersja pozostaje 0.0.1)
 
+## Sesja „runtime wlinkowany w binarkę narzędzia”
+
+- Naprawa: `zzc: nie znaleziono Z-Sharp/runtime/native/zs_rt.c — ustaw ZS_HOME`. Przyczyna: `zs_root` zwracał `$ZS_HOME` (lub katalog z `Workspace`) bez sprawdzenia, czy leży w nim runtime, i nigdy nie sięgał po kopię wkompilowaną w binarkę.
+- `lib/rtroot.zsharp`: nowe `valid`, `materialize`, `resolve_ex`, `resolve`. Kolejność: `ZS_HOME` (walidowany) → `share/z-sharp` → kopia wkompilowana → `Workspace`. Zapis kopii: cache użytkownika, a przy błędzie `$TMPDIR` (`/tmp`).
+- zzc 0.3.0 (`--doctor`, `--keep-c`, `--clean-cache`), zsc i zst używają wspólnego `rtroot.resolve`.
+
 ## Sesja „samowystarczalne kompilatory, import plikowy”
 - **Std w binarkach**: `scripts/gen-embedded.sh` generuje `lib/embedded.zsharp` (stdlib + źródła runtime); linker używa wkompilowanego `Std.*`, gdy brak plików na dysku (ZS_STD / ZS_HOME/stdlib wciąż mają pierwszeństwo). `lib/rtroot.zsharp` zapisuje wkompilowany runtime do cache — zzc, zsc i zst działają bez Z-Sharp w systemie i bez ZS_HOME. zst: `scripts/gen-embedded.sh` → `src/embedded_zst.zsharp` (runtime js/php/rs/hlpp). Aktualność generowanych plików sprawdza `.github/workflows/check.yml`.
 - **import plikowy**: `import plik/modul;`, `./x`, `../x`, `"plik/modul"` — ścieżka względem katalogu importującego pliku, odróżniona od `import Workspace.x;` (manifest) i `Std.x`. Parser Z# i Rust, `lib/imports.zsharp` (linker, zbc), interpreter stage0; test `tests/m3/fileimport`. Interpreter: ten sam plik importowany różnymi ścieżkami ładuje się raz.
