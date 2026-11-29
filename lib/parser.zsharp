@@ -124,6 +124,32 @@ class Parser {
         return $v;
     }
 
+    # import: moduł (a.b.c) albo plik (a/b, ./a, ../a, "a/b") — zob. lib/imports.zsharp
+    func importPath() {
+        $t = $this->cur();
+        if ($t["kind"] === "str") {
+            $this->bump();
+            $s = $t["value"];
+            return [contains($s, "/") ? $s : "./" . $s];
+        }
+        $lead = "";
+        while ($this->isOp(".")) {
+            $dots = "";
+            while ($this->isOp(".")) { $this->bump(); $dots .= "."; }
+            if (!$this->eatOp("/")) { $this->fail("oczekiwano `/` po `" . $dots . "` w imporcie pliku"); }
+            $lead .= $dots . "/";
+        }
+        $first = $this->ident();
+        if ($lead === "" && !$this->isOp("/")) {
+            $v = [$first];
+            while ($this->eatOp(".")) { $v[] = $this->ident(); }
+            return $v;
+        }
+        $s = $lead . $first;
+        while ($this->eatOp("/")) { $s .= "/" . $this->ident(); }
+        return [$s];
+    }
+
     func stmt() {
         $line = $this->line();
         $t = $this->cur();
@@ -168,7 +194,7 @@ class Parser {
                 $this->expectOp(";");
                 return node("Echo", $line, $v);
             }
-            if ($x === "import") { $this->bump(); $p = $this->path(); $this->expectOp(";"); return node("Import", $line, $p); }
+            if ($x === "import") { $this->bump(); $p = $this->importPath(); $this->expectOp(";"); return node("Import", $line, $p); }
             if ($x === "namespace") { $this->bump(); $p = $this->path(); $this->expectOp(";"); return node("Namespace", $line, $p); }
             if ($x === "using") {
                 $this->bump();
