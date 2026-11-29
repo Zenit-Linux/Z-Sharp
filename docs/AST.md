@@ -17,3 +17,7 @@ Kanoniczny zapis: `(Rodzaj@linia pole ...)`, listy `[a b]`, brak `_`, napisy w c
 `IncDec target inc prefix` · `Ternary c then|_ else` · `Closure Func` · `Match subj [Arm [cond]|_ body]` · `Await e` · `InstanceOf e klasa`
 
 `Op`: Add Sub Mul Div Mod Pow Concat Eq NotEq Identical NotIdentical Lt Gt Le Ge And Or Xor Coalesce BitAnd BitOr BitXor Shl Shr.
+
+### Import
+`(Import@L [nazwy...])`: moduł — nazwy rozdzielone kropką w źródle (`Std.Json` → `["Std" "Json"]`); import **pliku** — jedna nazwa zawierająca `/`
+(`import ../lib/x;` → `["../lib/x"]`, `import "a/b";` → `["a/b"]`, `import "a";` → `["./a"]`). Zob. SPEC §9.2 i `lib/imports.zsharp`.
