@@ -6,6 +6,9 @@ import Workspace.closures;
 import Workspace.prelude;
 import Workspace.spreadlit;
 import Workspace.matchlit;
+import Workspace.syntaxlit;
+import Workspace.embedded;
+import Workspace.imports;
 
 ##
  * Linker modułów dla backendów natywnych: łączy program wejściowy i zaimportowane moduły Z# (same funkcje)
@@ -24,7 +27,7 @@ class Linker {
 
     func err($file, $line, $code, $msg) { $this->errors[] = [$line, $code, $msg, $file]; }
 
-    func prefixOf($path) { return join($path, "_"); }
+    func prefixOf($path) { return imports.prefix($path); }
 
     func dirOf($file) {
         $d = System.dirname($file);
@@ -57,12 +60,23 @@ class Linker {
         return $o;
     }
 
+    # źródło modułu: plik na dysku albo wkompilowana biblioteka standardowa ("<std>/nazwa.zsharp", zob. lib/embedded.zsharp)
+    func readSource($file) {
+        if (starts_with($file, "<std>/")) {
+            $n = substr($file, 6, strlen($file) - 6 - 7);
+            $src = embedded.std_source($n);
+            if ($src === null) { throw new Exception("brak wkompilowanego modułu Std." . $n); }
+            return $src;
+        }
+        return File.read($file);
+    }
+
     # ładuje moduł (raz); zwraca jego opis albo null
     func loadModule($file, $path, $fromFile, $line) {
         if (has_key($this->loaded, $file)) { return $this->loaded[$file]; }
-        if (($this->active[$file] ?? false)) { $this->err($fromFile, $line, "E0106", "cykliczny import " . join($path, ".")); return null; }
+        if (($this->active[$file] ?? false)) { $this->err($fromFile, $line, "E0106", "cykliczny import " . imports.display($path)); return null; }
         $this->active[$file] = true;
-        try { $ast = parser.parse(File.read($file)); }
+        try { $ast = parser.parse($this->readSource($file)); }
         catch (Exception $e) { $this->err($file, 0, "E0106", "błąd składni modułu: " . $e->getMessage()); $this->active[$file] = false; return null; }
         $prefix = $this->prefixOf($path);
         $funcs = [];
@@ -79,8 +93,10 @@ class Linker {
                 $stmts[] = $s;
             } else if ($k === ":ClassStmt") {
                 $stmts[] = $this->rw($s, $prefix, $funcs, $aliases);
+            } else if ($k === ":Extern") {
+                $stmts[] = $s;
             } else if ($k !== ":Import" && $k !== ":Namespace") {
-                $this->err($file, $s[1], "E0106", "moduł natywny może zawierać tylko funkcje, klasy, import i namespace (instrukcja " . substr($k, 1) . ")");
+                $this->err($file, $s[1], "E0106", "moduł natywny może zawierać tylko funkcje, klasy, extern, import i namespace (instrukcja " . substr($k, 1) . ")");
             }
         }
         $this->active[$file] = false;
@@ -97,10 +113,12 @@ class Linker {
             if ($s[0] !== ":Import") { continue; }
             $path = $s[2];
             if (in_array($path[0], builtin_modules())) { continue; }
-            $f = System.resolveImport($path, $this->dirOf($file));
-            if ($f === null) { $this->err($file, $s[1], "E0106", "nie znaleziono modułu " . join($path, ".")); continue; }
+            $f = imports.resolve($path, $this->dirOf($file));
+            # Std.* bez plików na dysku (ZS_STD / ZS_HOME/stdlib): wkompilowana kopia — kompilator nie wymaga Z-Sharp w systemie
+            if ($f === null && count($path) === 2 && $path[0] === "Std" && embedded.std_source(lower($path[1])) !== null) { $f = "<std>/" . lower($path[1]) . ".zsharp"; }
+            if ($f === null) { $this->err($file, $s[1], "E0106", imports.isFile($path) ? "nie znaleziono pliku " . $path[0] . " (.zsharp/.zs względem katalogu importującego pliku)" : "nie znaleziono modułu " . join($path, ".")); continue; }
             $m = $this->loadModule($f, $path, $file, $s[1]);
-            if ($m !== null) { $aliases[$path[count($path) - 1]] = $m; }
+            if ($m !== null) { $aliases[imports.alias($path)] = $m; }
         }
         return $aliases;
     }
@@ -127,7 +145,9 @@ func link($ast, $file) {
     $all = [];
     foreach ($lk->out as $s) { $all[] = $s; }
     foreach ($main as $s) { $all[] = $s; }
-    $all = prelude_pass($all);
+    $sl = syntaxlit.desugar($all);
+    foreach ($sl["errors"] as $e) { $lk->errors[] = [$e[0], $e[1], $e[2], $file]; }
+    $all = prelude_pass($sl["ast"]);
     $all = spreadlit.desugar($all);
     $all = matchlit.desugar($all);
     $ds = classes.desugar($all);
