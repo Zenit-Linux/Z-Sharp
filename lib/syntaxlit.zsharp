@@ -1,0 +1,134 @@
+namespace syntaxlit;
+
+import Workspace.parser;
+
+##
+ * Brakujące konstrukcje składni w backendach natywnych — przepisywane na istniejące (przed lib/classes.zsharp):
+ *
+ *   await $x                      =>  $x                   (model synchroniczny, jak interpreter stage0)
+ *   using R as $v { ... }         =>  $v = R; try { ... } finally { if ($v instanceof K1 || ...) { $v->close(); } }
+ *                                     (K1... = klasy, które definiują metodę close(); zgodnie z stage0: close() tylko jeśli istnieje)
+ *   func f() { func g() {...} }   =>  g podniesiona na najwyższy poziom pod własną nazwą
+ *                                     (w stage0 zagnieżdżona deklaracja też tworzy funkcję globalną; kolizja nazw → błąd)
+##
+
+func closeClasses($ast) {
+    $out = [];
+    foreach ($ast as $s) {
+        if ($s[0] !== ":ClassStmt") { continue; }
+        $c = $s[2];
+        foreach ($c[9] as $m) {
+            if ($m[2][2] === "close" && !$m[3]) { $out[] = $c[2]; }
+        }
+    }
+    return $out;
+}
+
+class Pass {
+    public $closers = [];
+    public $hoisted = [];
+    public $errors = [];
+    public $known = [];     # nazwy funkcji najwyższego poziomu
+
+    func usingNode($n) {
+        $line = $n[1];
+        $var = $n[3];
+        $res = $this->rw($n[2]);
+        $body = $this->rw($n[4]);
+        $out = [[":Expr", $line, [":Assign", $line, [":Var", $line, $var], $res]]];
+        $cond = null;
+        foreach ($this->closers as $k) {
+            $t = [":InstanceOf", $line, [":Var", $line, $var], $k];
+            $cond = $cond === null ? $t : [":Binary", $line, "Or", $cond, $t];
+        }
+        if ($cond === null) {
+            foreach ($body as $b) { $out[] = $b; }
+            return $out;
+        }
+        $close = [":If", $line, $cond, [[":Expr", $line, [":Call", $line, [":Prop", $line, [":Var", $line, $var], "close"], []]]], null];
+        $out[] = [":Try", $line, $body, [], [$close]];
+        return $out;
+    }
+
+    # lista instrukcji: `using` rozwija się w kilka instrukcji, zagnieżdżone func są wyrzucane do $hoisted
+    func stmts($list, $nested) {
+        $out = [];
+        foreach ($list as $s) {
+            if (parser.isNode($s) && $s[0] === ":Using") {
+                foreach ($this->usingNode($s) as $x) { $out[] = $x; }
+            } else if (parser.isNode($s) && $s[0] === ":FuncStmt" && $nested) {
+                $f = $s[2];
+                $name = $f[2];
+                if (has_key($this->known, $name)) { $this->errors[] = [$s[1], "E0101", "zagnieżdżona funkcja " . $name . " koliduje z funkcją o tej samej nazwie"]; continue; }
+                $this->known[$name] = true;
+                $f[5] = $this->stmts($f[5], true);
+                $s[2] = $f;
+                $this->hoisted[] = $s;
+            } else {
+                $out[] = $this->rw($s);
+            }
+        }
+        return $out;
+    }
+
+    func rw($x) {
+        if (parser.isNode($x)) {
+            if ($x[0] === ":Await") { return $this->rw($x[2]); }
+            if ($x[0] === ":FuncStmt") {
+                $f = $x[2];
+                $f[5] = $this->stmts($f[5], true);
+                $x[2] = $f;
+                return $x;
+            }
+            if ($x[0] === ":Func") {
+                # domknięcie / metoda: ciało może zawierać using; zagnieżdżone `func` zostają (zgłosi je ir)
+                $x[5] = $this->stmts($x[5], false);
+                return $x;
+            }
+            $o = [$x[0], $x[1]];
+            for ($i = 2; $i < count($x); $i++) {
+                $v = $x[$i];
+                if (is_array($v) && !parser.isNode($v) && $this->isStmtList($x[0], $i)) { $o[] = $this->stmts($v, false); }
+                else { $o[] = $this->rw($v); }
+            }
+            return $o;
+        }
+        if (is_array($x)) {
+            $o = [];
+            foreach ($x as $k => $v) { $o[$k] = $this->rw($v); }
+            return $o;
+        }
+        return $x;
+    }
+
+    # które pola węzłów są listami instrukcji (a nie wyrażeń)
+    func isStmtList($kind, $i) {
+        if ($kind === ":Block") { return $i === 2; }
+        if ($kind === ":If") { return $i === 3 || $i === 4; }
+        if ($kind === ":While") { return $i === 3; }
+        if ($kind === ":DoWhile") { return $i === 2; }
+        if ($kind === ":For") { return $i === 5; }
+        if ($kind === ":Foreach") { return $i === 5; }
+        if ($kind === ":Try") { return $i === 2 || $i === 4; }
+        if ($kind === ":Catch") { return $i === 4; }
+        if ($kind === ":Case") { return $i === 3; }
+        if ($kind === ":Using") { return $i === 4; }
+        return false;
+    }
+}
+
+##
+ * Zwraca ["ast" => nowa lista instrukcji, "errors" => [[linia, kod, tekst]...]].
+##
+func desugar($ast) {
+    $p = new Pass();
+    $p->closers = closeClasses($ast);
+    foreach ($ast as $s) { if ($s[0] === ":FuncStmt") { $p->known[$s[2][2]] = true; } }
+    $out = [];
+    foreach ($ast as $s) {
+        if ($s[0] === ":Using") { foreach ($p->usingNode($s) as $x) { $out[] = $x; } }
+        else { $out[] = $p->rw($s); }
+    }
+    foreach ($p->hoisted as $h) { $out[] = $h; }
+    return ["ast" => $out, "errors" => $p->errors];
+}
