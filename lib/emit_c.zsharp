@@ -199,6 +199,7 @@ class Emitter {
                 for ($i = $n; $i < count($f["params"]); $i++) { $a[] = $this->expr($f["params"][$i][4]); }
                 return $this->callWith("f_" . $name, $a);
             }
+            if (has_key($this->ir["externs"] ?? [], $name)) { return $this->externCall($name, $list); }
             return $this->builtin($name, $list);
         }
         $m = $callee[2][2];
@@ -207,6 +208,50 @@ class Emitter {
         if ($m === "System" && $f === "exit") { return $this->callWith("s_exit", count($a) > 0 ? $a : ["zv_int(0)"]); }
         if ($m === "Process" && count($a) === 1) { $a[] = "zv_null()"; }
         return $this->callWith("m_" . $m . "_" . $f, $a);
+    }
+
+    # wywołanie funkcji z `extern "lib" { ... }`: argumenty obliczane lewa->prawa, konwersja V -> typ C (zx_i/zx_f/zx_s),
+    # wynik C -> V; semantyka jak w interpreterze stage0 (zob. zenitd/docs/EXTERN.md): int = int64_t, string = const char *
+    func externCall($name, $list) {
+        $x = $this->ir["externs"][$name];
+        $a = $this->args($list, false);
+        $decl = "";
+        $conv = [];
+        $i = 0;
+        foreach ($a as $e) {
+            $n = $this->t("x");
+            $decl .= "V " . $n . " = " . $e . "; ";
+            $kind = $i < count($x["params"]) ? $x["params"][$i] : "i";
+            $conv[] = "zx_" . $kind . "(" . $n . ", \"" . $this->cesc($name) . "\", " . ($i + 1) . ")";
+            $i++;
+        }
+        $r = "zxf_" . $name . "(" . join($conv, ", ") . ")";
+        if ($x["ret"] === "s") { $p = $this->t("p"); return "({ " . $decl . "const char *" . $p . " = " . $r . "; " . $p . " ? zv_str(" . $p . ") : zv_null(); })"; }
+        if ($x["ret"] === "f") { return "({ " . $decl . "zv_float(" . $r . "); })"; }
+        if ($x["ret"] === "v") { return "({ " . $decl . $r . "; zv_null(); })"; }
+        return "({ " . $decl . "zv_int(" . $r . "); })";
+    }
+
+    func externProtos() {
+        $ir = $this->ir;
+        $out = [];
+        if (count($ir["extern_order"] ?? []) === 0) { return $out; }
+        $out[] = "/* extern: konwersje V -> C; prototypy z etykietami asm (bez kolizji z <stdio.h> itp.) */";
+        $out[] = "static const char *zx_s(V v, const char *fn, int n) { if (v.tag == ZS_NULL) return 0; if (v.tag == ZS_STR) return v.u.s->d; zs_die(\"extern `%s`: argument %d ma być napisem, jest %s\", fn, n, zv_tn(v)); }";
+        $out[] = "static int64_t zx_i(V v, const char *fn, int n) { if (v.tag == ZS_INT || v.tag == ZS_BOOL) return v.u.i; if (v.tag == ZS_NULL) return 0; if (v.tag == ZS_FLOAT) return (int64_t)v.u.f; zs_die(\"extern `%s`: argument %d ma być liczbą, jest %s\", fn, n, zv_tn(v)); }";
+        $out[] = "static double zx_f(V v, const char *fn, int n) { if (v.tag == ZS_FLOAT) return v.u.f; if (v.tag == ZS_INT || v.tag == ZS_BOOL) return (double)v.u.i; if (v.tag == ZS_NULL) return 0.0; zs_die(\"extern `%s`: argument %d ma być liczbą, jest %s\", fn, n, zv_tn(v)); }";
+        $ct = ["i" => "int64_t", "f" => "double", "s" => "const char *"];
+        foreach ($ir["extern_order"] as $name) {
+            $x = $ir["externs"][$name];
+            $ps = [];
+            foreach ($x["params"] as $k) { $ps[] = $ct[$k]; }
+            if ($x["variadic"]) { if (count($ps) > 0) { $ps[] = "..."; } }
+            $ret = $x["ret"] === "v" ? "void" : $ct[$x["ret"]];
+            $plist = ($x["variadic"] && count($x["params"]) === 0) ? "" : (count($ps) > 0 ? join($ps, ", ") : "void");
+            $out[] = "extern " . $ret . " zxf_" . $name . "(" . $plist . ") __asm__(\"" . $name . "\");";
+        }
+        $out[] = "";
+        return $out;
     }
 
     func builtin($name, $list) {
@@ -682,6 +727,7 @@ class Emitter {
         $c = [];
         $c[] = "/* wygenerowane przez zsc (backend C, Z# 0.0.1) — nie edytuj */";
         $c[] = "#include \"zs_native.h\"";
+        foreach ($this->externProtos() as $l) { $c[] = $l; }
         $c[] = "static V S[" . (count($this->strs) > 0 ? count($this->strs) : 1) . "];";
         $c[] = "static void zs_strings_init(void) {";
         foreach ($this->strs as $i => $s) { $c[] = "    S[" . $i . "] = zv_strn(\"" . $this->cesc($s) . "\", " . strlen($s) . ");"; }
