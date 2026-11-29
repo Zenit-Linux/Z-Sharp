@@ -407,16 +407,22 @@ Kropka oddziela kolejne poziomy ścieżki modułu.
 
 ### 9.2. Import pliku
 
+Import **pliku** używa ścieżki z ukośnikami i jest czymś innym niż import modułu (`Workspace.x`, `Std.x`, `Math`):
+
 ```php
-import Utils.file;
-import Database.connection;
-import Graphics.renderer;
+import plik/modul;          # plik/modul.zsharp (potem .zs) obok importującego pliku
+import ./Utils/file;        # jawnie względem katalogu importującego pliku
+import ../shared/common;    # katalog wyżej
+import "Database/connection";   # to samo w postaci napisu (bez `/` => ./nazwa)
 ```
 
-Proponowana konwencja mapowania:
-- `import Math;` — wyszukanie modułu `Math` zgodnie z regułami resolvera;
-- `import Network.Http;` — moduł `Http` wewnątrz `Network`;
-- `import Utils.file;` — plik/moduł `file.zs` w katalogu `Utils`.
+Reguły:
+- ścieżka plikowa jest zawsze liczona od katalogu **importującego pliku** (nie od cwd, nie przez `Z#.toml`); próbowane rozszerzenia: `.zsharp`, `.zs`;
+- w kodzie moduł jest dostępny pod nazwą pliku bez katalogu i rozszerzenia: `import plik/modul;` → `modul.funkcja()`;
+- `import Workspace.x;` to członek workspace z manifestu `Z#.toml` (niezależnie od położenia pliku), `import Std.x;` to biblioteka
+  standardowa (wkompilowana w kompilatory natywne), `import Utils.file;` (kropki) — moduł szukany jak plik względem katalogu, cwd i `ZS_PATH`;
+- w AST import plikowy to jedna nazwa zawierająca `/` (`(Import@1 ["../shared/common"])`), moduł — nazwy bez `/`;
+- ten sam plik zaimportowany różnymi ścieżkami jest ładowany raz.
 
 ### 9.3. Przykładowa struktura projektu
 
