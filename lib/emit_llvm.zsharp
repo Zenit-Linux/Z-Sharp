@@ -379,6 +379,7 @@ class LlEmitter {
                 for ($i = $n; $i < count($f["params"]); $i++) { $a[] = $this->expr($f["params"][$i][4]); }
                 return $this->vcall("f_" . $name, $a);
             }
+            if (has_key($this->ir["externs"] ?? [], $name)) { return $this->externCall($name, $list); }
             return $this->builtin($name, $list);
         }
         $m = $callee[2][2];
@@ -387,6 +388,58 @@ class LlEmitter {
         if ($m === "System" && $f === "exit") { return $this->doExit($a); }
         if ($m === "Process" && count($a) === 1) { $a[] = $this->nullv(); }
         return $this->vcall("m_" . $m . "_" . $f, $a);
+    }
+
+    # wywołanie funkcji z `extern "lib" { ... }`: V -> i64/double/ptr (zs_x_*), wołanie symbolu C, wynik -> V
+    func externCall($name, $list) {
+        $x = $this->ir["externs"][$name];
+        $regs = $this->argRegs($list, false);
+        $parts = [];
+        $i = 0;
+        foreach ($regs as $r) {
+            $kind = $i < count($x["params"]) ? $x["params"][$i] : "i";
+            $rty = $kind === "s" ? "ptr" : ($kind === "f" ? "double" : "i64");
+            $c = $this->rt("zs_x_" . $kind, $rty, [["V", $r], ["ptr", $this->cstr($name)], ["i32", "" . ($i + 1)]]);
+            $parts[] = $rty . " " . $c;
+            $i++;
+        }
+        $cty = ["i" => "i64", "f" => "double", "s" => "ptr", "v" => "void"];
+        $fixed = [];
+        foreach ($x["params"] as $k) { $fixed[] = $cty[$k]; }
+        $sig = $x["variadic"] ? " (" . join($fixed, ", ") . (count($fixed) > 0 ? ", " : "") . "...)" : "";
+        $ret = $cty[$x["ret"]];
+        if ($x["ret"] === "v") {
+            $this->line("call void" . $sig . " @\"" . $name . "\"(" . join($parts, ", ") . ")");
+            return $this->nullv();
+        }
+        $res = $this->r();
+        $this->line($res . " = call " . $ret . $sig . " @\"" . $name . "\"(" . join($parts, ", ") . ")");
+        if ($x["ret"] === "s") { return $this->rt("zs_x_rs", "V", [["ptr", $res]]); }
+        if ($x["ret"] === "f") {
+            $bits = $this->r();
+            $this->line($bits . " = bitcast double " . $res . " to i64");
+            return $this->mkv(3, $bits);
+        }
+        return $this->mkv(2, $res);
+    }
+
+    func externDecls() {
+        $out = [];
+        $ir = $this->ir;
+        if (count($ir["extern_order"] ?? []) === 0) { return $out; }
+        $out[] = "declare ptr @zs_x_s(i64, i64, ptr, i32)";
+        $out[] = "declare i64 @zs_x_i(i64, i64, ptr, i32)";
+        $out[] = "declare double @zs_x_f(i64, i64, ptr, i32)";
+        $out[] = "declare { i64, i64 } @zs_x_rs(ptr)";
+        $cty = ["i" => "i64", "f" => "double", "s" => "ptr", "v" => "void"];
+        foreach ($ir["extern_order"] as $name) {
+            $x = $ir["externs"][$name];
+            $ps = [];
+            foreach ($x["params"] as $k) { $ps[] = $cty[$k]; }
+            if ($x["variadic"]) { $ps[] = "..."; }
+            $out[] = "declare " . $cty[$x["ret"]] . " @\"" . $name . "\"(" . join($ps, ", ") . ")";
+        }
+        return $out;
     }
 
     func doExit($a) {
@@ -1054,6 +1107,7 @@ class LlEmitter {
         $o[] = "target triple = \"" . $triple . "\"";
         $o[] = "";
         foreach ($this->decls() as $d) { $o[] = $d; }
+        foreach ($this->externDecls() as $d) { $o[] = $d; }
         $o[] = "attributes #0 = { returns_twice }";
         $o[] = "";
         $sc = count($this->strList) > 0 ? count($this->strList) : 1;
