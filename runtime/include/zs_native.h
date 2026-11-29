@@ -46,6 +46,12 @@ int64_t zv_i(V v);
 int zv_truthy(V v);
 const char *zv_tn(V v);
 
+/* ── extern "lib": konwersje argumentów i wyników ── */
+const char *zs_x_s(V v, const char *fn, int n);
+int64_t zs_x_i(V v, const char *fn, int n);
+double zs_x_f(V v, const char *fn, int n);
+V zs_x_rs(const char *p);
+
 /* ── tablice ── */
 V zv_arr_new(int64_t cap);
 int64_t zs_array_len(V a);
