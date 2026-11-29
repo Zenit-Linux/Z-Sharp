@@ -45,11 +45,85 @@ class Lowerer {
     public $funcs;
     public $order;
     public $errors;
+    public $externs;        # nazwa => ["name","lib","params" => [rodzaje: i|f|s],"ret" => i|f|s|v,"variadic" => bool,"line"]
+    public $externOrder;
+    public $libs;           # biblioteki z `extern "x" {...}` w kolejności deklaracji
+    public $allowExtern;
 
     public func __construct() {
         $this->funcs = [];
         $this->order = [];
         $this->errors = [];
+        $this->externs = [];
+        $this->externOrder = [];
+        $this->libs = [];
+        $this->allowExtern = false;
+    }
+
+    # ── extern "lib" { func f(int $a, string $s): int; } ──
+    # Rodzaj typu C: s = const char *, f = double, i = int64_t (liczby całkowite, bool, wskaźniki jako liczby), v = void (tylko wynik)
+    func externKind($types, $isRet) {
+        $kind = "i";
+        foreach ($types as $t) {
+            if (in_array($t, ["string", "String"])) { $kind = "s"; }
+            else if (in_array($t, ["float", "Float", "double"])) { if ($kind !== "s") { $kind = "f"; } }
+            else if (in_array($t, ["void", "Void"]) && $isRet) { if ($kind === "i") { $kind = "v"; } }
+            else if (in_array($t, ["int", "Int", "bool", "Bool", "null", "mixed"])) { }
+            else { return null; }
+        }
+        return $kind;
+    }
+
+    func collectExterns($ast) {
+        foreach ($ast as $s) {
+            if ($s[0] !== ":Extern") { continue; }
+            $line = $s[1];
+            if (!$this->allowExtern) {
+                $this->err($line, "E0101", "instrukcja Extern niedostępna w tym backendzie (extern obsługują zzc, zsc/zsi i zst z celami c, cpp, rust; cele js i php nie mają dostępu do libc)");
+                continue;
+            }
+            $lib = $s[2];
+            if (!in_array($lib, $this->libs)) { $this->libs[] = $lib; }
+            foreach ($s[3] as $it) {
+                $name = $it[2];
+                $kinds = [];
+                $variadic = false;
+                $bad = false;
+                foreach ($it[3] as $p) {
+                    if ($p[5]) { $variadic = true; continue; }
+                    $k = $this->externKind($p[3], false);
+                    if ($k === null || $k === "v") {
+                        $this->err($line, "E0108", "extern " . $name . ": typ parametru $" . $p[2] . " niedostępny (dozwolone: int, bool, float, string)");
+                        $bad = true;
+                    }
+                    $kinds[] = $k;
+                }
+                $ret = count($it[4]) === 0 ? "i" : $this->externKind($it[4], true);
+                if ($ret === null) {
+                    $this->err($line, "E0108", "extern " . $name . ": typ wyniku niedostępny (dozwolone: int, bool, float, string, void)");
+                    $bad = true;
+                }
+                if ($bad) { continue; }
+                if (count($kinds) > 8) {
+                    $this->err($line, "E0104", "extern " . $name . ": co najwyżej 8 stałych argumentów");
+                    continue;
+                }
+                $sig = ["name" => $name, "lib" => $lib, "params" => $kinds, "ret" => $ret, "variadic" => $variadic, "line" => $line];
+                if (has_key($this->externs, $name)) {
+                    $old = $this->externs[$name];
+                    if (join($old["params"], "") !== join($kinds, "") || $old["ret"] !== $ret || $old["variadic"] !== $variadic) {
+                        $this->err($line, "E0101", "extern " . $name . " zadeklarowany ponownie z inną sygnaturą");
+                    }
+                    continue;
+                }
+                if (has_key($this->funcs, $name)) {
+                    $this->err($line, "E0101", "extern " . $name . " koliduje z funkcją użytkownika o tej samej nazwie");
+                    continue;
+                }
+                $this->externs[$name] = $sig;
+                $this->externOrder[] = $name;
+            }
+        }
     }
 
     func err($line, $code, $msg) { $this->errors[] = [$line, $code, $msg]; }
@@ -234,6 +308,13 @@ class Lowerer {
                 if ($n < $min || $n > count($f["params"])) {
                     $this->err($line, "E0104", "funkcja " . $name . " oczekuje " . ($min === count($f["params"]) ? $min : $min . ".." . count($f["params"])) . " argumentów, podano " . $n);
                 }
+            } else if (has_key($this->externs, $name)) {
+                $x = $this->externs[$name];
+                $fixed = count($x["params"]);
+                if ($n < $fixed || (!$x["variadic"] && $n > $fixed)) {
+                    $this->err($line, "E0104", "extern " . $name . " oczekuje " . $fixed . ($x["variadic"] ? " lub więcej" : "") . " argumentów, podano " . $n);
+                }
+                if ($n > 8) { $this->err($line, "E0104", "extern " . $name . ": co najwyżej 8 argumentów w wywołaniu"); }
             } else if (has_key(IrTables.BUILTINS, $name)) {
                 $ar = IrTables.BUILTINS[$name];
                 if ($n < $ar[0] || ($ar[1] >= 0 && $n > $ar[1])) { $this->err($line, "E0104", "funkcja wbudowana " . $name . ": zła liczba argumentów (" . $n . ")"); }
@@ -275,8 +356,15 @@ class Lowerer {
 ##
  * Zwraca IR dla listy instrukcji (wynik parser.parse).
 ##
-func lower($ast) {
+func lower($ast) { return lower_ex($ast, false); }
+
+##
+ * To samo co lower, ale z `$allowExtern` = true akceptuje `extern "lib" { func ...; }` (backend C / zzc):
+ * wynik zawiera dodatkowo "externs", "extern_order" i "libs".
+##
+func lower_ex($ast, $allowExtern) {
     $lw = new Lowerer();
+    $lw->allowExtern = $allowExtern;
     $top = [];
     # 1) deklaracje funkcji (aby wywołania w przód były znane)
     foreach ($ast as $s) {
@@ -291,14 +379,15 @@ func lower($ast) {
             $lw->order[] = $name;
         }
     }
+    $lw->collectExterns($ast);
     # 2) walidacja i lokalne
     foreach ($ast as $s) {
         $k = $s[0];
-        if ($k === ":FuncStmt" || $k === ":Namespace") { continue; }
+        if ($k === ":FuncStmt" || $k === ":Namespace" || $k === ":Extern") { continue; }
         if ($k === ":Import") {
             $path = $s[2];
             if (!in_array($path[0], ["System", "Math", "File", "Directory", "Process"])) {
-                $lw->errors[] = [$s[1], "E0106", "import " . join($path, ".") . ": moduły Z# nie są jeszcze obsługiwane w backendzie natywnym 0.0.1 (użyj `zsc build --emit zbc`)"];
+                $lw->errors[] = [$s[1], "E0106", "import " . ($path[0] === null ? "" : (contains($path[0], "/") ? $path[0] : join($path, "."))) . ": moduły Z# nie są jeszcze obsługiwane w backendzie natywnym 0.0.1 (użyj `zsc build --emit zbc`)"];
             }
             continue;
         }
@@ -318,7 +407,8 @@ func lower($ast) {
     $toploc = $lw->collectAny($top, []);
     $callsMain = false;
     foreach ($top as $s) { if ($lw->topCallsMain($s)) { $callsMain = true; } }
-    return ["funcs" => $lw->funcs, "order" => $lw->order, "top" => $top, "top_has_try" => $lw->containsTry($top), "toplocals" => $toploc, "calls_main" => $callsMain, "errors" => $lw->errors];
+    return ["funcs" => $lw->funcs, "order" => $lw->order, "top" => $top, "top_has_try" => $lw->containsTry($top), "toplocals" => $toploc, "calls_main" => $callsMain, "errors" => $lw->errors,
+            "externs" => $lw->externs, "extern_order" => $lw->externOrder, "libs" => $lw->libs];
 }
 
 ##
@@ -334,6 +424,7 @@ func report($ir) {
         $out[] = "  locals: " . join($f["locals"], ", ");
         $out[] = "  stmts: " . count($f["body"]);
     }
+    foreach ($ir["extern_order"] ?? [] as $name) { $x = $ir["externs"][$name]; $out[] = "extern " . $name . "(" . join($x["params"], "") . ($x["variadic"] ? "..." : "") . "):" . $x["ret"] . " [" . $x["lib"] . "]"; }
     $out[] = "top: " . count($ir["top"]) . " instrukcji, locals: " . join($ir["toplocals"], ", ");
     $out[] = "main: " . (has_key($ir["funcs"], "main") ? ($ir["calls_main"] ? "wywołane jawnie" : "wywoływane automatycznie") : "brak");
     return join($out, "\n");
