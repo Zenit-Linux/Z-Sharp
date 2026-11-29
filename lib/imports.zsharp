@@ -1,0 +1,60 @@
+namespace imports;
+
+##
+ * Rodzaje importów (węzeł Import = lista nazw `path`):
+ *
+ *   import Math;  import Std.Json;  import Workspace.parser;     — moduł: nazwy rozdzielone kropką; Workspace.x przez Z#.toml,
+ *                                                                  Std.x biblioteka standardowa, reszta jak plik względem katalogu
+ *   import plik/modul;  import ./a/b;  import ../lib/x;           — PLIK: ścieżka z `/`, względem katalogu importującego pliku
+ *   import "plik/modul";                                          — to samo w postaci napisu (bez `/` => `./nazwa`)
+ *
+ * Import plikowy ma w AST jedną nazwę zawierającą `/` (np. ["../lib/x"]); moduł — nazwy bez `/`.
+ * Workspace i plik to różne rzeczy: Workspace.x szuka członka workspace w manifeście Z#.toml (niezależnie od położenia pliku),
+ * plik/modul zawsze wskazuje konkretny plik obok importującego (.zsharp, potem .zs).
+##
+
+func isFile($path) { return count($path) === 1 && contains($path[0], "/"); }
+
+func isWorkspace($path) { return !isFile($path) && count($path) >= 2 && $path[0] === "Workspace"; }
+
+func isStd($path) { return !isFile($path) && count($path) === 2 && $path[0] === "Std"; }
+
+# nazwa pod jaką moduł jest widoczny w kodzie: ostatni segment (dla pliku: nazwa bez katalogu i rozszerzenia)
+func alias($path) {
+    if (!isFile($path)) { return $path[count($path) - 1]; }
+    $parts = split($path[0], "/");
+    $n = $parts[count($parts) - 1];
+    if (ends_with($n, ".zsharp")) { return substr($n, 0, strlen($n) - 7); }
+    if (ends_with($n, ".zs")) { return substr($n, 0, strlen($n) - 3); }
+    return $n;
+}
+
+# tekst do komunikatów: Std.Json albo ../lib/x
+func display($path) { return isFile($path) ? $path[0] : join($path, "."); }
+
+# prefiks funkcji modułu w połączonym programie (moduły plikowe z przedrostkiem f_, by nie kolidowały z modułami o tej samej nazwie)
+func prefix($path) {
+    if (!isFile($path)) { return join($path, "_"); }
+    $o = "f_";
+    foreach (chars($path[0]) as $c) { $o .= is_alnum($c) ? $c : "_"; }
+    return $o;
+}
+
+# plik źródłowy importu plikowego względem katalogu $dir albo null
+func resolveFile($path, $dir) {
+    $spec = $path[0];
+    $base = starts_with($spec, "/") ? $spec : $dir . "/" . $spec;
+    if (ends_with($base, ".zsharp") || ends_with($base, ".zs")) { return File.exists($base) ? $base : null; }
+    foreach ([".zsharp", ".zs"] as $ext) {
+        if (File.exists($base . $ext)) { return $base . $ext; }
+    }
+    return null;
+}
+
+##
+ * Rozwiązuje dowolny import do pliku: plikowy względem $dir, moduł przez System.resolveImport (Workspace, Std, katalogi, ZS_PATH).
+##
+func resolve($path, $dir) {
+    if (isFile($path)) { return resolveFile($path, $dir); }
+    return System.resolveImport($path, $dir);
+}
