@@ -1,5 +1,28 @@
 # Zmiany (wersja pozostaje 0.0.1)
 
+## Sesja „samowystarczalne kompilatory, import plikowy”
+- **Std w binarkach**: `scripts/gen-embedded.sh` generuje `lib/embedded.zsharp` (stdlib + źródła runtime); linker używa wkompilowanego `Std.*`, gdy brak plików na dysku (ZS_STD / ZS_HOME/stdlib wciąż mają pierwszeństwo). `lib/rtroot.zsharp` zapisuje wkompilowany runtime do cache — zzc, zsc i zst działają bez Z-Sharp w systemie i bez ZS_HOME. zst: `scripts/gen-embedded.sh` → `src/embedded_zst.zsharp` (runtime js/php/rs/hlpp). Aktualność generowanych plików sprawdza `.github/workflows/check.yml`.
+- **import plikowy**: `import plik/modul;`, `./x`, `../x`, `"plik/modul"` — ścieżka względem katalogu importującego pliku, odróżniona od `import Workspace.x;` (manifest) i `Std.x`. Parser Z# i Rust, `lib/imports.zsharp` (linker, zbc), interpreter stage0; test `tests/m3/fileimport`. Interpreter: ten sam plik importowany różnymi ścieżkami ładuje się raz.
+
+## Sesja „LLVM-C API przez extern”
+- **runtime/llvm/zsllvm.c** + **scripts/build-zsllvm.sh**: most do LLVM-C (nagłówki llvm-c 21): emisja obj/asm/bc (`LLVMRunPasses`, `LLVMTargetMachineEmitToFile`) i ORC LLJIT.
+- **runtime/native/zs_rt.c**: forwardery `zs_llvm_*` (dlopen mostu; brak LLVM nie psuje runtime). Linkowanie z `-ldl` (zzc, zsc, zst c).
+- **zsc**: nowy `src/llvmapi.zsharp` (`extern "c"`), backend LLVM-C API z automatycznym fallbackiem na opt/llc/clang (`--llvm-api`, `--no-llvm-api`, `ZS_LLVM_API`, `--llvm-shim`), polecenie `zsc jit` (ORC w procesie), `zsc toolchain` pokazuje aktywny backend.
+- **zsi 0.2.0**: `--orc` / `--jit` / `ZSI_ORC=1` — JIT w procesie przez `zsc jit`; bez API wraca do kompilacji z cache.
+- **docs/LLVM_API.md**. Zweryfikowane na LLVM 18 (nie 21).
+
+## Sesja „extern w backendzie C, naprawa strony”
+- **lib/ir**: `lower_ex($ast, true)` akceptuje `extern "lib" { func f(int $a, string $s): int; }` (typy `int/bool/float/string`, wynik także `void`, parametr `...$x` = variadic); `lower($ast)` jak dotąd odrzuca `extern`. Wynik IR zawiera `externs`, `extern_order`, `libs`. Funkcja `extern` przesłania wbudowaną o tej samej nazwie.
+- **lib/emit_c**: wywołania `extern` → wrappery `zx_i/zx_f/zx_s` + prototypy z etykietami `__asm__` (bez kolizji z nagłówkami libc); semantyka jak w stage0 (`int` = `int64_t`, `string` = `const char *`, `null` ↔ `NULL`).
+- **lib/emit_llvm** + **runtime** (`zs_x_i/f/s/rs` w `zs_rt.c`, `zs_native.h`): `extern` także w backendzie LLVM (zsc, zsi). **zsc**: `ir.lower_ex`, `-l<lib>` przy linkowaniu. **zsi** korzysta z tego przez zsc.
+- **zst**: `extern` w celach c (przez emit_c), cpp i rust (`flat.zsharp`; rust: `#[link(name=..)] extern "C"`); cele js/php odrzucają `extern` jawnym błędem (brak dostępu do libc); poprawione wyszukiwanie `zs_runtime.hlpp` (cel cpp).
+- **tests/run_conformance.sh** (brakował; wołają go testy narzędzi): 12 programów × zsc, zzc, stage0, zst-{c,cpp,rust,js} — 0 błędów.
+- **lib/link**: moduły mogą zawierać `extern`; nowy pass `lib/syntaxlit.zsharp`.
+- **lib/syntaxlit** (nowy): `await $x` → `$x`; `using R as $v { }` → `try/finally` z `close()` (jeśli klasa je definiuje); zagnieżdżone `func` podnoszone na najwyższy poziom.
+- **zzc 0.2.0**: używa `lower_ex`, dokłada `-l<lib>` dla `extern "lib"`; testy `extern libc` i `using/await/func zagnieżdżone`. `zenitd` kompiluje się natywnie.
+- **stage0/Cargo.toml**: zależność `zs-runtime` (nazwa pakietu), `cargo build` znów działa.
+- **strona**: dodane `website/scripts/build.mjs` i `test.mjs` (brakowały), `dist/app.js` + `dist/app.css` (IIFE, działa z `file://`, dokumenty wbudowane), poprawiony workflow `build-docs.yml`.
+
 ## Sesja „niezależność od stage0”
 - **bootstrap**: `bootstrap/bootstrap.sh` — stage0 (ziarno `c|ll|js|php`) → stage1..stage4, identyczny LLVM IR i binarki, narzędzia natywne, test zgodności. Rust niepotrzebny.
 - **zsc**: wyłącznie backend LLVM >= 21 (`opt`→`llc`→linker), moduł `llvmtool`, wykrywanie/wymuszanie wersji, cache obiektu runtime, emisje `exe/obj/asm/bc/ll/ir/zbc`, `-O*`, `--target`; usunięta ścieżka C.
