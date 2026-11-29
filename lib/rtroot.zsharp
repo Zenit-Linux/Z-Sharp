@@ -1,0 +1,61 @@
+namespace rtroot;
+
+import Workspace.embedded;
+
+##
+ * Katalog „root” Z-Sharp z wkompilowanych źródeł runtime (zs_rt.c, zs_native.h): kompilatory (zzc, zsc, zst) działają
+ * bez Z-Sharp w systemie. Pliki są zapisywane raz do cache (z-sharp/rt-<suma>) i używane jak zwykły $ZS_HOME.
+##
+
+func cacheBase() {
+    $x = System.env("XDG_CACHE_HOME");
+    if ($x !== null && $x !== "") { return $x . "/z-sharp"; }
+    $h = System.env("HOME");
+    if ($h !== null && $h !== "") { return $h . "/.cache/z-sharp"; }
+    return (System.env("TMPDIR") ?? "/tmp") . "/z-sharp-cache";
+}
+
+func mkdirs($path) {
+    if (Directory.exists($path)) { return; }
+    $cur = starts_with($path, "/") ? "" : ".";
+    foreach (split($path, "/") as $p) {
+        if ($p === "") { continue; }
+        $cur = $cur . "/" . $p;
+        if (!Directory.exists($cur)) { Directory.create($cur); }
+    }
+}
+
+func checksum($files) {
+    $h = 5381;
+    foreach ($files as $name => $text) {
+        $h = ($h * 33 + strlen($text)) % 1000000007;
+        $n = strlen($text);
+        for ($i = 0; $i < $n; $i += 97) { $h = ($h * 33 + ord(substr($text, $i, 1))) % 1000000007; }
+    }
+    return $h;
+}
+
+##
+ * Zwraca katalog z runtime/native/zs_rt.c i runtime/include/zs_native.h albo null przy błędzie zapisu.
+##
+func root() {
+    $files = embedded.rt_files();
+    $dir = cacheBase() . "/rt-" . System.version() . "-" . checksum($files);
+    $ok = true;
+    foreach ($files as $rel => $text) {
+        $p = $dir . "/" . $rel;
+        if (File.exists($p) && strlen(File.read($p)) === strlen($text)) { continue; }
+        $ok = false;
+    }
+    if ($ok) { return $dir; }
+    try {
+        foreach ($files as $rel => $text) {
+            $p = $dir . "/" . $rel;
+            mkdirs(System.dirname($p));
+            $tmp = $p . "." . System.pid() . ".tmp";
+            File.write($tmp, $text);
+            File.rename($tmp, $p);
+        }
+    } catch (Exception $e) { return null; }
+    return $dir;
+}
