@@ -228,6 +228,26 @@ V zv_strn(const char *p, int64_t n) { ZStr *s = mkstr(n); if (n) memcpy(s->d, p,
 V zv_str(const char *p) { return zv_strn(p, (int64_t)strlen(p)); }
 int64_t zv_i(V v) { return v.u.i; }
 
+/* extern "lib" { ... } — konwersje V <-> C (backend LLVM; backend C generuje własne wersje inline) */
+const char *zs_x_s(V v, const char *fn, int n) {
+    if (v.tag == ZS_NULL) return 0;
+    if (v.tag == ZS_STR) return v.u.s->d;
+    zs_die("extern `%s`: argument %d ma być napisem, jest %s", fn, n, zv_tn(v));
+}
+int64_t zs_x_i(V v, const char *fn, int n) {
+    if (v.tag == ZS_INT || v.tag == ZS_BOOL) return v.u.i;
+    if (v.tag == ZS_NULL) return 0;
+    if (v.tag == ZS_FLOAT) return (int64_t)v.u.f;
+    zs_die("extern `%s`: argument %d ma być liczbą, jest %s", fn, n, zv_tn(v));
+}
+double zs_x_f(V v, const char *fn, int n) {
+    if (v.tag == ZS_FLOAT) return v.u.f;
+    if (v.tag == ZS_INT || v.tag == ZS_BOOL) return (double)v.u.i;
+    if (v.tag == ZS_NULL) return 0.0;
+    zs_die("extern `%s`: argument %d ma być liczbą, jest %s", fn, n, zv_tn(v));
+}
+V zs_x_rs(const char *p) { return p ? zv_str(p) : zv_null(); }
+
 const char *zv_tn(V v) {
     if (v.tag == ZS_FN) return "function";
     if (v.tag == ZS_OBJ) return obj_canon(v.u.p)->cls->d;
@@ -1144,3 +1164,31 @@ V m_System_fromBytes(V a) {
     }
     V r = utf8_lossy(buf, x->n); free(buf); return r;
 }
+
+/* ── most do LLVM-C (libzsllvm.so, runtime/llvm/zsllvm.c): ładowany dynamicznie, więc zs_rt nie zależy od LLVM ──
+ * Z# woła te funkcje przez `extern "c"` (zsc-main/src/llvmapi.zsharp). Brak biblioteki => zs_llvm_open zwraca 0. */
+#include <dlfcn.h>
+static void *zl_h;
+static const char *(*zl_version)(void);
+static const char *(*zl_triple)(void);
+static const char *(*zl_error)(void);
+static const char *(*zl_emit)(const char *, const char *, int64_t, int64_t, const char *);
+static int64_t (*zl_jit)(const char *, const char *, const char *);
+int64_t zs_llvm_open(const char *path) {
+    if (zl_h) return 1;
+    void *h = dlopen(path && *path ? path : "libzsllvm.so", RTLD_NOW | RTLD_LOCAL);
+    if (!h) return 0;
+    zl_version = (const char *(*)(void))dlsym(h, "zsllvm_version");
+    zl_triple = (const char *(*)(void))dlsym(h, "zsllvm_triple");
+    zl_error = (const char *(*)(void))dlsym(h, "zsllvm_error");
+    zl_emit = (const char *(*)(const char *, const char *, int64_t, int64_t, const char *))dlsym(h, "zsllvm_emit");
+    zl_jit = (int64_t (*)(const char *, const char *, const char *))dlsym(h, "zsllvm_jit");
+    if (!zl_version || !zl_triple || !zl_error || !zl_emit || !zl_jit) { dlclose(h); return 0; }
+    zl_h = h;
+    return 1;
+}
+const char *zs_llvm_version(void) { return zl_h ? zl_version() : 0; }
+const char *zs_llvm_triple(void) { return zl_h ? zl_triple() : 0; }
+const char *zs_llvm_error(void) { return zl_h ? zl_error() : "libzsllvm nie jest załadowana"; }
+const char *zs_llvm_emit(const char *ll, const char *triple, int64_t level, int64_t kind, const char *out) { return zl_h ? zl_emit(ll, triple, level, kind, out) : "libzsllvm nie jest załadowana"; }
+int64_t zs_llvm_jit(const char *ll, const char *rtobj, const char *args) { return zl_h ? zl_jit(ll, rtobj, args) : -100; }
