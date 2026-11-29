@@ -36,11 +36,15 @@ func checksum($files) {
 }
 
 ##
- * Zwraca katalog z runtime/native/zs_rt.c i runtime/include/zs_native.h albo null przy błędzie zapisu.
+ * Czy katalog wygląda na pełny „root” Z-Sharp (ma źródło runtime i nagłówek).
 ##
-func root() {
-    $files = embedded.rt_files();
-    $dir = cacheBase() . "/rt-" . System.version() . "-" . checksum($files);
+func valid($dir) {
+    if ($dir === null || $dir === "") { return false; }
+    return File.exists($dir . "/runtime/native/zs_rt.c") && File.exists($dir . "/runtime/include/zs_native.h");
+}
+
+# zapis wkompilowanych plików do $dir (null przy błędzie); istniejące, kompletne pliki są pomijane
+func materialize($dir, $files) {
     $ok = true;
     foreach ($files as $rel => $text) {
         $p = $dir . "/" . $rel;
@@ -57,5 +61,55 @@ func root() {
             File.rename($tmp, $p);
         }
     } catch (Exception $e) { return null; }
-    return $dir;
+    return valid($dir) ? $dir : null;
 }
+
+##
+ * Zwraca katalog z runtime/native/zs_rt.c i runtime/include/zs_native.h albo null przy błędzie zapisu.
+ * Źródła pochodzą z KOPII WKOMPILOWANEJ W BINARKĘ narzędzia; zapis najpierw do cache użytkownika,
+ * a gdy ten jest niedostępny (np. brak $HOME, system plików tylko do odczytu) — do katalogu tymczasowego.
+##
+func root() {
+    $files = embedded.rt_files();
+    $name = "rt-" . System.version() . "-" . checksum($files);
+    $r = materialize(cacheBase() . "/" . $name, $files);
+    if ($r !== null) { return $r; }
+    $tmp = System.env("TMPDIR");
+    if ($tmp === null || $tmp === "") { $tmp = "/tmp"; }
+    $who = System.env("USER") ?? "u";
+    return materialize($tmp . "/z-sharp-rt-" . $who . "-" . $name, $files);
+}
+
+##
+ * Wspólne wyszukiwanie runtime dla zsc / zst / zzc. Zwraca ["root" => katalog|null, "source" => skąd, "notes" => [...]].
+ * Kolejność (każdy kandydat jest WALIDOWANY — nigdy nie zwracamy katalogu bez zs_rt.c i zs_native.h):
+ *   1. $ZS_HOME (jawne nadpisanie; niepoprawny jest pomijany z uwagą, a nie powoduje błędu)
+ *   2. <binarka>/../share/z-sharp lub <binarka>/share/z-sharp (instalacja)
+ *   3. kopia wkompilowana w binarkę (embedded) — działa bez Z-Sharp w systemie
+ *   4. Workspace.cli rozwiązane względem skryptu (drzewo źródeł Z-Sharp)
+##
+func resolve_ex($scriptDir) {
+    $notes = [];
+    $env = System.env("ZS_HOME");
+    if ($env !== null && $env !== "") {
+        if (valid($env)) { return ["root" => $env, "source" => "ZS_HOME", "notes" => $notes]; }
+        $notes[] = "ZS_HOME=" . $env . " nie zawiera runtime/native/zs_rt.c i runtime/include/zs_native.h — pomijam";
+    }
+    $d = $scriptDir;
+    if (!starts_with($d, "/")) { $d = (System.env("PWD") ?? ".") . "/" . $d; }
+    foreach ([$d . "/../share/z-sharp", $d . "/share/z-sharp"] as $c) {
+        if (valid($c)) { return ["root" => $c, "source" => "share", "notes" => $notes]; }
+    }
+    $e = root();
+    if ($e !== null) { return ["root" => $e, "source" => "embedded", "notes" => $notes]; }
+    $notes[] = "nie udało się zapisać wkompilowanego runtime (cache ani katalog tymczasowy)";
+    $f = System.resolveImport(["Workspace", "cli"], $scriptDir);
+    if ($f !== null) {
+        $w = System.dirname(System.dirname($f));
+        if (valid($w)) { return ["root" => $w, "source" => "workspace", "notes" => $notes]; }
+        $notes[] = "katalog Workspace " . $w . " nie zawiera runtime";
+    }
+    return ["root" => null, "source" => "none", "notes" => $notes];
+}
+
+func resolve($scriptDir) { return resolve_ex($scriptDir)["root"]; }
