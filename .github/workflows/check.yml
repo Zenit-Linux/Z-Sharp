@@ -1,1 +1,11 @@
-
+name: check
+on:
+  push:
+  pull_request:
+jobs:
+  embedded:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Wkompilowane źródła (Std + runtime) aktualne
+        run: scripts/gen-embedded.sh --check
