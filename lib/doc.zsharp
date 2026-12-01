@@ -1,0 +1,167 @@
+namespace doc;
+
+import Workspace.lexer;
+
+##
+ * zdoc (rdzeń): dokumentacja z komentarzy blokowych poprzedzających deklaracje.
+ *   extract($src)  => ["module" => nazwa|null, "intro" => tekst|"", "items" => [item...]]
+ *   item = ["kind" => "func"|"class"|"trait"|"interface"|"const", "name", "sig" => nagłówek, "doc" => tekst, "line", "members" => [item...]]
+ *   markdown($info, $title, $file)  => tekst Markdown
+ * Komentarz dokumentacyjny musi stać bezpośrednio przed deklaracją. Pierwszy komentarz w pliku, po którym nie ma deklaracji
+ * (albo który poprzedza `namespace`), jest opisem modułu. Linie `@param`, `@return` zostają w treści.
+##
+
+func cleanDoc($text) {
+    $t = $text;
+    if (starts_with($t, "##")) { $t = substr($t, 2); }
+    if (ends_with($t, "##")) { $t = substr($t, 0, strlen($t) - 2); }
+    $out = [];
+    foreach (split($t, "\n") as $l) {
+        $l = trim($l);
+        if (starts_with($l, "* ")) { $l = substr($l, 2); }
+        else if ($l === "*") { $l = ""; }
+        $out[] = $l;
+    }
+    while (count($out) > 0 && $out[0] === "") { $out = array_slice($out, 1); }
+    while (count($out) > 0 && $out[count($out) - 1] === "") { $out = array_slice($out, 0, count($out) - 1); }
+    return join($out, "\n");
+}
+
+func isOp($t, $s) { return $t["kind"] === "op" && $t["text"] === $s; }
+
+# nagłówek: tekst źródła od tokenu $i do (bez) pierwszego `{` albo `;` na poziomie nawiasów 0
+func signature($src, $toks, $i) {
+    $n = count($toks);
+    $depth = 0;
+    $j = $i;
+    while ($j < $n) {
+        $t = $toks[$j];
+        if ($t["kind"] === "eof") { break; }
+        if ($depth === 0 && ($t["text"] === "{" || $t["text"] === ";") && $t["kind"] === "op") { break; }
+        if ($t["kind"] === "op" && ($t["text"] === "(" || $t["text"] === "[")) { $depth++; }
+        if ($t["kind"] === "op" && ($t["text"] === ")" || $t["text"] === "]")) { $depth--; }
+        $j++;
+    }
+    $a = $toks[$i]["start"];
+    $b = $toks[$j - 1]["end"];
+    $s = substr($src, $a, $b - $a);
+    $s = replace($s, "\n", " ");
+    while (contains($s, "  ")) { $s = replace($s, "  ", " "); }
+    return trim($s);
+}
+
+func startsDecl($t) {
+    if ($t["kind"] !== "kw" && !($t["kind"] === "ident" && $t["text"] === "function")) { return false; }
+    $x = $t["text"];
+    return $x === "func" || $x === "function" || $x === "class" || $x === "trait" || $x === "interface" || $x === "const" || $x === "abstract";
+}
+
+func extract($src) {
+    $src = replace($src, "\r\n", "\n");
+    $toks = lexer.tokenize($src, false);
+    $n = count($toks);
+    $info = ["module" => null, "intro" => "", "items" => []];
+    $pending = null;
+    $depth = 0;
+    $cls = null;           # indeks w $info["items"] bieżącej klasy
+    $clsDepth = 0;
+    $firstDoc = true;
+    $preamble = false;     # po namespace/import pierwszy komentarz w pliku opisuje moduł, a nie następną deklarację
+    $i = 0;
+    while ($i < $n) {
+        $t = $toks[$i];
+        if ($t["kind"] === "eof") { break; }
+        if ($t["kind"] === "doc") {
+            if ($firstDoc && $preamble && $depth === 0) {
+                $info["intro"] = cleanDoc($t["text"]);
+                $firstDoc = false;
+                $i++;
+                continue;
+            }
+            $pending = ["text" => cleanDoc($t["text"]), "line" => $t["line"]];
+            $i++;
+            continue;
+        }
+        if ($t["kind"] === "kw" && $t["text"] === "namespace" && $depth === 0) {
+            if ($pending !== null && $firstDoc) { $info["intro"] = $pending["text"]; }
+            $pending = null;
+            $j = $i + 1;
+            $name = [];
+            while ($j < $n && !isOp($toks[$j], ";") && $toks[$j]["kind"] !== "eof") { if ($toks[$j]["kind"] === "ident") { $name[] = $toks[$j]["text"]; } $j++; }
+            $info["module"] = join($name, ".");
+            $i = $j + 1;
+            if ($info["intro"] !== "") { $firstDoc = false; }
+            $preamble = true;
+            continue;
+        }
+        if ($t["kind"] === "kw" && $t["text"] === "import" && $depth === 0) { $preamble = true; }
+        if (startsDecl($t) && ($depth === 0 || ($cls !== null && $depth === $clsDepth + 1))) {
+            # pomiń modyfikatory na początku deklaracji (abstract, public...)
+            $j = $i;
+            while ($j < $n && ($toks[$j]["text"] === "abstract" || $toks[$j]["text"] === "public" || $toks[$j]["text"] === "private" || $toks[$j]["text"] === "protected" || $toks[$j]["text"] === "static" || $toks[$j]["text"] === "final")) { $j++; }
+            $k = $toks[$j];
+            $kind = $k["text"] === "function" ? "func" : $k["text"];
+            if ($kind === "func" || $kind === "class" || $kind === "trait" || $kind === "interface" || $kind === "const") {
+                $nameTok = $toks[$j + 1] ?? null;
+                if ($nameTok !== null && $nameTok["kind"] === "ident") {
+                    $item = ["kind" => $kind, "name" => $nameTok["text"], "sig" => signature($src, $toks, $i), "doc" => $pending === null ? "" : $pending["text"], "line" => $t["line"], "members" => []];
+                    $private = false;
+                    $m = $i;
+                    while ($m < $j) { if ($toks[$m]["text"] === "private") { $private = true; } $m++; }
+                    if (!$private) {
+                        if ($depth === 0) {
+                            $info["items"][] = $item;
+                            if ($kind === "class" || $kind === "trait" || $kind === "interface") { $cls = count($info["items"]) - 1; $clsDepth = 0; }
+                        } else {
+                            $it = $info["items"][$cls];
+                            $it["members"][] = $item;
+                            $info["items"][$cls] = $it;
+                        }
+                    }
+                }
+            }
+            $pending = null;
+            $firstDoc = false;
+            $i++;
+            continue;
+        }
+        if ($t["kind"] === "op") {
+            if ($t["text"] === "{" || $t["text"] === "(" || $t["text"] === "[") { $depth++; }
+            else if ($t["text"] === "}" || $t["text"] === ")" || $t["text"] === "]") {
+                $depth--;
+                if ($depth <= $clsDepth && $cls !== null && $t["text"] === "}") { $cls = null; }
+            }
+        }
+        $i++;
+    }
+    if ($info["intro"] === "" && $info["module"] === null && $pending !== null && count($info["items"]) === 0) { $info["intro"] = $pending["text"]; }
+    return $info;
+}
+
+func memberLine($m) {
+    $s = "- `" . $m["sig"] . "`";
+    if ($m["doc"] !== "") { $first = split($m["doc"], "\n")[0]; $s = $s . " — " . $first; }
+    return $s;
+}
+
+func markdown($info, $title = "", $file = "") {
+    $out = [];
+    $head = $title !== "" ? $title : ($info["module"] !== null ? $info["module"] : $file);
+    $out[] = "# " . $head;
+    if ($file !== "") { $out[] = ""; $out[] = "_Plik: `" . $file . "`_"; }
+    if ($info["intro"] !== "") { $out[] = ""; $out[] = $info["intro"]; }
+    foreach ($info["items"] as $it) {
+        $out[] = "";
+        $out[] = "## " . $it["kind"] . " `" . $it["name"] . "`";
+        $out[] = "";
+        $out[] = "```zsharp";
+        $out[] = $it["sig"];
+        $out[] = "```";
+        if ($it["doc"] !== "") { $out[] = ""; $out[] = $it["doc"]; }
+        if (count($it["members"]) > 0) {
+            $out[] = "";
+            foreach ($it["members"] as $m) { $out[] = memberLine($m); }
+        }
+    }
+    return join($out, "\n") . "\n";
+}
