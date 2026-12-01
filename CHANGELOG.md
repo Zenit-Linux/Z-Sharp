@@ -1,5 +1,15 @@
 # Zmiany (wersja pozostaje 0.0.1)
 
+## Sesja „interpreter zsi, widoczność, gzip, Unicode, watch”
+- **Rozszerzenie plików**: Z# używa wyłącznie `.zsharp` (wszędzie: kompilatory, testy, dokumentacja). **zpm usunięty**.
+- **Widoczność** (`lib/visibility.zsharp`, błędy **E0150** private / **E0151** protected): egzekwowana w linkerze (zsc, zzc, zst, zsi). Parser zapisuje modyfikator jako dodatkowy ostatni element węzłów Prop/Method (tylko gdy nie-public). Dla `$obj->x` o nieznanym typie błąd tylko wtedy, gdy WSZYSTKIE deklaracje nazwy są niedostępne (zachowawczo). Stałe klas nie mają jeszcze widoczności. `zlint` Z001/Z002 uzupełnia sprawdzanie. Testy: `tests/errors/*`, `tests/conformance/visibility`, `scripts/run-errors.sh`.
+- **zsi 0.3.0 — prawdziwy interpreter**: `lib/interp.zsharp` (tree-walk po IR; bez zsc i bez kompilatora) + `lib/interp_rt.zsharp` (GENEROWANY przez `scripts/gen-interp-rt.py` z tabel `lib/ir.zsharp`; `--check` w CI). `zsi plik.zsharp` = interpreter; `zsi --jit` = ORC JIT (LLVM) przez `zsc jit`, tryb ścisły (kod 3 bez LLVM-C API; `ZSI_JIT_FALLBACK=1` wraca do AOT); `--native` = dawny AOT z cache. `extern` tylko w `--jit/--native`. `scripts/build-zsllvm.sh` buduje `libzsllvm`.
+- **Runtime**: `System.stdinRead` także w zst (js/php/rust/cpp); `File.readBytes/writeBytes`; `zs_obj_peek` (odczyt bez dup, mniej kopii COW).
+- **Std.Gzip** (`stdlib/gzip.zsharp`): deflate (LZ77 + stałe Huffmana), inflate (stored/fixed/dynamic), gzip, zlib, pliki; dane binarne jako tablice bajtów.
+- **Std.Unicode** (`stdlib/unicode.zsharp`): punkty kodowe UTF-8, upper/lower/title/fold (łacina, greka, cyrylica, ormiański, pełna szerokość), kategorie, szerokość kolumn terminala, padLeft/padRight. Bez NFC/NFD.
+- **Tryb watch**: `Sh.snapshot/changed/watch` (polling mtime+rozmiar), `ztest --watch [--interval MS] [--max-runs N]`.
+- Nowe repozytoria narzędzi: zfmt, zlint, ztest, zdoc, zls.
+
 ## Sesja „runtime wlinkowany w binarkę narzędzia”
 
 - Naprawa: `zzc: nie znaleziono Z-Sharp/runtime/native/zs_rt.c — ustaw ZS_HOME`. Przyczyna: `zs_root` zwracał `$ZS_HOME` (lub katalog z `Workspace`) bez sprawdzenia, czy leży w nim runtime, i nigdy nie sięgał po kopię wkompilowaną w binarkę.
