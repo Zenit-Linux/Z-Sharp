@@ -5,9 +5,184 @@ namespace embedded;
  * Biblioteka standardowa (Std.*) i źródła runtime wkompilowane w kompilatory.
 ##
 
-func std_names() { return ["base64", "csv", "hash", "json", "net", "os", "path", "random", "regex", "text", "time", "toml"]; }
+func std_names() { return ["args", "base64", "csv", "gzip", "hash", "json", "log", "net", "os", "path", "random", "regex", "sh", "suse", "test", "text", "time", "toml", "unicode"]; }
 
 func std_source($name) {
+    if ($name === "args") { return 'namespace Args;
+
+import Std.Os;
+
+##
+ * Std.Args — parser argumentów wiersza poleceń (opcje długie/krótkie, flagi, wartości, `--`, pozycyjne) i generator `--help`.
+ *   parse($spec, $argv = null), usage($spec)
+ * $spec = [
+ *   "name" => "narzedzie", "version" => "0.1.0", "summary" => "krótki opis", "positional" => "PLIK...",
+ *   "options" => [
+ *     ["long" => "write", "short" => "w", "flag" => true, "help" => "zapisz zmiany"],
+ *     ["long" => "indent", "short" => "i", "value" => "N", "default" => "4", "help" => "szerokość wcięcia"],
+ *     ["long" => "exclude", "short" => "x", "value" => "GLOB", "multiple" => true, "help" => "pomiń"],
+ *     ["long" => "out", "value" => "PLIK", "required" => true]
+ *   ]
+ * ]
+ * Wynik: ["opts" => [long => wartość], "args" => [pozycyjne], "rest" => [po `--`], "help" => bool, "version" => bool].
+ * Flagi domyślnie false, opcje z "multiple" => tablica. Obsługiwane: --dlugi, --dlugi=wartosc, --dlugi wartosc, -k, -kvalue,
+ * -k value, zgrupowane flagi -abc, `--no-flaga` dla flag, `-` jako argument pozycyjny.
+ * Błąd użytkownika => Exception z komunikatem po polsku (zwykle: wypisz go i usage()).
+##
+
+func findLong($spec, $name) {
+    foreach ($spec["options"] as $o) { if ($o["long"] === $name) { return $o; } }
+    return null;
+}
+
+func findShort($spec, $c) {
+    foreach ($spec["options"] as $o) { if (has_key($o, "short") && $o["short"] === $c) { return $o; } }
+    return null;
+}
+
+func isFlag($o) { return has_key($o, "flag") && $o["flag"]; }
+func isMulti($o) { return has_key($o, "multiple") && $o["multiple"]; }
+
+func store($res, $o, $value) {
+    $k = $o["long"];
+    if (isMulti($o)) {
+        $cur = $res["opts"][$k];
+        $cur[] = $value;
+        $res["opts"][$k] = $cur;
+    } else {
+        $res["opts"][$k] = $value;
+    }
+    return $res;
+}
+
+func convert($o, $text) {
+    if (has_key($o, "type")) {
+        if ($o["type"] === "int") {
+            if (!is_digit(substr($text, 0, 1)) && !(strlen($text) > 1 && substr($text, 0, 1) === "-")) { throw new Exception("opcja --" . $o["long"] . " wymaga liczby, jest: " . $text); }
+            return intval($text);
+        }
+    }
+    return $text;
+}
+
+func parse($spec, $argv = null) {
+    if ($argv === null) { $argv = Os.args(); }
+    if (!has_key($spec, "options")) { $spec["options"] = []; }
+    $res = ["opts" => [], "args" => [], "rest" => [], "help" => false, "version" => false];
+    foreach ($spec["options"] as $o) {
+        if (isFlag($o)) { $res["opts"][$o["long"]] = false; }
+        else if (isMulti($o)) { $res["opts"][$o["long"]] = []; }
+        else { $res["opts"][$o["long"]] = has_key($o, "default") ? $o["default"] : null; }
+    }
+    $n = count($argv);
+    $i = 0;
+    while ($i < $n) {
+        $a = $argv[$i];
+        $i++;
+        if ($a === "--") {
+            while ($i < $n) { $res["rest"][] = $argv[$i]; $i++; }
+            break;
+        }
+        if (starts_with($a, "--")) {
+            $body = substr($a, 2);
+            $eq = index_of($body, "=");
+            $name = $eq >= 0 ? substr($body, 0, $eq) : $body;
+            $val = $eq >= 0 ? substr($body, $eq + 1) : null;
+            if ($name === "help") { $res["help"] = true; continue; }
+            if ($name === "version" && has_key($spec, "version")) { $res["version"] = true; continue; }
+            $o = findLong($spec, $name);
+            if ($o === null && starts_with($name, "no-")) {
+                $o2 = findLong($spec, substr($name, 3));
+                if ($o2 !== null && isFlag($o2)) { $res["opts"][$o2["long"]] = false; continue; }
+            }
+            if ($o === null) { throw new Exception("nieznana opcja: --" . $name); }
+            if (isFlag($o)) {
+                if ($val !== null) { throw new Exception("opcja --" . $name . " nie przyjmuje wartości"); }
+                $res["opts"][$o["long"]] = true;
+                continue;
+            }
+            if ($val === null) {
+                if ($i >= $n) { throw new Exception("opcja --" . $name . " wymaga wartości"); }
+                $val = $argv[$i];
+                $i++;
+            }
+            $res = store($res, $o, convert($o, $val));
+            continue;
+        }
+        if (strlen($a) > 1 && starts_with($a, "-")) {
+            $j = 1;
+            $len = strlen($a);
+            while ($j < $len) {
+                $c = substr($a, $j, 1);
+                $j++;
+                if ($c === "h") { $res["help"] = true; continue; }
+                $o = findShort($spec, $c);
+                if ($o === null) { throw new Exception("nieznana opcja: -" . $c); }
+                if (isFlag($o)) { $res["opts"][$o["long"]] = true; continue; }
+                if ($j < $len) {
+                    $val = substr($a, $j);
+                    $j = $len;
+                } else {
+                    if ($i >= $n) { throw new Exception("opcja -" . $c . " wymaga wartości"); }
+                    $val = $argv[$i];
+                    $i++;
+                }
+                $res = store($res, $o, convert($o, $val));
+            }
+            continue;
+        }
+        $res["args"][] = $a;
+    }
+    if (!$res["help"] && !$res["version"]) {
+        foreach ($spec["options"] as $o) {
+            if (has_key($o, "required") && $o["required"] && ($res["opts"][$o["long"]] === null || (isMulti($o) && count($res["opts"][$o["long"]]) === 0))) {
+                throw new Exception("brak wymaganej opcji --" . $o["long"]);
+            }
+        }
+    }
+    return $res;
+}
+
+##
+ * Tekst pomocy zbudowany ze specyfikacji.
+##
+func usage($spec) {
+    $name = has_key($spec, "name") ? $spec["name"] : "program";
+    $lines = [];
+    $head = "użycie: " . $name . " [opcje]";
+    if (has_key($spec, "positional")) { $head = $head . " " . $spec["positional"]; }
+    $lines[] = $head;
+    if (has_key($spec, "summary")) { $lines[] = ""; $lines[] = $spec["summary"]; }
+    $opts = has_key($spec, "options") ? $spec["options"] : [];
+    $left = [];
+    $w = 0;
+    foreach ($opts as $o) {
+        $l = has_key($o, "short") ? "-" . $o["short"] . ", " : "    ";
+        $l = $l . "--" . $o["long"];
+        if (!isFlag($o)) { $l = $l . " " . (has_key($o, "value") && is_string($o["value"]) ? $o["value"] : "WARTOŚĆ"); }
+        $left[] = $l;
+        if (strlen($l) > $w) { $w = strlen($l); }
+    }
+    $left[] = "-h, --help";
+    if (strlen("-h, --help") > $w) { $w = strlen("-h, --help"); }
+    if (has_key($spec, "version")) {
+        $left[] = "    --version";
+        if (strlen("    --version") > $w) { $w = strlen("    --version"); }
+    }
+    if (count($left) > 0) { $lines[] = ""; $lines[] = "opcje:"; }
+    $k = 0;
+    foreach ($opts as $o) {
+        $help = has_key($o, "help") ? $o["help"] : "";
+        if (has_key($o, "default") && $o["default"] !== null && !isFlag($o)) { $help = $help . " (domyślnie: " . $o["default"] . ")"; }
+        if (has_key($o, "required") && $o["required"]) { $help = $help . " (wymagana)"; }
+        $lines[] = "  " . pad_right($left[$k], $w + 2) . $help;
+        $k++;
+    }
+    $lines[] = "  " . pad_right($left[$k], $w + 2) . "ta pomoc";
+    if (has_key($spec, "version")) { $lines[] = "  " . pad_right($left[$k + 1], $w + 2) . "wersja programu"; }
+    return join($lines, "\\n");
+}
+'; }
     if ($name === "base64") { return 'namespace Base64;
 
 ##
@@ -222,6 +397,399 @@ func encodeHeader($records, $columns = null, $sep = ",") {
         $rows[] = $row;
     }
     return encode($rows, $sep);
+}
+'; }
+    if ($name === "gzip") { return 'namespace Gzip;
+
+import Std.Hash;
+
+##
+ * Std.Gzip — kompresja DEFLATE (RFC 1951), kontener gzip (RFC 1952) i zlib (RFC 1950); czysty Z#, działa na każdym backendzie.
+ * Dane binarne to TABLICE BAJTÓW (liczby 0..255), bo napisy Z# są tekstem UTF-8; jako wejście wolno podać też napis (jego bajty UTF-8).
+ *   compress($data, $level = 6)      — -> bajty strumienia gzip
+ *   decompress($gz)                  — bajty gzip (także wieloczłonowe) -> bajty; sprawdza CRC-32 i długość
+ *   decompressText($gz)              — jw., wynik jako napis UTF-8
+ *   deflate($data) / inflate($raw)   — surowy DEFLATE (bajty);   inflateText($raw)
+ *   zlibCompress($data) / zlibDecompress($z) / zlibDecompressText($z)
+ *   isGzip($data)                    — czy zaczyna się od sygnatury 1f 8b
+ *   compressFile($in, $out = null)   — zapisuje $in.gz (File.readBytes/File.writeBytes); decompressFile($in, $out = null)
+ * Kompresja: LZ77 (okno 32 KiB, kandydat z tablicy skrótów 3-bajtowych) + stałe kody Huffmana (BTYPE=01);
+ * dekompresja obsługuje wszystkie typy bloków (stored, stałe, dynamiczne), więc czyta też pliki z gzip/zlib.
+ * $level: 0 = bloki stored (bez kompresji), >= 1 = LZ77 + Huffman.
+ * Błędy (uszkodzone dane, zła suma) zgłaszają Exception z komunikatem po polsku.
+##
+
+class Tbl {
+    const LBASE = [3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258];
+    const LEXT = [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0];
+    const DBASE = [1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577];
+    const DEXT = [0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13];
+    const CLORDER = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15];
+}
+
+func bytesOf($data) { return is_array($data) ? $data : System.bytes(strval($data)); }
+
+func reverseBits($v, $n) {
+    $r = 0;
+    for ($i = 0; $i < $n; $i++) {
+        $r = ($r << 1) | ($v & 1);
+        $v = $v >> 1;
+    }
+    return $r;
+}
+
+# ── pisanie bitów (LSB najpierw) ──
+class BitWriter {
+    public $out = [];
+    public $buf = 0;
+    public $n = 0;
+
+    public func put($v, $bits) {
+        $this->buf = $this->buf | ($v << $this->n);
+        $this->n = $this->n + $bits;
+        while ($this->n >= 8) {
+            $this->out[] = $this->buf & 255;
+            $this->buf = $this->buf >> 8;
+            $this->n = $this->n - 8;
+        }
+    }
+
+    # kod Huffmana zapisuje się od najstarszego bitu
+    public func code($c, $len) { $this->put(reverseBits($c, $len), $len); }
+
+    public func flush() {
+        if ($this->n > 0) { $this->out[] = $this->buf & 255; $this->buf = 0; $this->n = 0; }
+    }
+}
+
+func putLit($w, $sym) {
+    if ($sym < 144) { $w->code(48 + $sym, 8); }
+    else if ($sym < 256) { $w->code(400 + $sym - 144, 9); }
+    else if ($sym < 280) { $w->code($sym - 256, 7); }
+    else { $w->code(192 + $sym - 280, 8); }
+}
+
+func storedBlocks($b) {
+    $w = new BitWriter();
+    $n = count($b);
+    $pos = 0;
+    if ($n === 0) { $w->put(1, 1); $w->put(0, 2); $w->flush(); $w->out[] = 0; $w->out[] = 0; $w->out[] = 255; $w->out[] = 255; return $w->out; }
+    while ($pos < $n) {
+        $len = $n - $pos;
+        if ($len > 65535) { $len = 65535; }
+        $last = $pos + $len >= $n ? 1 : 0;
+        $w->put($last, 1);
+        $w->put(0, 2);
+        $w->flush();
+        $w->out[] = $len & 255;
+        $w->out[] = $len >> 8;
+        $w->out[] = (~$len) & 255;
+        $w->out[] = ((~$len) >> 8) & 255;
+        for ($i = 0; $i < $len; $i++) { $w->out[] = $b[$pos + $i]; }
+        $pos = $pos + $len;
+    }
+    return $w->out;
+}
+
+##
+ * Surowy DEFLATE: tablica bajtów wejściowych -> tablica bajtów skompresowanych.
+##
+func deflateBytes($b, $level = 6) {
+    if ($level <= 0) { return storedBlocks($b); }
+    $w = new BitWriter();
+    $n = count($b);
+    $w->put(1, 1);
+    $w->put(1, 2);
+    $head = [];
+    $i = 0;
+    $maxChain = $level >= 6 ? 1 : 0;
+    while ($i < $n) {
+        $bestLen = 0;
+        $bestDist = 0;
+        if ($i + 2 < $n) {
+            $h = ($b[$i] << 16) | ($b[$i + 1] << 8) | $b[$i + 2];
+            $cand = $head[$h] ?? -1;
+            $head[$h] = $i;
+            if ($cand >= 0 && $i - $cand <= 32768) {
+                $l = 0;
+                $lim = $n - $i;
+                if ($lim > 258) { $lim = 258; }
+                while ($l < $lim && $b[$cand + $l] === $b[$i + $l]) { $l++; }
+                if ($l >= 3) { $bestLen = $l; $bestDist = $i - $cand; }
+            }
+        }
+        if ($bestLen >= 3) {
+            $lc = 28;
+            while (Tbl.LBASE[$lc] > $bestLen) { $lc--; }
+            putLit($w, 257 + $lc);
+            if (Tbl.LEXT[$lc] > 0) { $w->put($bestLen - Tbl.LBASE[$lc], Tbl.LEXT[$lc]); }
+            $dc = 29;
+            while (Tbl.DBASE[$dc] > $bestDist) { $dc--; }
+            $w->code($dc, 5);
+            if (Tbl.DEXT[$dc] > 0) { $w->put($bestDist - Tbl.DBASE[$dc], Tbl.DEXT[$dc]); }
+            # zaindeksuj pominięte pozycje (lepsze trafienia w kolejnych krokach)
+            $j = $i + 1;
+            $end = $i + $bestLen;
+            while ($j < $end && $j + 2 < $n) {
+                $head[($b[$j] << 16) | ($b[$j + 1] << 8) | $b[$j + 2]] = $j;
+                $j++;
+            }
+            $i = $end;
+        } else {
+            putLit($w, $b[$i]);
+            $i++;
+        }
+    }
+    putLit($w, 256);
+    $w->flush();
+    return $w->out;
+}
+
+func deflate($data, $level = 6) { return deflateBytes(bytesOf($data), $level); }
+
+# ── odczyt bitów ──
+class BitReader {
+    public $b;
+    public $pos = 0;
+    public $buf = 0;
+    public $n = 0;
+    public $len = 0;
+
+    public func __construct($b, $pos) { $this->b = $b; $this->pos = $pos; $this->len = count($b); }
+
+    public func bits($k) {
+        while ($this->n < $k) {
+            if ($this->pos >= $this->len) { throw new Exception("Gzip: nieoczekiwany koniec danych"); }
+            $this->buf = $this->buf | ($this->b[$this->pos] << $this->n);
+            $this->pos++;
+            $this->n = $this->n + 8;
+        }
+        $v = $this->buf & ((1 << $k) - 1);
+        $this->buf = $this->buf >> $k;
+        $this->n = $this->n - $k;
+        return $v;
+    }
+
+    public func align() { $this->buf = 0; $this->n = 0; }
+}
+
+# kanoniczne drzewo Huffmana z długości kodów: [count[0..15], symbol[]]
+func buildHuff($lengths) {
+    $count = [];
+    for ($i = 0; $i <= 15; $i++) { $count[] = 0; }
+    foreach ($lengths as $l) { $count[$l] = $count[$l] + 1; }
+    $count[0] = 0;
+    $offs = [0, 0];
+    for ($i = 1; $i < 15; $i++) { $offs[] = $offs[$i] + $count[$i]; }
+    $sym = [];
+    $nl = count($lengths);
+    for ($i = 0; $i < $nl; $i++) { $sym[] = 0; }
+    for ($s = 0; $s < $nl; $s++) {
+        $l = $lengths[$s];
+        if ($l !== 0) { $sym[$offs[$l]] = $s; $offs[$l] = $offs[$l] + 1; }
+    }
+    return ["count" => $count, "sym" => $sym];
+}
+
+func decodeSym($r, $h) {
+    $code = 0;
+    $first = 0;
+    $index = 0;
+    $count = $h["count"];
+    for ($len = 1; $len <= 15; $len++) {
+        $code = $code | $r->bits(1);
+        $c = $count[$len];
+        if ($code - $c < $first) { return $h["sym"][$index + ($code - $first)]; }
+        $index = $index + $c;
+        $first = ($first + $c) << 1;
+        $code = $code << 1;
+    }
+    throw new Exception("Gzip: nieprawidłowy kod Huffmana");
+}
+
+func fixedTables() {
+    $l = [];
+    for ($i = 0; $i < 144; $i++) { $l[] = 8; }
+    for ($i = 144; $i < 256; $i++) { $l[] = 9; }
+    for ($i = 256; $i < 280; $i++) { $l[] = 7; }
+    for ($i = 280; $i < 288; $i++) { $l[] = 8; }
+    $d = [];
+    for ($i = 0; $i < 30; $i++) { $d[] = 5; }
+    return [buildHuff($l), buildHuff($d)];
+}
+
+func inflateCodes($r, $out, $lit, $dist) {
+    while (true) {
+        $s = decodeSym($r, $lit);
+        if ($s < 256) { $out[] = $s; }
+        else if ($s === 256) { return $out; }
+        else {
+            $s = $s - 257;
+            if ($s >= 29) { throw new Exception("Gzip: nieprawidłowa długość"); }
+            $len = Tbl.LBASE[$s] + ($r->bits(Tbl.LEXT[$s]));
+            $ds = decodeSym($r, $dist);
+            if ($ds >= 30) { throw new Exception("Gzip: nieprawidłowy dystans"); }
+            $d = Tbl.DBASE[$ds] + ($r->bits(Tbl.DEXT[$ds]));
+            $n = count($out);
+            if ($d > $n) { throw new Exception("Gzip: dystans poza oknem"); }
+            for ($k = 0; $k < $len; $k++) { $out[] = $out[$n - $d + $k]; }
+        }
+    }
+}
+
+##
+ * Surowy DEFLATE od pozycji $pos: zwraca ["data" => tablica bajtów, "end" => pozycja za strumieniem].
+##
+func inflateAt($b, $pos) {
+    $r = new BitReader($b, $pos);
+    $out = [];
+    $fixed = null;
+    while (true) {
+        $last = $r->bits(1);
+        $type = $r->bits(2);
+        if ($type === 0) {
+            $r->align();
+            if ($r->pos + 4 > $r->len) { throw new Exception("Gzip: nieoczekiwany koniec danych"); }
+            $len = $b[$r->pos] | ($b[$r->pos + 1] << 8);
+            $nlen = $b[$r->pos + 2] | ($b[$r->pos + 3] << 8);
+            if (($len ^ 0xFFFF) !== $nlen) { throw new Exception("Gzip: uszkodzony blok stored"); }
+            $r->pos = $r->pos + 4;
+            if ($r->pos + $len > $r->len) { throw new Exception("Gzip: nieoczekiwany koniec danych"); }
+            for ($k = 0; $k < $len; $k++) { $out[] = $b[$r->pos + $k]; }
+            $r->pos = $r->pos + $len;
+        } else if ($type === 1) {
+            if ($fixed === null) { $fixed = fixedTables(); }
+            $out = inflateCodes($r, $out, $fixed[0], $fixed[1]);
+        } else if ($type === 2) {
+            $nlen = $r->bits(5) + 257;
+            $ndist = $r->bits(5) + 1;
+            $ncode = $r->bits(4) + 4;
+            $cl = [];
+            for ($i = 0; $i < 19; $i++) { $cl[] = 0; }
+            for ($i = 0; $i < $ncode; $i++) { $cl[Tbl.CLORDER[$i]] = $r->bits(3); }
+            $ch = buildHuff($cl);
+            $lens = [];
+            $total = $nlen + $ndist;
+            while (count($lens) < $total) {
+                $s = decodeSym($r, $ch);
+                if ($s < 16) { $lens[] = $s; }
+                else {
+                    $prev = 0;
+                    $rep = 0;
+                    if ($s === 16) {
+                        if (count($lens) === 0) { throw new Exception("Gzip: uszkodzone długości kodów"); }
+                        $prev = $lens[count($lens) - 1];
+                        $rep = 3 + $r->bits(2);
+                    } else if ($s === 17) { $rep = 3 + $r->bits(3); }
+                    else { $rep = 11 + $r->bits(7); }
+                    for ($k = 0; $k < $rep; $k++) { $lens[] = $prev; }
+                }
+            }
+            $ll = [];
+            $dl = [];
+            for ($i = 0; $i < $nlen; $i++) { $ll[] = $lens[$i]; }
+            for ($i = 0; $i < $ndist; $i++) { $dl[] = $lens[$nlen + $i]; }
+            $out = inflateCodes($r, $out, buildHuff($ll), buildHuff($dl));
+        } else {
+            throw new Exception("Gzip: nieprawidłowy typ bloku");
+        }
+        if ($last === 1) { break; }
+    }
+    return ["data" => $out, "end" => $r->pos];
+}
+
+func inflate($raw) { return inflateAt(bytesOf($raw), 0)["data"]; }
+func inflateText($raw) { return System.fromBytes(inflate($raw)); }
+
+func le32($v) { return [$v & 255, ($v >> 8) & 255, ($v >> 16) & 255, ($v >> 24) & 255]; }
+
+func isGzip($data) {
+    $b = bytesOf($data);
+    return count($b) >= 2 && $b[0] === 31 && $b[1] === 139;
+}
+
+func compress($data, $level = 6) {
+    $b = bytesOf($data);
+    $out = [31, 139, 8, 0, 0, 0, 0, 0, $level >= 9 ? 2 : 0, 3];
+    foreach (deflateBytes($b, $level) as $x) { $out[] = $x; }
+    foreach (le32(Hash.crc32($b)) as $x) { $out[] = $x; }
+    foreach (le32(count($b) & 0xFFFFFFFF) as $x) { $out[] = $x; }
+    return $out;
+}
+
+func decompress($gz) {
+    $b = bytesOf($gz);
+    $n = count($b);
+    $all = [];
+    $pos = 0;
+    $members = 0;
+    while ($pos < $n) {
+        if ($pos + 18 > $n || $b[$pos] !== 31 || $b[$pos + 1] !== 139) {
+            if ($members > 0) { break; }
+            throw new Exception("Gzip: brak nagłówka gzip");
+        }
+        if ($b[$pos + 2] !== 8) { throw new Exception("Gzip: nieobsługiwana metoda kompresji"); }
+        $flg = $b[$pos + 3];
+        $p = $pos + 10;
+        if (($flg & 4) !== 0) { $xl = $b[$p] | ($b[$p + 1] << 8); $p = $p + 2 + $xl; }
+        if (($flg & 8) !== 0) { while ($b[$p] !== 0) { $p++; } $p++; }
+        if (($flg & 16) !== 0) { while ($b[$p] !== 0) { $p++; } $p++; }
+        if (($flg & 2) !== 0) { $p = $p + 2; }
+        $r = inflateAt($b, $p);
+        $e = $r["end"];
+        if ($e + 8 > $n) { throw new Exception("Gzip: brak stopki (CRC/długość)"); }
+        $crc = $b[$e] | ($b[$e + 1] << 8) | ($b[$e + 2] << 16) | ($b[$e + 3] << 24);
+        $isz = $b[$e + 4] | ($b[$e + 5] << 8) | ($b[$e + 6] << 16) | ($b[$e + 7] << 24);
+        if (Hash.crc32($r["data"]) !== $crc) { throw new Exception("Gzip: suma CRC-32 nie zgadza się"); }
+        if ((count($r["data"]) & 0xFFFFFFFF) !== $isz) { throw new Exception("Gzip: długość nie zgadza się"); }
+        foreach ($r["data"] as $x) { $all[] = $x; }
+        $pos = $e + 8;
+        $members++;
+    }
+    return $all;
+}
+
+func decompressText($gz) { return System.fromBytes(decompress($gz)); }
+
+func zlibCompress($data, $level = 6) {
+    $b = bytesOf($data);
+    $out = [120, 156];
+    foreach (deflateBytes($b, $level) as $x) { $out[] = $x; }
+    $ad = Hash.adler32($b);
+    $out[] = ($ad >> 24) & 255;
+    $out[] = ($ad >> 16) & 255;
+    $out[] = ($ad >> 8) & 255;
+    $out[] = $ad & 255;
+    return $out;
+}
+
+func zlibDecompress($z) {
+    $b = bytesOf($z);
+    if (count($b) < 6 || ($b[0] & 15) !== 8 || (($b[0] << 8) | $b[1]) % 31 !== 0) { throw new Exception("Zlib: nieprawidłowy nagłówek"); }
+    $r = inflateAt($b, ($b[1] & 32) !== 0 ? 6 : 2);
+    $e = $r["end"];
+    if ($e + 4 > count($b)) { throw new Exception("Zlib: brak sumy Adler-32"); }
+    $ad = ($b[$e] << 24) | ($b[$e + 1] << 16) | ($b[$e + 2] << 8) | $b[$e + 3];
+    if (Hash.adler32($r["data"]) !== $ad) { throw new Exception("Zlib: suma Adler-32 nie zgadza się"); }
+    return $r["data"];
+}
+
+func zlibDecompressText($z) { return System.fromBytes(zlibDecompress($z)); }
+
+func compressFile($in, $out = null, $level = 6) {
+    $dst = $out === null ? $in . ".gz" : $out;
+    File.writeBytes($dst, compress(File.readBytes($in), $level));
+    return $dst;
+}
+
+func decompressFile($in, $out = null) {
+    $dst = $out;
+    if ($dst === null) {
+        if (!ends_with($in, ".gz")) { throw new Exception("Gzip: podaj plik wyjściowy (wejście nie kończy się na .gz)"); }
+        $dst = substr($in, 0, strlen($in) - 3);
+    }
+    File.writeBytes($dst, decompress(File.readBytes($in)));
+    return $dst;
 }
 '; }
     if ($name === "hash") { return 'namespace Hash;
@@ -716,6 +1284,91 @@ func enc($v, $pretty, $ind, $level, $depth) {
 
 func encode($v) { return enc($v, false, 0, 0, 0); }
 func encodePretty($v, $indent = 2) { return enc($v, true, $indent, 0, 0); }
+'; }
+    if ($name === "log") { return 'namespace Log;
+
+import Std.Os;
+import Std.Time;
+
+##
+ * Std.Log — prosty logger na stderr (lub do pliku). Poziomy: debug < info < warn < error < off.
+ *   setLevel($poziom), level(), setFile($ścieżka|null), debug/info/warn/error($msg, $ctx = []), format($level, $msg, $ctx, $ts)
+ * Stan trzymany w zmiennych środowiska: ZS_LOG_LEVEL (domyślnie info), ZS_LOG_FILE, ZS_LOG_TS=0 wyłącza znaczniki czasu,
+ * ZS_LOG_JSON=1 — jedna linia JSON na wpis. Kontekst: ["klucz" => wartość] dopisywany jako klucz=wartość.
+##
+
+func rank($name) {
+    $n = lower($name);
+    if ($n === "debug") { return 0; }
+    if ($n === "info") { return 1; }
+    if ($n === "warn" || $n === "warning") { return 2; }
+    if ($n === "error") { return 3; }
+    if ($n === "off" || $n === "none") { return 4; }
+    return 1;
+}
+
+func level() {
+    $l = System.env("ZS_LOG_LEVEL");
+    return ($l === null || $l === "") ? "info" : lower($l);
+}
+
+func setLevel($name) { System.setEnv("ZS_LOG_LEVEL", lower($name)); return null; }
+
+func setFile($path) {
+    if ($path === null) { System.unsetEnv("ZS_LOG_FILE"); } else { System.setEnv("ZS_LOG_FILE", $path); }
+    return null;
+}
+
+func quoteVal($v) {
+    $s = strval($v);
+    if ($s === "" || contains($s, " ") || contains($s, "\\"") || contains($s, "=")) { return "\\"" . replace($s, "\\"", "\\\\\\"") . "\\""; }
+    return $s;
+}
+
+##
+ * Format wpisu: "2026-11-29T22:19:00+01:00 INFO  wiadomość klucz=wartość" ($ts = null pomija czas).
+##
+func format($lvl, $msg, $ctx = [], $ts = null) {
+    $out = "";
+    if ($ts !== null) { $out = $ts . " "; }
+    $out = $out . pad_right(upper($lvl), 5) . " " . $msg;
+    foreach ($ctx as $k => $v) { $out = $out . " " . $k . "=" . quoteVal($v); }
+    return $out;
+}
+
+func jsonStr($s) {
+    $s = replace(strval($s), "\\\\", "\\\\\\\\");
+    $s = replace($s, "\\"", "\\\\\\"");
+    $s = replace($s, "\\n", "\\\\n");
+    $s = replace($s, "\\t", "\\\\t");
+    return "\\"" . $s . "\\"";
+}
+
+func formatJson($lvl, $msg, $ctx, $ts) {
+    $parts = [];
+    if ($ts !== null) { $parts[] = "\\"ts\\":" . jsonStr($ts); }
+    $parts[] = "\\"level\\":" . jsonStr($lvl);
+    $parts[] = "\\"msg\\":" . jsonStr($msg);
+    foreach ($ctx as $k => $v) { $parts[] = jsonStr($k) . ":" . jsonStr($v); }
+    return "{" . join($parts, ",") . "}";
+}
+
+func emit($lvl, $msg, $ctx) {
+    if (rank($lvl) < rank(level())) { return null; }
+    $ts = null;
+    $t = System.env("ZS_LOG_TS");
+    if ($t === null || $t !== "0") { $ts = Time.toIso(Time.local()); }
+    $j = System.env("ZS_LOG_JSON");
+    $line = ($j !== null && $j !== "" && $j !== "0") ? formatJson($lvl, $msg, $ctx, $ts) : format($lvl, $msg, $ctx, $ts);
+    $f = System.env("ZS_LOG_FILE");
+    if ($f !== null && $f !== "") { File.append($f, $line . "\\n"); } else { eecho($line); }
+    return null;
+}
+
+func debug($msg, $ctx = []) { return emit("debug", $msg, $ctx); }
+func info($msg, $ctx = []) { return emit("info", $msg, $ctx); }
+func warn($msg, $ctx = []) { return emit("warn", $msg, $ctx); }
+func error($msg, $ctx = []) { return emit("error", $msg, $ctx); }
 '; }
     if ($name === "net") { return 'namespace Net;
 
@@ -2359,6 +3012,1538 @@ func escape($text) {
     return join($out, "");
 }
 '; }
+    if ($name === "sh") { return 'namespace Sh;
+
+import Std.Os;
+import Std.Regex;
+
+##
+ * Std.Sh — skrypty powłokowe po linuksowemu, ale w Z# (dla zsi): uruchamianie poleceń, potoki, glob, narzędzia tekstowe
+ * w stylu grep/sed/head/tail/cut, kolory i prompty, blokady plikowe oraz systemd (svc*/journal).
+ *   Polecenia  : quote, cmdline, run, sh, out, lines, ok, check, pipe, feed, interactive, elevate, retry
+ *   Użytkownik : uid, isRoot, user, requireRoot, which, require
+ *   Obserwacja : snapshot, changed, watch (polling mtime/rozmiar; bez inotify)
+ *   Pliki      : glob, matchName, expand, isFile, isDir, isLink, isExec, touch, cat, head, tail, grep, grepFile, sub, subFile, wc
+ *   Tekst      : fields, cut, stripAnsi
+ *   Terminal   : isTty, color, info, warn, error, success, step, die, ask, confirm
+ *   Blokady    : lock, unlock, withLock, withCwd
+ *   systemd    : svc, svcStart, svcStop, svcRestart, svcReload, svcEnable, svcDisable, svcIsActive, svcIsEnabled, svcState, journal
+ * Zasada: funkcje „out/lines/check” rzucają Exception z kodem wyjścia i stderr w treści; `run/sh/pipe/feed` NIE rzucają i zwracają
+ * ["status" => int, "stdout" => tekst, "stderr" => tekst, "ok" => bool].
+ * Uwaga: wewnątrz modułu nie definiujemy funkcji o nazwach wbudowanych (join, split, trim, sort, repeat, contains…).
+##
+
+# ───────────────────────── polecenia ─────────────────────────
+
+##
+ * Cytuje argument dla powłoki POSIX (apostrofy); pusty napis => \'\'.
+##
+func quote($s) {
+    $s = strval($s);
+    if ($s === "") { return "\'\'"; }
+    $safe = true;
+    $n = strlen($s);
+    for ($i = 0; $i < $n; $i++) {
+        $c = substr($s, $i, 1);
+        if (!(is_alnum($c) || $c === "_" || $c === "-" || $c === "." || $c === "/" || $c === "=" || $c === "," || $c === ":" || $c === "@" || $c === "+" || $c === "%")) { $safe = false; break; }
+    }
+    if ($safe) { return $s; }
+    return "\'" . replace($s, "\'", "\'\\\\\'\'") . "\'";
+}
+
+##
+ * Składa wiersz poleceń z programu i tablicy argumentów (z cytowaniem).
+##
+func cmdline($prog, $args = []) {
+    $parts = [quote($prog)];
+    foreach ($args as $a) { $parts[] = quote($a); }
+    return join($parts, " ");
+}
+
+func result($r) {
+    $r["ok"] = $r["status"] === 0;
+    return $r;
+}
+
+##
+ * Uruchamia program bez powłoki i zbiera wyjście.
+##
+func run($prog, $args = []) { return result(Os.run($prog, $args)); }
+
+##
+ * Uruchamia wiersz poleceń przez powłokę (bash, jeśli jest, inaczej /bin/sh).
+##
+func shellPath() {
+    $b = Os.which("bash");
+    return $b === null ? "/bin/sh" : $b;
+}
+
+func sh($line) { return result(Os.run(shellPath(), ["-c", $line])); }
+
+func fail($what, $r) {
+    $msg = $what . ": kod wyjścia " . $r["status"];
+    $err = trim($r["stderr"]);
+    if ($err !== "") { $msg = $msg . ": " . $err; }
+    throw new Exception($msg);
+}
+
+##
+ * Rzuca Exception, gdy wynik nie jest sukcesem; w przeciwnym razie zwraca go bez zmian.
+##
+func check($r, $what = "polecenie") {
+    if ($r["status"] !== 0) { fail($what, $r); }
+    return $r;
+}
+
+##
+ * Wyjście standardowe polecenia bez końcowych białych znaków; błąd => Exception.
+##
+func out($prog, $args = []) {
+    $r = Os.run($prog, $args);
+    if ($r["status"] !== 0) { fail(cmdline($prog, $args), $r); }
+    return rstrip($r["stdout"]);
+}
+
+func rstrip($s) {
+    $n = strlen($s);
+    while ($n > 0) {
+        $c = substr($s, $n - 1, 1);
+        if ($c === "\\n" || $c === "\\r" || $c === " " || $c === "\\t") { $n--; } else { break; }
+    }
+    return substr($s, 0, $n);
+}
+
+##
+ * Niepuste linie wyjścia polecenia (błąd => Exception).
+##
+func lines($prog, $args = []) {
+    $text = out($prog, $args);
+    $res = [];
+    foreach (split($text, "\\n") as $l) {
+        if (trim($l) !== "") { $res[] = $l; }
+    }
+    return $res;
+}
+
+##
+ * true, gdy polecenie kończy się kodem 0 (brak programu => false).
+##
+func ok($prog, $args = []) {
+    if (!contains($prog, "/") && Os.which($prog) === null) { return false; }
+    return Os.run($prog, $args)["status"] === 0;
+}
+
+##
+ * Potok: $stages = [["ps", "aux"], ["grep", "zsi"], ...] => `ps aux | grep zsi`. Z pipefail, gdy jest bash.
+ * Zwraca wynik jak run.
+##
+func pipe($stages) {
+    $parts = [];
+    foreach ($stages as $st) { $parts[] = cmdline($st[0], array_slice($st, 1)); }
+    $line = join($parts, " | ");
+    $bash = Os.which("bash");
+    if ($bash !== null) { return result(Os.run($bash, ["-o", "pipefail", "-c", $line])); }
+    return result(Os.run("/bin/sh", ["-c", $line]));
+}
+
+##
+ * Uruchamia polecenie z podanym tekstem na stdin (przez plik tymczasowy).
+##
+func feed($input, $prog, $args = []) {
+    $d = Os.mkdtemp("zsh-");
+    $f = $d . "/stdin";
+    Os.writeFile($f, $input);
+    $r = Os.run(shellPath(), ["-c", cmdline($prog, $args) . " < " . quote($f)]);
+    Os.removeAll($d);
+    return result($r);
+}
+
+##
+ * Uruchamia program z odziedziczonym terminalem; zwraca kod wyjścia.
+##
+func interactive($prog, $args = []) { return Os.exec($prog, $args); }
+
+# ───────────────────────── użytkownik ─────────────────────────
+
+func uid() {
+    $r = Os.run("id", ["-u"]);
+    if ($r["status"] !== 0) { return -1; }
+    return intval(trim($r["stdout"]));
+}
+
+func isRoot() { return uid() === 0; }
+
+func user() {
+    $u = System.env("USER");
+    if ($u !== null && $u !== "") { return $u; }
+    $r = Os.run("id", ["-un"]);
+    return $r["status"] === 0 ? trim($r["stdout"]) : null;
+}
+
+func requireRoot() {
+    if (!isRoot()) { throw new Exception("wymagane uprawnienia root (uruchom przez sudo)"); }
+    return null;
+}
+
+##
+ * Dopisuje `sudo`, gdy nie jesteśmy rootem: elevate("zypper", ["ref"]) => ["sudo", "zypper", "ref"].
+ * Zwraca parę [program, argumenty] gotową dla run/out/interactive.
+##
+func elevate($prog, $args = []) {
+    if (isRoot()) { return [$prog, $args]; }
+    $all = [$prog];
+    foreach ($args as $a) { $all[] = $a; }
+    return ["sudo", $all];
+}
+
+func which($cmd) { return Os.which($cmd); }
+
+##
+ * Sprawdza, czy wszystkie programy są w PATH; brakujące => Exception z listą.
+##
+func require($cmds) {
+    $missing = [];
+    foreach ($cmds as $c) { if (Os.which($c) === null) { $missing[] = $c; } }
+    if (count($missing) > 0) { throw new Exception("brak programów w PATH: " . join($missing, ", ")); }
+    return null;
+}
+
+##
+ * Powtarza $fn() do $times razy (odstęp $delayMs); ostatni błąd jest rzucany ponownie.
+##
+func retry($times, $fn, $delayMs = 500) {
+    $last = null;
+    for ($i = 0; $i < $times; $i++) {
+        try { return $fn(); }
+        catch (Exception $e) { $last = $e; if ($i + 1 < $times) { System.sleep($delayMs); } }
+    }
+    throw $last;
+}
+
+# ───────────────────────── obserwacja plików (tryb watch) ─────────────────────────
+
+func snapWalk($path, $depth, $out) {
+    $s = File.stat($path);
+    if ($s === null) { return $out; }
+    if ($s["kind"] === "dir") {
+        if ($depth > 12) { return $out; }
+        foreach (Directory.list($path) as $name) {
+            if (starts_with($name, ".")) { continue; }
+            $out = snapWalk($path === "/" ? "/" . $name : $path . "/" . $name, $depth + 1, $out);
+        }
+        return $out;
+    }
+    $out[$path] = $s["mtime"] . ":" . $s["size"];
+    return $out;
+}
+
+##
+ * Migawka plików: ścieżka => "mtime:rozmiar". `$paths` to pliki, katalogi (rekurencyjnie, bez ukrytych) lub wzorce glob.
+##
+func snapshot($paths) {
+    $out = [];
+    foreach ($paths as $p) {
+        $list = hasMagic($p) || contains($p, "*") || contains($p, "?") ? glob($p) : [$p];
+        foreach ($list as $q) { $out = snapWalk($q, 0, $out); }
+    }
+    return $out;
+}
+
+##
+ * Porównuje dwie migawki; zwraca posortowaną listę zmienionych/nowych/usuniętych ścieżek.
+##
+func changed($old, $new) {
+    $out = [];
+    foreach ($new as $k => $v) {
+        if (($old[$k] ?? null) !== $v) { $out[] = $k; }
+    }
+    foreach ($old as $k => $v) {
+        if (($new[$k] ?? null) === null) { $out[] = $k; }
+    }
+    return sort($out);
+}
+
+##
+ * Co `$intervalMs` ms sprawdza `$paths`; po zmianie wywołuje `$fn($zmienione)`. Pierwsze wywołanie od razu (z []), chyba że `$initial` = false.
+ * `$maxRuns` > 0 kończy po tylu wywołaniach (testy); `$fn` zwracające false przerywa obserwację. Zwraca liczbę wywołań.
+##
+func watch($paths, $fn, $intervalMs = 500, $maxRuns = 0, $initial = true) {
+    $snap = snapshot($paths);
+    $runs = 0;
+    if ($initial) {
+        $runs++;
+        if ($fn([]) === false) { return $runs; }
+        if ($maxRuns > 0 && $runs >= $maxRuns) { return $runs; }
+    }
+    while (true) {
+        System.sleep($intervalMs);
+        $cur = snapshot($paths);
+        $ch = changed($snap, $cur);
+        if (count($ch) > 0) {
+            $snap = $cur;
+            $runs++;
+            if ($fn($ch) === false) { return $runs; }
+            if ($maxRuns > 0 && $runs >= $maxRuns) { return $runs; }
+            $snap = snapshot($paths);
+        }
+    }
+    return $runs;
+}
+
+# ───────────────────────── pliki: testy i glob ─────────────────────────
+
+func isFile($p) {
+    $s = File.stat($p);
+    return $s !== null && $s["kind"] === "file";
+}
+func isDir($p) {
+    $s = File.stat($p);
+    return $s !== null && $s["kind"] === "dir";
+}
+func isLink($p) {
+    $s = File.stat($p);
+    return $s !== null && $s["kind"] === "symlink";
+}
+func isExec($p) {
+    $s = File.stat($p);
+    return $s !== null && ($s["mode"] & 73) !== 0;
+}
+
+func touch($p) {
+    if (!File.exists($p)) { File.write($p, ""); }
+    return null;
+}
+
+func cat($p) { return File.read($p); }
+
+##
+ * Rozwija `~`, `~/x` oraz `$VAR` i `${VAR}` (nieustawiona zmienna => pusty napis).
+##
+func expand($s) {
+    $n = strlen($s);
+    $out = "";
+    $i = 0;
+    if ($n > 0 && substr($s, 0, 1) === "~" && ($n === 1 || substr($s, 1, 1) === "/")) {
+        $h = System.env("HOME");
+        $out = $h === null ? "~" : $h;
+        $i = 1;
+    }
+    while ($i < $n) {
+        $c = substr($s, $i, 1);
+        if ($c === "$" && $i + 1 < $n) {
+            $d = substr($s, $i + 1, 1);
+            $name = "";
+            $j = $i + 1;
+            if ($d === "{") {
+                $j = $i + 2;
+                while ($j < $n && substr($s, $j, 1) !== "}") { $name = $name . substr($s, $j, 1); $j++; }
+                $j++;
+            } else if (is_alpha($d) || $d === "_") {
+                while ($j < $n && (is_alnum(substr($s, $j, 1)) || substr($s, $j, 1) === "_")) { $name = $name . substr($s, $j, 1); $j++; }
+            } else {
+                $out = $out . $c;
+                $i++;
+                continue;
+            }
+            $v = System.env($name);
+            $out = $out . ($v === null ? "" : $v);
+            $i = $j;
+        } else {
+            $out = $out . $c;
+            $i++;
+        }
+    }
+    return $out;
+}
+
+##
+ * Dopasowanie nazwy do wzorca z `*`, `?`, `[abc]`, `[a-z]`, `[!x]` / `[^x]` (bez separatora `/`).
+##
+func matchName($pat, $s) { return matchAt($pat, 0, $s, 0); }
+
+func matchAt($pat, $pi, $s, $si) {
+    $pn = strlen($pat);
+    $sn = strlen($s);
+    while ($pi < $pn) {
+        $c = substr($pat, $pi, 1);
+        if ($c === "*") {
+            while ($pi < $pn && substr($pat, $pi, 1) === "*") { $pi++; }
+            if ($pi === $pn) { return true; }
+            for ($k = $si; $k <= $sn; $k++) {
+                if (matchAt($pat, $pi, $s, $k)) { return true; }
+            }
+            return false;
+        }
+        if ($si >= $sn) { return false; }
+        $ch = substr($s, $si, 1);
+        if ($c === "?") {
+            $pi++;
+            $si++;
+        } else if ($c === "[") {
+            $j = $pi + 1;
+            $neg = false;
+            if ($j < $pn && (substr($pat, $j, 1) === "!" || substr($pat, $j, 1) === "^")) { $neg = true; $j++; }
+            $hit = false;
+            $first = true;
+            while ($j < $pn && ($first || substr($pat, $j, 1) !== "]")) {
+                $first = false;
+                $lo = substr($pat, $j, 1);
+                if ($j + 2 < $pn && substr($pat, $j + 1, 1) === "-" && substr($pat, $j + 2, 1) !== "]") {
+                    $hi = substr($pat, $j + 2, 1);
+                    if (ord($ch) >= ord($lo) && ord($ch) <= ord($hi)) { $hit = true; }
+                    $j = $j + 3;
+                } else {
+                    if ($ch === $lo) { $hit = true; }
+                    $j++;
+                }
+            }
+            if ($j >= $pn) {
+                # brak zamykającego \']\' — traktuj \'[\' dosłownie
+                if ($ch !== "[") { return false; }
+                $pi++;
+                $si++;
+            } else {
+                if ($hit === $neg) { return false; }
+                $pi = $j + 1;
+                $si++;
+            }
+        } else if ($c === "\\\\" && $pi + 1 < $pn) {
+            if (substr($pat, $pi + 1, 1) !== $ch) { return false; }
+            $pi = $pi + 2;
+            $si++;
+        } else {
+            if ($c !== $ch) { return false; }
+            $pi++;
+            $si++;
+        }
+    }
+    return $si === $sn;
+}
+
+func hasMagic($seg) {
+    $n = strlen($seg);
+    for ($i = 0; $i < $n; $i++) {
+        $c = substr($seg, $i, 1);
+        if ($c === "*" || $c === "?" || $c === "[") { return true; }
+    }
+    return false;
+}
+
+##
+ * Rozwija `{a,b,c}` (także zagnieżdżone) do listy wzorców.
+##
+func braces($p) {
+    $n = strlen($p);
+    $open = -1;
+    $depth = 0;
+    for ($i = 0; $i < $n; $i++) {
+        $c = substr($p, $i, 1);
+        if ($c === "{") {
+            if ($depth === 0) { $open = $i; }
+            $depth++;
+        } else if ($c === "}" && $depth > 0) {
+            $depth--;
+            if ($depth === 0) {
+                $pre = substr($p, 0, $open);
+                $body = substr($p, $open + 1, $i - $open - 1);
+                $post = substr($p, $i + 1);
+                $alts = [];
+                $cur = "";
+                $d2 = 0;
+                $m = strlen($body);
+                for ($k = 0; $k < $m; $k++) {
+                    $b = substr($body, $k, 1);
+                    if ($b === "{") { $d2++; }
+                    if ($b === "}") { $d2--; }
+                    if ($b === "," && $d2 === 0) { $alts[] = $cur; $cur = ""; } else { $cur = $cur . $b; }
+                }
+                $alts[] = $cur;
+                $res = [];
+                foreach ($alts as $a) {
+                    foreach (braces($pre . $a . $post) as $x) { $res[] = $x; }
+                }
+                return $res;
+            }
+        }
+    }
+    return [$p];
+}
+
+func globWalk($base, $segs, $i, $out) {
+    $n = count($segs);
+    if ($i === $n) { $out[] = $base; return $out; }
+    $seg = $segs[$i];
+    $prefix = $base === "" ? "" : ($base === "/" ? "/" : $base . "/");
+    if ($seg === "**") {
+        $out = globWalk($base, $segs, $i + 1, $out);
+        $dir = $base === "" ? "." : $base;
+        if (Directory.exists($dir)) {
+            foreach (Directory.list($dir) as $name) {
+                if (starts_with($name, ".")) { continue; }
+                $full = $prefix . $name;
+                $s = File.stat($full);
+                if ($s !== null && $s["kind"] === "dir") { $out = globWalk($full, $segs, $i, $out); }
+            }
+        }
+        return $out;
+    }
+    if (!hasMagic($seg)) {
+        $full = $prefix . $seg;
+        if ($i === $n - 1) {
+            if (File.stat($full) !== null) { $out[] = $full; }
+        } else if (Directory.exists($full)) {
+            $out = globWalk($full, $segs, $i + 1, $out);
+        }
+        return $out;
+    }
+    $dir = $base === "" ? "." : $base;
+    if (!Directory.exists($dir)) { return $out; }
+    foreach (Directory.list($dir) as $name) {
+        if (starts_with($name, ".") && !starts_with($seg, ".")) { continue; }
+        if (!matchName($seg, $name)) { continue; }
+        $full = $prefix . $name;
+        if ($i === $n - 1) {
+            $out[] = $full;
+        } else if (Directory.exists($full)) {
+            $out = globWalk($full, $segs, $i + 1, $out);
+        }
+    }
+    return $out;
+}
+
+##
+ * Glob: `*`, `?`, `[..]`, `{a,b}`, `**` (rekurencyjnie po katalogach), `~`. Wynik posortowany, bez duplikatów.
+ * Pliki ukryte pasują tylko, gdy segment wzorca zaczyna się od kropki. Brak dopasowań => [].
+##
+func glob($pattern) {
+    $res = [];
+    foreach (braces(expand($pattern)) as $p) {
+        $abs = starts_with($p, "/");
+        $segs = [];
+        foreach (split($p, "/") as $s) { if ($s !== "") { $segs[] = $s; } }
+        if (count($segs) === 0) { continue; }
+        foreach (globWalk($abs ? "/" : "", $segs, 0, []) as $m) { $res[] = $m; }
+    }
+    $res = sort($res);
+    $uniq = [];
+    $prev = null;
+    foreach ($res as $r) { if ($r !== $prev) { $uniq[] = $r; } $prev = $r; }
+    return $uniq;
+}
+
+# ───────────────────────── narzędzia tekstowe ─────────────────────────
+
+func textLines($text) {
+    $res = [];
+    $n = strlen($text);
+    $start = 0;
+    for ($i = 0; $i < $n; $i++) {
+        if (substr($text, $i, 1) === "\\n") {
+            $e = $i;
+            if ($e > $start && substr($text, $e - 1, 1) === "\\r") { $e--; }
+            $res[] = substr($text, $start, $e - $start);
+            $start = $i + 1;
+        }
+    }
+    if ($start < $n) { $res[] = substr($text, $start); }
+    return $res;
+}
+
+func head($path, $n = 10) {
+    $all = textLines(File.read($path));
+    return count($all) <= $n ? $all : array_slice($all, 0, $n);
+}
+
+func tail($path, $n = 10) {
+    $all = textLines(File.read($path));
+    $c = count($all);
+    return $c <= $n ? $all : array_slice($all, $c - $n);
+}
+
+##
+ * grep po tablicy linii (albo tekście): zwraca dopasowane linie. Opcje: "invert" => bool, "ignoreCase" => bool.
+##
+func grep($pattern, $source, $opts = []) {
+    $lines = is_array($source) ? $source : textLines($source);
+    $flags = (has_key($opts, "ignoreCase") && $opts["ignoreCase"]) ? "i" : "";
+    $re = Regex.compile($pattern, $flags);
+    $inv = has_key($opts, "invert") && $opts["invert"];
+    $res = [];
+    foreach ($lines as $l) {
+        $hit = Regex.find($re, $l) !== null;
+        if ($hit !== $inv) { $res[] = $l; }
+    }
+    return $res;
+}
+
+func grepFile($pattern, $path, $opts = []) { return grep($pattern, File.read($path), $opts); }
+
+##
+ * sed s/re/repl/g na tekście ($repl: $1.. i ${nazwa}); $all = false => tylko pierwsze wystąpienie.
+##
+func sub($pattern, $repl, $text, $all = true) { return Regex.replace($pattern, $text, $repl, $all); }
+
+##
+ * Podmiana w pliku (atomowo przez plik tymczasowy obok); zwraca true, gdy treść się zmieniła.
+##
+func subFile($path, $pattern, $repl, $all = true) {
+    $old = File.read($path);
+    $new = Regex.replace($pattern, $old, $repl, $all);
+    if ($new === $old) { return false; }
+    $tmp = $path . ".zsh." . System.pid();
+    $s = File.stat($path);
+    File.write($tmp, $new);
+    if ($s !== null) { File.chmod($tmp, $s["mode"]); }
+    File.rename($tmp, $path);
+    return true;
+}
+
+##
+ * wc: ["lines" => n, "words" => n, "bytes" => n].
+##
+func wc($text) {
+    $w = 0;
+    $in = false;
+    $n = strlen($text);
+    $l = 0;
+    for ($i = 0; $i < $n; $i++) {
+        $c = substr($text, $i, 1);
+        if ($c === "\\n") { $l++; }
+        if (is_space($c)) { $in = false; } else if (!$in) { $in = true; $w++; }
+    }
+    return ["lines" => $l, "words" => $w, "bytes" => $n];
+}
+
+##
+ * Pola rozdzielone białymi znakami (jak awk \'{print $N}\'); $max > 0 => ostatnie pole zawiera resztę linii.
+##
+func fields($line, $max = 0) {
+    $res = [];
+    $n = strlen($line);
+    $i = 0;
+    while ($i < $n) {
+        while ($i < $n && is_space(substr($line, $i, 1))) { $i++; }
+        if ($i >= $n) { break; }
+        if ($max > 0 && count($res) === $max - 1) { $res[] = rstrip(substr($line, $i)); break; }
+        $s = $i;
+        while ($i < $n && !is_space(substr($line, $i, 1))) { $i++; }
+        $res[] = substr($line, $s, $i - $s);
+    }
+    return $res;
+}
+
+##
+ * cut -d$delim -f$idx (indeksy od 0); poza zakresem => null.
+##
+func cut($line, $delim, $idx) {
+    $p = split($line, $delim);
+    return $idx < count($p) ? $p[$idx] : null;
+}
+
+func stripAnsi($s) { return Regex.replace("\\\\x1b\\\\[[0-9;]*[A-Za-z]", $s, "", true); }
+
+# ───────────────────────── terminal ─────────────────────────
+
+##
+ * Czy stdout (1) lub stderr (2) jest terminalem — przez /proc/self/fd (bez extern).
+##
+func isTty($fd = 1) {
+    $t = File.readlink("/proc/self/fd/" . $fd);
+    if ($t === null) { return false; }
+    return starts_with($t, "/dev/pts/") || starts_with($t, "/dev/tty") || $t === "/dev/console";
+}
+
+func colorsOn($fd) {
+    $nc = System.env("NO_COLOR");
+    if ($nc !== null && $nc !== "") { return false; }
+    $fc = System.env("CLICOLOR_FORCE");
+    if ($fc !== null && $fc !== "" && $fc !== "0") { return true; }
+    return isTty($fd);
+}
+
+func colorCode($name) {
+    if ($name === "red") { return "31"; }
+    if ($name === "green") { return "32"; }
+    if ($name === "yellow") { return "33"; }
+    if ($name === "blue") { return "34"; }
+    if ($name === "magenta") { return "35"; }
+    if ($name === "cyan") { return "36"; }
+    if ($name === "gray") { return "90"; }
+    if ($name === "bold") { return "1"; }
+    if ($name === "dim") { return "2"; }
+    return "0";
+}
+
+##
+ * Koloruje tekst (red, green, yellow, blue, magenta, cyan, gray, bold, dim), gdy stdout jest terminalem i nie ma NO_COLOR.
+##
+func color($name, $text, $fd = 1) {
+    if (!colorsOn($fd)) { return $text; }
+    return chr(27) . "[" . colorCode($name) . "m" . $text . chr(27) . "[0m";
+}
+
+func info($msg) { echo color("cyan", "::") . " " . $msg; return null; }
+func success($msg) { echo color("green", "ok") . " " . $msg; return null; }
+func step($msg) { echo color("bold", "==> " . $msg); return null; }
+func warn($msg) { eecho(color("yellow", "ostrzeżenie:", 2) . " " . $msg); return null; }
+func error($msg) { eecho(color("red", "błąd:", 2) . " " . $msg); return null; }
+
+##
+ * Wypisuje błąd na stderr i kończy proces kodem $code.
+##
+func die($msg, $code = 1) {
+    error($msg);
+    System.exit($code);
+}
+
+##
+ * Pyta użytkownika (stdin); pusta odpowiedź => $default; EOF => $default.
+##
+func ask($question, $default = "") {
+    necho($question . ($default !== "" ? " [" . $default . "]" : "") . ": ");
+    $a = read_line();
+    if ($a === null) { return $default; }
+    $a = trim($a);
+    return $a === "" ? $default : $a;
+}
+
+##
+ * Pytanie tak/nie; zmienna SH_YES=1 (lub -y w skryptach) odpowiada „tak” bez pytania.
+##
+func confirm($question, $default = false) {
+    $y = System.env("SH_YES");
+    if ($y !== null && $y !== "" && $y !== "0") { return true; }
+    necho($question . ($default ? " [T/n] " : " [t/N] "));
+    $a = read_line();
+    if ($a === null) { return $default; }
+    $a = lower(trim($a));
+    if ($a === "") { return $default; }
+    return $a === "t" || $a === "tak" || $a === "y" || $a === "yes";
+}
+
+# ───────────────────────── blokady i katalog roboczy ─────────────────────────
+
+##
+ * Blokada plikowa przez atomowe tworzenie dowiązania symbolicznego (rzuca Exception, gdy zajęta).
+ * W dowiązaniu zapisany jest PID właściciela; martwy właściciel (brak /proc/PID) pozwala przejąć blokadę.
+##
+func lock($path) {
+    for ($try = 0; $try < 2; $try++) {
+        try {
+            File.symlink("pid:" . System.pid(), $path);
+            return true;
+        } catch (Exception $e) {
+            $cur = File.readlink($path);
+            if ($cur !== null && starts_with($cur, "pid:")) {
+                $pid = substr($cur, 4);
+                if (!Directory.exists("/proc/" . $pid)) { File.delete($path); continue; }
+            }
+            throw new Exception("blokada zajęta: " . $path);
+        }
+    }
+    throw new Exception("blokada zajęta: " . $path);
+}
+
+func unlock($path) {
+    if (File.stat($path) !== null) { File.delete($path); }
+    return null;
+}
+
+##
+ * Wykonuje $fn() pod blokadą i zawsze ją zwalnia.
+##
+func withLock($path, $fn) {
+    lock($path);
+    try { $r = $fn(); }
+    finally { unlock($path); }
+    return $r;
+}
+
+##
+ * Wykonuje $fn() w innym katalogu roboczym i przywraca poprzedni.
+##
+func withCwd($dir, $fn) {
+    $old = System.cwd();
+    System.chdir($dir);
+    try { $r = $fn(); }
+    finally { System.chdir($old); }
+    return $r;
+}
+
+# ───────────────────────── systemd ─────────────────────────
+
+func unitName($u) { return contains($u, ".") ? $u : $u . ".service"; }
+
+##
+ * systemctl <czasownik> <jednostka>; zwraca wynik jak run (bez rzucania). $user = true => --user.
+##
+func svc($verb, $unit, $user = false) {
+    $args = $user ? ["--user"] : [];
+    $args[] = $verb;
+    $args[] = unitName($unit);
+    return run("systemctl", $args);
+}
+
+func svcStart($unit, $user = false) { return check(svc("start", $unit, $user), "systemctl start " . $unit); }
+func svcStop($unit, $user = false) { return check(svc("stop", $unit, $user), "systemctl stop " . $unit); }
+func svcRestart($unit, $user = false) { return check(svc("restart", $unit, $user), "systemctl restart " . $unit); }
+func svcReload($unit, $user = false) { return check(svc("reload", $unit, $user), "systemctl reload " . $unit); }
+func svcEnable($unit, $now = false, $user = false) {
+    $args = $user ? ["--user"] : [];
+    $args[] = "enable";
+    if ($now) { $args[] = "--now"; }
+    $args[] = unitName($unit);
+    return check(run("systemctl", $args), "systemctl enable " . $unit);
+}
+func svcDisable($unit, $now = false, $user = false) {
+    $args = $user ? ["--user"] : [];
+    $args[] = "disable";
+    if ($now) { $args[] = "--now"; }
+    $args[] = unitName($unit);
+    return check(run("systemctl", $args), "systemctl disable " . $unit);
+}
+func svcIsActive($unit, $user = false) { return svc("is-active", $unit, $user)["status"] === 0; }
+func svcIsEnabled($unit, $user = false) { return svc("is-enabled", $unit, $user)["status"] === 0; }
+
+##
+ * Stan jednostki z `systemctl show`: ["ActiveState" => ..., "SubState" => ..., "UnitFileState" => ..., "MainPID" => ...].
+##
+func svcState($unit, $user = false) {
+    $args = $user ? ["--user"] : [];
+    foreach (["show", unitName($unit), "-p", "ActiveState,SubState,UnitFileState,MainPID,LoadState"] as $a) { $args[] = $a; }
+    $r = run("systemctl", $args);
+    $st = [];
+    foreach (textLines($r["stdout"]) as $l) {
+        $i = index_of($l, "=");
+        if ($i > 0) { $st[substr($l, 0, $i)] = substr($l, $i + 1); }
+    }
+    return $st;
+}
+
+##
+ * Ostatnie $n linii dziennika jednostki (journalctl --no-pager -o short-iso).
+##
+func journal($unit, $n = 50, $user = false) {
+    $args = $user ? ["--user"] : [];
+    foreach (["-u", unitName($unit), "-n", strval($n), "--no-pager", "-o", "short-iso"] as $a) { $args[] = $a; }
+    return textLines(run("journalctl", $args)["stdout"]);
+}
+'; }
+    if ($name === "suse") { return 'namespace Suse;
+
+import Std.Sh;
+import Std.Os;
+import Std.Regex;
+import Std.Json;
+
+##
+ * Std.Suse — natywne skrypty dla openSUSE (Tumbleweed, Leap, Slowroll, MicroOS/Aeon/Kalpa, SLE) w Z#, dla zsi.
+ *   System     : osRelease, parseOsRelease, id, name, version, pretty, isSuse, isTumbleweed, isLeap, isSlowroll, isMicroOS,
+ *                isTransactional, kernel, arch, needsReboot
+ *   zypper     : zypper, refresh, install, remove, update, dupgrade, search, repos, addRepo, removeRepo, enableRepo, disableRepo,
+ *                lock, unlock, patches, installPattern, isSuccess
+ *   rpm        : isInstalled, installedVersion, packages, packageInfo, packageFiles, whoOwns
+ *   snapper    : snapshots, snapshotCreate, snapshotDelete, rollback, snapshotStatus
+ *   MicroOS    : transactional (transactional-update ...)
+ *   firewalld  : firewallOpenPort, firewallClosePort, firewallPorts, firewallReload
+ * Parsery (parse*) są czystymi funkcjami na tekście, więc działają i testują się bez openSUSE.
+ * Zmienna ZS_SUSE_DRY_RUN=1: polecenia zmieniające system nie są uruchamiane — wynik ma w "stdout" wiersz polecenia
+ * i "dry" => true (przydatne w skryptach „--dry-run” i w testach).
+ * Polecenia wymagające root dostają `sudo`, gdy skrypt nie działa jako root.
+##
+
+# ───────────────────────── tryb próbny i uruchamianie ─────────────────────────
+
+func dryRun() {
+    $v = System.env("ZS_SUSE_DRY_RUN");
+    return $v !== null && $v !== "" && $v !== "0";
+}
+
+func dryResult($prog, $args) {
+    return ["status" => 0, "stdout" => Sh.cmdline($prog, $args), "stderr" => "", "ok" => true, "dry" => true];
+}
+
+##
+ * Uruchamia polecenie; $root = true => przez sudo, gdy nie jesteśmy rootem; $mutating = true => respektuje ZS_SUSE_DRY_RUN.
+##
+func exec($prog, $args, $root = false, $mutating = false) {
+    if ($root) {
+        $e = Sh.elevate($prog, $args);
+        $prog = $e[0];
+        $args = $e[1];
+    }
+    if ($mutating && dryRun()) { return dryResult($prog, $args); }
+    return Sh.run($prog, $args);
+}
+
+# ───────────────────────── system ─────────────────────────
+
+func unquoteValue($v) {
+    $n = strlen($v);
+    if ($n >= 2) {
+        $q = substr($v, 0, 1);
+        if (($q === "\\"" || $q === "\'") && substr($v, $n - 1, 1) === $q) {
+            $inner = substr($v, 1, $n - 2);
+            if ($q === "\\"") {
+                $inner = replace($inner, "\\\\\\"", "\\"");
+                $inner = replace($inner, "\\\\\\\\", "\\\\");
+                $inner = replace($inner, "\\\\$", "$");
+                $inner = replace($inner, "\\\\`", "`");
+            }
+            return $inner;
+        }
+    }
+    return $v;
+}
+
+##
+ * Parsuje zawartość pliku w stylu os-release / KEY=VALUE (komentarze `#`, cudzysłowy).
+##
+func parseOsRelease($text) {
+    $m = [];
+    foreach (Sh.textLines($text) as $l) {
+        $l = trim($l);
+        if ($l === "" || starts_with($l, "#")) { continue; }
+        $i = index_of($l, "=");
+        if ($i <= 0) { continue; }
+        $m[substr($l, 0, $i)] = unquoteValue(substr($l, $i + 1));
+    }
+    return $m;
+}
+
+##
+ * /etc/os-release (albo /usr/lib/os-release); brak pliku => [].
+##
+func osRelease($path = null) {
+    if ($path !== null) { return File.exists($path) ? parseOsRelease(File.read($path)) : []; }
+    foreach (["/etc/os-release", "/usr/lib/os-release"] as $p) {
+        if (File.exists($p)) { return parseOsRelease(File.read($p)); }
+    }
+    return [];
+}
+
+func field($key, $default = "") {
+    $r = osRelease();
+    return has_key($r, $key) ? $r[$key] : $default;
+}
+
+func id() { return field("ID"); }
+func name() { return field("NAME"); }
+func version() { return field("VERSION_ID"); }
+func pretty() { return field("PRETTY_NAME"); }
+
+func idIs($want) { return lower(id()) === $want; }
+
+##
+ * true dla openSUSE i SUSE Linux Enterprise (ID lub ID_LIKE zawiera „suse”).
+##
+func isSuse() {
+    return contains(lower(field("ID")), "suse") || contains(lower(field("ID_LIKE")), "suse") || idIs("sles") || idIs("sled");
+}
+func isTumbleweed() { return idIs("opensuse-tumbleweed"); }
+func isLeap() { return idIs("opensuse-leap"); }
+func isSlowroll() { return idIs("opensuse-slowroll"); }
+
+##
+ * Systemy z niezmiennym rootem (transactional-update): MicroOS, Aeon, Kalpa, SLE Micro.
+##
+func isTransactional() {
+    $i = lower(id());
+    if (contains($i, "microos") || $i === "opensuse-aeon" || $i === "opensuse-kalpa" || contains($i, "sle-micro") || contains($i, "sl-micro")) { return true; }
+    if (contains(lower(field("VARIANT_ID")), "transactional")) { return true; }
+    return File.exists("/etc/transactional-update.conf");
+}
+func isMicroOS() { return isTransactional(); }
+
+func kernel() { return Sh.out("uname", ["-r"]); }
+func arch() { return Sh.out("uname", ["-m"]); }
+
+##
+ * Czy po aktualizacji potrzebny jest restart: /run/reboot-needed albo `zypper needs-rebooting` (kod 102).
+##
+func needsReboot() {
+    if (File.exists("/run/reboot-needed")) { return true; }
+    if (Os.which("zypper") === null) { return false; }
+    return Sh.run("zypper", ["--quiet", "needs-rebooting"])["status"] === 102;
+}
+
+# ───────────────────────── XML (lekko, dla wyjścia zypper --xmlout) ─────────────────────────
+
+func xmlUnescape($s) {
+    $s = replace($s, "&lt;", "<");
+    $s = replace($s, "&gt;", ">");
+    $s = replace($s, "&quot;", "\\"");
+    $s = replace($s, "&apos;", "\'");
+    return replace($s, "&amp;", "&");
+}
+
+##
+ * Atrybuty znacznika XML: `name="x" kind=\'y\'` => ["name" => "x", "kind" => "y"] (encje rozwinięte).
+ * Skaner bajtowy (bez regex), więc UTF-8 w wartościach nie psuje pozycji.
+##
+func parseAttrs($tag) {
+    $res = [];
+    $n = strlen($tag);
+    $i = 0;
+    while ($i < $n) {
+        while ($i < $n && is_space(substr($tag, $i, 1))) { $i++; }
+        $s = $i;
+        while ($i < $n && substr($tag, $i, 1) !== "=" && !is_space(substr($tag, $i, 1)) && substr($tag, $i, 1) !== "/") { $i++; }
+        $key = substr($tag, $s, $i - $s);
+        while ($i < $n && is_space(substr($tag, $i, 1))) { $i++; }
+        if ($i < $n && substr($tag, $i, 1) === "=") {
+            $i++;
+            while ($i < $n && is_space(substr($tag, $i, 1))) { $i++; }
+            if ($i < $n) {
+                $q = substr($tag, $i, 1);
+                if ($q === "\\"" || $q === "\'") {
+                    $i++;
+                    $vs = $i;
+                    while ($i < $n && substr($tag, $i, 1) !== $q) { $i++; }
+                    if ($key !== "") { $res[$key] = xmlUnescape(substr($tag, $vs, $i - $vs)); }
+                    $i++;
+                }
+            }
+        } else if ($i < $n && $key === "") {
+            $i++;
+        }
+    }
+    return $res;
+}
+
+# indeks `>` kończącego znacznik (z pominięciem cudzysłowów) albo -1
+func tagEnd($s) {
+    $n = strlen($s);
+    $q = "";
+    for ($i = 0; $i < $n; $i++) {
+        $c = substr($s, $i, 1);
+        if ($q !== "") {
+            if ($c === $q) { $q = ""; }
+        } else if ($c === "\\"" || $c === "\'") {
+            $q = $c;
+        } else if ($c === ">") {
+            return $i;
+        }
+    }
+    return -1;
+}
+
+##
+ * Znaczniki o danej nazwie (otwierające lub samozamykające) jako tablice atrybutów.
+##
+func xmlTags($xml, $tagName) {
+    $res = [];
+    $first = true;
+    foreach (split($xml, "<" . $tagName) as $chunk) {
+        if ($first) { $first = false; continue; }
+        if (strlen($chunk) === 0) { continue; }
+        $c0 = substr($chunk, 0, 1);
+        if (!(is_space($c0) || $c0 === "/" || $c0 === ">")) { continue; }
+        $e = tagEnd($chunk);
+        if ($e < 0) { continue; }
+        $res[] = parseAttrs(substr($chunk, 0, $e));
+    }
+    return $res;
+}
+
+# ───────────────────────── zypper ─────────────────────────
+
+##
+ * Kody 100–199 to informacje (np. 102 = potrzebny restart, 100 = są aktualizacje), nie błędy.
+##
+func isSuccess($r) { return $r["status"] === 0 || ($r["status"] >= 100 && $r["status"] < 200); }
+
+func zypperBase($xml = false) {
+    $a = [];
+    if ($xml) { $a[] = "--xmlout"; }
+    $a[] = "--non-interactive";
+    return $a;
+}
+
+func tail($arr, $items) {
+    foreach ($items as $i) { $arr[] = $i; }
+    return $arr;
+}
+
+##
+ * Surowe wywołanie zypper (root, tryb nieinteraktywny). $args np. ["in", "-y", "vim"]. Zwraca wynik Sh.run.
+##
+func zypper($args, $mutating = true) {
+    return exec("zypper", tail(zypperBase(), $args), true, $mutating);
+}
+
+func zypperCheck($r, $what) {
+    if (!isSuccess($r)) { Sh.check($r, $what); }
+    return $r;
+}
+
+func refresh($force = false) {
+    $a = ["refresh"];
+    if ($force) { $a[] = "--force"; }
+    return zypperCheck(zypper($a), "zypper refresh");
+}
+
+##
+ * Instaluje pakiety. Opcje: "noRecommends" => bool, "autoAgree" => bool (licencje), "fromRepo" => alias.
+##
+func install($pkgs, $opts = []) {
+    $a = ["install"];
+    if (has_key($opts, "noRecommends") && $opts["noRecommends"]) { $a[] = "--no-recommends"; }
+    if (has_key($opts, "autoAgree") && $opts["autoAgree"]) { $a[] = "--auto-agree-with-licenses"; }
+    if (has_key($opts, "fromRepo")) { $a[] = "--from"; $a[] = $opts["fromRepo"]; }
+    $a[] = "--";
+    foreach ((is_array($pkgs) ? $pkgs : [$pkgs]) as $p) { $a[] = $p; }
+    return zypperCheck(zypper($a), "zypper install");
+}
+
+##
+ * Usuwa pakiety; "cleanDeps" => true dodaje --clean-deps.
+##
+func remove($pkgs, $opts = []) {
+    $a = ["remove"];
+    if (has_key($opts, "cleanDeps") && $opts["cleanDeps"]) { $a[] = "--clean-deps"; }
+    $a[] = "--";
+    foreach ((is_array($pkgs) ? $pkgs : [$pkgs]) as $p) { $a[] = $p; }
+    return zypperCheck(zypper($a), "zypper remove");
+}
+
+func update() { return zypperCheck(zypper(["update"]), "zypper update"); }
+
+##
+ * Aktualizacja dystrybucji (Tumbleweed): zypper dup. "allowVendorChange" => true.
+##
+func dupgrade($opts = []) {
+    $a = ["dist-upgrade"];
+    if (has_key($opts, "allowVendorChange") && $opts["allowVendorChange"]) { $a[] = "--allow-vendor-change"; }
+    return zypperCheck(zypper($a), "zypper dup");
+}
+
+func installPattern($pattern) { return zypperCheck(zypper(["install", "-t", "pattern", $pattern]), "zypper install pattern"); }
+
+func lock($pkgs) {
+    $a = ["addlock"];
+    foreach ((is_array($pkgs) ? $pkgs : [$pkgs]) as $p) { $a[] = $p; }
+    return zypperCheck(zypper($a), "zypper addlock");
+}
+
+func unlock($pkgs) {
+    $a = ["removelock"];
+    foreach ((is_array($pkgs) ? $pkgs : [$pkgs]) as $p) { $a[] = $p; }
+    return zypperCheck(zypper($a), "zypper removelock");
+}
+
+##
+ * Parsuje `zypper --xmlout search -s`: lista ["name","kind","summary","installed" => bool, "repo","version","arch"].
+##
+func parseSearch($xml) {
+    $res = [];
+    foreach (xmlTags($xml, "solvable") as $a) {
+        $res[] = [
+            "name" => has_key($a, "name") ? $a["name"] : "",
+            "kind" => has_key($a, "kind") ? $a["kind"] : "package",
+            "summary" => has_key($a, "summary") ? $a["summary"] : "",
+            "installed" => has_key($a, "status") && $a["status"] === "installed",
+            "repo" => has_key($a, "repository") ? $a["repository"] : "",
+            "version" => has_key($a, "edition") ? $a["edition"] : "",
+            "arch" => has_key($a, "arch") ? $a["arch"] : ""
+        ];
+    }
+    return $res;
+}
+
+##
+ * Wyszukiwanie pakietów. Opcje: "exact" => bool, "kind" => package|pattern|patch|product.
+##
+func search($term, $opts = []) {
+    $a = ["search", "-s"];
+    if (has_key($opts, "exact") && $opts["exact"]) { $a[] = "--match-exact"; }
+    if (has_key($opts, "kind")) { $a[] = "-t"; $a[] = $opts["kind"]; }
+    $a[] = $term;
+    $r = Sh.run("zypper", tail(zypperBase(true), $a));
+    if ($r["status"] === 104) { return []; }
+    if (!isSuccess($r)) { Sh.check($r, "zypper search"); }
+    return parseSearch($r["stdout"]);
+}
+
+##
+ * Parsuje `zypper --xmlout lr -u`: lista ["alias","name","type","priority","enabled","autorefresh","gpgcheck","url"].
+##
+func parseRepos($xml) {
+    $res = [];
+    $chunks = split($xml, "<repo ");
+    $i = 0;
+    foreach ($chunks as $c) {
+        if ($i === 0) { $i++; continue; }
+        $i++;
+        $end = index_of($c, ">");
+        if ($end < 0) { continue; }
+        $a = parseAttrs(substr($c, 0, $end));
+        $url = "";
+        $m = Regex.find("<url>([^<]*)</url>", $c);
+        if ($m !== null) { $url = xmlUnescape($m["groups"][1]); }
+        $res[] = [
+            "alias" => has_key($a, "alias") ? $a["alias"] : "",
+            "name" => has_key($a, "name") ? $a["name"] : "",
+            "type" => has_key($a, "type") ? $a["type"] : "",
+            "priority" => has_key($a, "priority") ? intval($a["priority"]) : 99,
+            "enabled" => has_key($a, "enabled") && $a["enabled"] === "1",
+            "autorefresh" => has_key($a, "autorefresh") && $a["autorefresh"] === "1",
+            "gpgcheck" => has_key($a, "gpgcheck") && $a["gpgcheck"] === "1",
+            "url" => $url
+        ];
+    }
+    return $res;
+}
+
+func repos() {
+    $r = Sh.run("zypper", tail(zypperBase(true), ["lr", "-u"]));
+    if (!isSuccess($r)) { Sh.check($r, "zypper lr"); }
+    return parseRepos($r["stdout"]);
+}
+
+##
+ * Dodaje repozytorium: zypper ar [-f] [-p prio] [-G] URL ALIAS. Opcje: "refresh" (domyślnie true), "priority", "noGpgCheck".
+##
+func addRepo($url, $alias, $opts = []) {
+    $a = ["addrepo"];
+    if (!has_key($opts, "refresh") || $opts["refresh"]) { $a[] = "--refresh"; }
+    if (has_key($opts, "priority")) { $a[] = "--priority"; $a[] = strval($opts["priority"]); }
+    if (has_key($opts, "noGpgCheck") && $opts["noGpgCheck"]) { $a[] = "--no-gpgcheck"; }
+    $a[] = $url;
+    $a[] = $alias;
+    return zypperCheck(zypper($a), "zypper addrepo");
+}
+
+func removeRepo($aliasOrNumber) { return zypperCheck(zypper(["removerepo", strval($aliasOrNumber)]), "zypper removerepo"); }
+func enableRepo($alias) { return zypperCheck(zypper(["modifyrepo", "--enable", $alias]), "zypper modifyrepo"); }
+func disableRepo($alias) { return zypperCheck(zypper(["modifyrepo", "--disable", $alias]), "zypper modifyrepo"); }
+
+##
+ * Parsuje `zypper --xmlout list-patches`: lista ["name","category","severity","summary","interactive" => bool].
+##
+func parsePatches($xml) {
+    $res = [];
+    foreach (xmlTags($xml, "update") as $a) {
+        $res[] = [
+            "name" => has_key($a, "name") ? $a["name"] : "",
+            "category" => has_key($a, "category") ? $a["category"] : "",
+            "severity" => has_key($a, "severity") ? $a["severity"] : "",
+            "summary" => has_key($a, "summary") ? $a["summary"] : "",
+            "interactive" => has_key($a, "interactive") && $a["interactive"] !== "false" && $a["interactive"] !== "0"
+        ];
+    }
+    return $res;
+}
+
+##
+ * Dostępne łatki; "category" => "security" ogranicza do bezpieczeństwa.
+##
+func patches($opts = []) {
+    $a = ["list-patches"];
+    if (has_key($opts, "category")) { $a[] = "--category"; $a[] = $opts["category"]; }
+    $r = Sh.run("zypper", tail(zypperBase(true), $a));
+    if (!isSuccess($r)) { Sh.check($r, "zypper list-patches"); }
+    return parsePatches($r["stdout"]);
+}
+
+# ───────────────────────── rpm ─────────────────────────
+
+func isInstalled($pkg) {
+    if (Os.which("rpm") === null) { return false; }
+    return Sh.run("rpm", ["-q", "--quiet", $pkg])["status"] === 0;
+}
+
+##
+ * Wersja-wydanie zainstalowanego pakietu albo null.
+##
+func installedVersion($pkg) {
+    if (Os.which("rpm") === null) { return null; }
+    $r = Sh.run("rpm", ["-q", "--qf", "%{VERSION}-%{RELEASE}", $pkg]);
+    return $r["status"] === 0 ? trim($r["stdout"]) : null;
+}
+
+##
+ * Parsuje wyjście `rpm -qa --qf \'%{NAME}\\t%{VERSION}-%{RELEASE}\\t%{ARCH}\\n\'`.
+##
+func parseRpmQa($text) {
+    $res = [];
+    foreach (Sh.textLines($text) as $l) {
+        $p = split($l, "\\t");
+        if (count($p) >= 3) { $res[] = ["name" => $p[0], "version" => $p[1], "arch" => $p[2]]; }
+    }
+    return $res;
+}
+
+func packages() {
+    $r = Sh.check(Sh.run("rpm", ["-qa", "--qf", "%{NAME}\\t%{VERSION}-%{RELEASE}\\t%{ARCH}\\n"]), "rpm -qa");
+    return parseRpmQa($r["stdout"]);
+}
+
+##
+ * Parsuje `rpm -qi`: "Name        : bash" => ["Name" => "bash", ...]; pole Description zbiera kolejne linie.
+##
+func parseRpmInfo($text) {
+    $res = [];
+    $inDesc = false;
+    $desc = [];
+    foreach (Sh.textLines($text) as $l) {
+        if ($inDesc) { $desc[] = $l; continue; }
+        $i = index_of($l, " : ");
+        if ($i > 0) {
+            $k = trim(substr($l, 0, $i));
+            $v = trim(substr($l, $i + 3));
+            $res[$k] = $v;
+        } else if (starts_with($l, "Description :")) {
+            $inDesc = true;
+        }
+    }
+    if ($inDesc) { $res["Description"] = join($desc, "\\n"); }
+    return $res;
+}
+
+func packageInfo($pkg) {
+    $r = Sh.run("rpm", ["-qi", $pkg]);
+    if ($r["status"] !== 0) { return null; }
+    return parseRpmInfo($r["stdout"]);
+}
+
+func packageFiles($pkg) { return Sh.lines("rpm", ["-ql", $pkg]); }
+
+##
+ * Który pakiet zawiera plik (albo null).
+##
+func whoOwns($path) {
+    $r = Sh.run("rpm", ["-qf", "--qf", "%{NAME}", $path]);
+    return $r["status"] === 0 ? trim($r["stdout"]) : null;
+}
+
+# ───────────────────────── snapper ─────────────────────────
+
+##
+ * Parsuje `snapper --jsonout -c CONFIG list`: lista ["number","type","pre","date","user","cleanup","description"].
+##
+func parseSnapshots($json, $config = "root") {
+    $d = Json.decode($json);
+    $res = [];
+    if (!is_array($d) || !has_key($d, $config)) { return $res; }
+    foreach ($d[$config] as $s) {
+        $res[] = [
+            "number" => has_key($s, "number") ? $s["number"] : 0,
+            "type" => has_key($s, "type") ? $s["type"] : "",
+            "pre" => has_key($s, "pre-number") ? $s["pre-number"] : null,
+            "date" => has_key($s, "date") ? $s["date"] : "",
+            "user" => has_key($s, "user") ? $s["user"] : "",
+            "cleanup" => has_key($s, "cleanup") ? $s["cleanup"] : "",
+            "description" => has_key($s, "description") ? $s["description"] : ""
+        ];
+    }
+    return $res;
+}
+
+func snapshots($config = "root") {
+    $r = exec("snapper", ["--jsonout", "-c", $config, "list"], true, false);
+    Sh.check($r, "snapper list");
+    return parseSnapshots($r["stdout"], $config);
+}
+
+##
+ * Tworzy migawkę i zwraca jej numer (w trybie próbnym: 0). Opcje: "config", "cleanup" (number|timeline|empty-pre-post), "type" (single|pre|post).
+##
+func snapshotCreate($description, $opts = []) {
+    $config = has_key($opts, "config") ? $opts["config"] : "root";
+    $a = ["-c", $config, "create", "--print-number", "--description", $description];
+    if (has_key($opts, "cleanup")) { $a[] = "--cleanup-algorithm"; $a[] = $opts["cleanup"]; }
+    if (has_key($opts, "type")) { $a[] = "--type"; $a[] = $opts["type"]; }
+    $r = exec("snapper", $a, true, true);
+    Sh.check($r, "snapper create");
+    return has_key($r, "dry") ? 0 : intval(trim($r["stdout"]));
+}
+
+func snapshotDelete($number, $config = "root") {
+    return Sh.check(exec("snapper", ["-c", $config, "delete", strval($number)], true, true), "snapper delete");
+}
+
+##
+ * Rollback do migawki (snapper rollback N); zwykle wymaga potem restartu.
+##
+func rollback($number, $config = "root") {
+    return Sh.check(exec("snapper", ["-c", $config, "rollback", strval($number)], true, true), "snapper rollback");
+}
+
+##
+ * Lista zmian między migawkami: linie `c..... /ścieżka` jako ["flags","path"].
+##
+func snapshotStatus($from, $to, $config = "root") {
+    $r = Sh.check(exec("snapper", ["-c", $config, "status", $from . ".." . $to], true, false), "snapper status");
+    $res = [];
+    foreach (Sh.textLines($r["stdout"]) as $l) {
+        $f = Sh.fields($l, 2);
+        if (count($f) === 2) { $res[] = ["flags" => $f[0], "path" => $f[1]]; }
+    }
+    return $res;
+}
+
+# ───────────────────────── MicroOS ─────────────────────────
+
+##
+ * transactional-update <argumenty>, np. transactional(["pkg", "install", "vim"]) albo transactional(["dup"]).
+ * Zmiana wchodzi w życie po restarcie (needsReboot()).
+##
+func transactional($args) {
+    if (!isTransactional()) { throw new Exception("to nie jest system transakcyjny (MicroOS/Aeon/Kalpa/SLE Micro)"); }
+    return Sh.check(exec("transactional-update", array_slice($args, 0), true, true), "transactional-update");
+}
+
+# ───────────────────────── firewalld ─────────────────────────
+
+func fw($args, $mutating = true) { return exec("firewall-cmd", $args, true, $mutating); }
+
+##
+ * Otwiera port: firewallOpenPort(8080) / firewallOpenPort(53, "udp", "public"). Trwale (z --permanent) i od razu w runtime.
+##
+func firewallOpenPort($port, $proto = "tcp", $zone = null, $permanent = true) {
+    $spec = strval($port) . "/" . $proto;
+    $z = $zone === null ? [] : ["--zone=" . $zone];
+    if ($permanent) { Sh.check(fw(tail(["--permanent"], tail($z, ["--add-port=" . $spec]))), "firewall-cmd --add-port"); }
+    return Sh.check(fw(tail($z, ["--add-port=" . $spec])), "firewall-cmd --add-port");
+}
+
+func firewallClosePort($port, $proto = "tcp", $zone = null, $permanent = true) {
+    $spec = strval($port) . "/" . $proto;
+    $z = $zone === null ? [] : ["--zone=" . $zone];
+    if ($permanent) { Sh.check(fw(tail(["--permanent"], tail($z, ["--remove-port=" . $spec]))), "firewall-cmd --remove-port"); }
+    return Sh.check(fw(tail($z, ["--remove-port=" . $spec])), "firewall-cmd --remove-port");
+}
+
+##
+ * Otwarte porty strefy jako lista "8080/tcp".
+##
+func firewallPorts($zone = null) {
+    $a = $zone === null ? ["--list-ports"] : ["--zone=" . $zone, "--list-ports"];
+    $r = Sh.check(fw($a, false), "firewall-cmd --list-ports");
+    return Sh.fields($r["stdout"]);
+}
+
+func firewallReload() { return Sh.check(fw(["--reload"]), "firewall-cmd --reload"); }
+'; }
+    if ($name === "test") { return 'namespace Test;
+
+##
+ * Std.Test — minimalny framework testowy (używa go `ztest`).
+ *   Asercje rzucające Exception: eq, ne, ok, isNull, contains, throws, close
+ *   Runner: $t = new TestRun("nazwa"); $t->test("opis", fn() => Test.eq(1, 1)); exit($t->finish());
+ * Wyniki: linie "  ok    opis" / "  BŁĄD  opis: powód" i podsumowanie "N testów, M błędów"; finish() zwraca kod wyjścia (0/1).
+ * Porównanie eq() jest głębokie dla tablic.
+##
+
+func show($v) {
+    if ($v === null) { return "null"; }
+    if (is_string($v)) { return "\\"" . $v . "\\""; }
+    if (is_bool($v)) { return $v ? "true" : "false"; }
+    if (is_array($v)) {
+        $parts = [];
+        $isList = true;
+        $i = 0;
+        foreach ($v as $k => $x) { if ($k !== $i) { $isList = false; } $i++; }
+        foreach ($v as $k => $x) { $parts[] = $isList ? show($x) : show($k) . " => " . show($x); }
+        return "[" . join($parts, ", ") . "]";
+    }
+    return strval($v);
+}
+
+func same($a, $b) {
+    if (is_array($a) && is_array($b)) {
+        if (count($a) !== count($b)) { return false; }
+        foreach ($a as $k => $x) {
+            if (!has_key($b, $k)) { return false; }
+            if (!same($x, $b[$k])) { return false; }
+        }
+        return true;
+    }
+    if (is_array($a) || is_array($b)) { return false; }
+    return $a === $b;
+}
+
+func fail($msg, $detail = "") {
+    throw new Exception($msg !== "" ? ($detail !== "" ? $msg . ": " . $detail : $msg) : $detail);
+}
+
+func eq($actual, $expected, $msg = "") {
+    if (!same($actual, $expected)) { fail($msg, "oczekiwano " . show($expected) . ", jest " . show($actual)); }
+    return true;
+}
+
+func ne($actual, $unexpected, $msg = "") {
+    if (same($actual, $unexpected)) { fail($msg, "nie powinno być " . show($actual)); }
+    return true;
+}
+
+func ok($cond, $msg = "") {
+    if ($cond !== true) { fail($msg, "oczekiwano true, jest " . show($cond)); }
+    return true;
+}
+
+func isNull($v, $msg = "") {
+    if ($v !== null) { fail($msg, "oczekiwano null, jest " . show($v)); }
+    return true;
+}
+
+##
+ * Tekst zawiera fragment albo tablica zawiera element.
+##
+func contains($haystack, $needle, $msg = "") {
+    $hit = is_array($haystack) ? in_array($needle, $haystack) : strlen(strval($haystack)) >= 0 && index_of(strval($haystack), strval($needle)) >= 0;
+    if (!$hit) { fail($msg, show($haystack) . " nie zawiera " . show($needle)); }
+    return true;
+}
+
+##
+ * $fn() musi rzucić Exception; opcjonalnie komunikat musi zawierać $part. Zwraca komunikat.
+##
+func throws($fn, $part = "", $msg = "") {
+    $m = null;
+    try { $fn(); } catch (Exception $e) { $m = $e->getMessage(); }
+    if ($m === null) { fail($msg, "oczekiwano wyjątku"); }
+    if ($part !== "" && index_of($m, $part) < 0) { fail($msg, "komunikat " . show($m) . " nie zawiera " . show($part)); }
+    return $m;
+}
+
+func close($a, $b, $eps = 0.000001, $msg = "") {
+    $d = $a - $b;
+    if ($d < 0) { $d = -$d; }
+    if ($d > $eps) { fail($msg, "oczekiwano ~" . strval($b) . ", jest " . strval($a)); }
+    return true;
+}
+
+class TestRun {
+    public $name;
+    public $total;
+    public $failed;
+
+    function __construct($name = "") {
+        $this->name = $name;
+        $this->total = 0;
+        $this->failed = 0;
+    }
+
+    function test($title, $fn) {
+        $this->total = $this->total + 1;
+        try {
+            $fn();
+            echo "  ok    " . $title;
+        } catch (Exception $e) {
+            $this->failed = $this->failed + 1;
+            echo "  BŁĄD  " . $title . ": " . $e->getMessage();
+        }
+        return null;
+    }
+
+    function finish() {
+        echo ($this->name !== "" ? $this->name . ": " : "") . $this->total . " testów, " . $this->failed . " błędów";
+        return $this->failed === 0 ? 0 : 1;
+    }
+}
+'; }
     if ($name === "text") { return 'namespace Text;
 
 func format($tpl, $data = []) {
@@ -3558,6 +5743,283 @@ func encode($tbl) {
     return count($out) === 0 ? "" : join($out, "\\n") . "\\n";
 }
 '; }
+    if ($name === "unicode") { return 'namespace Unicode;
+
+##
+ * Std.Unicode — punkty kodowe UTF-8, zmiana wielkości liter, kategorie znaków i szerokość wyświetlania; czysty Z#, każdy backend.
+ * Wbudowane `upper`/`lower` obsługują tylko ASCII; tu: łacina (Latin-1, Extended-A i Additional, polskie znaki), greka, cyrylica,
+ * ormiański i znaki pełnej szerokości (proste mapowania 1:1, bez reguł zależnych od języka i kontekstu).
+ *
+ *   codepoints($s) / fromCodepoints($cps) / length($s) / reverse($s) / charAt($s, $i)
+ *   upper($s) / lower($s) / swapcase($s) / title($s) / capitalize($s) / equalsFold($a, $b) / fold($s)
+ *   upperCp($cp) / lowerCp($cp)                         — odwzorowanie pojedynczego punktu kodowego
+ *   isLetter / isUpper / isLower / isDigit / isSpace / isPunct / isAlnum / isMark ($cp lub napis 1-znakowy)
+ *   category($cp)  — "Lu" "Ll" "Lo" "Nd" "Zs" "Mn" "P" "Cc" "Other" (przybliżenie)
+ *   width($s)      — szerokość w kolumnach terminala (CJK/emoji = 2, znaki łączące = 0); padRight/padLeft($s, $w, $fill = " ")
+ * Nieprawidłowy UTF-8 daje U+FFFD przy dekodowaniu. Brak normalizacji NFC/NFD i pełnych tablic Unicode.
+##
+
+##
+ * Zakresy: [od, do, pary?] — pary: 1 = naprzemienne wielka/mała (parzysty = wielka), 2 = naprzemienne (nieparzysty = wielka).
+##
+class Tbl {
+    # przesunięcie wielka -> mała: [od, do, przesunięcie]
+    const SHIFT = [
+        [0xC0, 0xD6, 32], [0xD8, 0xDE, 32], [0x391, 0x3A1, 32], [0x3A3, 0x3AB, 32], [0x410, 0x42F, 32], [0x400, 0x40F, 80],
+        [0x531, 0x556, 48], [0xFF21, 0xFF3A, 32], [0x386, 0x386, 38], [0x388, 0x38A, 37], [0x38C, 0x38C, 64], [0x38E, 0x38F, 63]
+    ];
+    # pary: [od, do, parzysta_wielka(1)/nieparzysta_wielka(0)]
+    const PAIRS = [
+        [0x100, 0x12F, 1], [0x132, 0x137, 1], [0x139, 0x148, 0], [0x14A, 0x177, 1], [0x179, 0x17E, 0],
+        [0x182, 0x185, 1], [0x1A0, 0x1A5, 1], [0x1CD, 0x1DC, 0], [0x1DE, 0x1EF, 1], [0x1F8, 0x21F, 1], [0x222, 0x233, 1],
+        [0x3D8, 0x3EF, 1], [0x460, 0x481, 1], [0x48A, 0x4BF, 1], [0x4C1, 0x4CE, 0], [0x4D0, 0x52F, 1],
+        [0x1E00, 0x1E95, 1], [0x1EA0, 0x1EFF, 1]
+    ];
+    const SPACES = [0x20, 0x85, 0xA0, 0x1680, 0x2028, 0x2029, 0x202F, 0x205F, 0x3000];
+    const SPACE_RANGES = [[9, 13], [0x2000, 0x200A]];
+    const DIGITS = [[0x30, 0x39], [0x660, 0x669], [0x6F0, 0x6F9], [0x966, 0x96F], [0xFF10, 0xFF19]];
+    const LETTER_OTHER = [
+        [0xAA, 0xAA], [0xBA, 0xBA], [0xDF, 0xDF], [0x138, 0x138], [0x149, 0x149], [0x1BB, 0x1BB], [0x5D0, 0x5EA], [0x620, 0x64A],
+        [0x904, 0x939], [0xE01, 0xE30], [0x1100, 0x11FF], [0x3041, 0x3096], [0x30A1, 0x30FA], [0x3400, 0x4DBF], [0x4E00, 0x9FFF],
+        [0xAC00, 0xD7A3], [0x10D0, 0x10FA], [0x20000, 0x2A6DF]
+    ];
+    const MARKS = [
+        [0x300, 0x36F], [0x483, 0x489], [0x591, 0x5BD], [0x64B, 0x65F], [0x1AB0, 0x1AFF], [0x1DC0, 0x1DFF], [0x20D0, 0x20FF],
+        [0xFE00, 0xFE0F], [0xFE20, 0xFE2F]
+    ];
+    const PUNCT = [
+        [0x21, 0x2F], [0x3A, 0x40], [0x5B, 0x60], [0x7B, 0x7E], [0xA1, 0xA1], [0xA7, 0xA7], [0xAB, 0xAB], [0xB6, 0xB7], [0xBB, 0xBB],
+        [0xBF, 0xBF], [0x2010, 0x2027], [0x2030, 0x205E], [0x3001, 0x3003], [0x3008, 0x3011], [0xFF01, 0xFF0F]
+    ];
+    const WIDE = [
+        [0x1100, 0x115F], [0x2E80, 0x303E], [0x3041, 0xA4CF], [0xAC00, 0xD7A3], [0xF900, 0xFAFF], [0xFE30, 0xFE6F], [0xFF00, 0xFF60],
+        [0xFFE0, 0xFFE6], [0x1F300, 0x1F64F], [0x1F900, 0x1F9FF], [0x20000, 0x3FFFD]
+    ];
+}
+
+func inRanges($cp, $ranges) {
+    foreach ($ranges as $r) {
+        if ($cp >= $r[0] && $cp <= $r[1]) { return true; }
+    }
+    return false;
+}
+
+##
+ * Dekoduje napis UTF-8 do listy punktów kodowych.
+##
+func codepoints($s) {
+    $b = System.bytes(strval($s));
+    $n = count($b);
+    $out = [];
+    $i = 0;
+    while ($i < $n) {
+        $c = $b[$i];
+        if ($c < 128) { $out[] = $c; $i++; continue; }
+        $need = 0;
+        $cp = 0;
+        if ($c >= 240 && $c < 248) { $need = 3; $cp = $c & 7; }
+        else if ($c >= 224) { $need = 2; $cp = $c & 15; }
+        else if ($c >= 192) { $need = 1; $cp = $c & 31; }
+        else { $out[] = 0xFFFD; $i++; continue; }
+        if ($c >= 248 || $i + $need >= $n) { $out[] = 0xFFFD; $i++; continue; }
+        $ok = true;
+        for ($k = 1; $k <= $need; $k++) {
+            $d = $b[$i + $k];
+            if (($d & 192) !== 128) { $ok = false; break; }
+            $cp = ($cp << 6) | ($d & 63);
+        }
+        if ($ok) { $out[] = $cp; $i = $i + $need + 1; }
+        else { $out[] = 0xFFFD; $i++; }
+    }
+    return $out;
+}
+
+func encodeCp($cp) {
+    if ($cp < 128) { return [$cp]; }
+    if ($cp < 2048) { return [192 | ($cp >> 6), 128 | ($cp & 63)]; }
+    if ($cp < 65536) { return [224 | ($cp >> 12), 128 | (($cp >> 6) & 63), 128 | ($cp & 63)]; }
+    return [240 | ($cp >> 18), 128 | (($cp >> 12) & 63), 128 | (($cp >> 6) & 63), 128 | ($cp & 63)];
+}
+
+func fromCodepoints($cps) {
+    $b = [];
+    foreach ($cps as $cp) {
+        foreach (encodeCp($cp) as $x) { $b[] = $x; }
+    }
+    return System.fromBytes($b);
+}
+
+func length($s) { return count(codepoints($s)); }
+
+func reverse($s) { return fromCodepoints(array_reverse_cp(codepoints($s))); }
+
+func array_reverse_cp($a) {
+    $r = [];
+    $n = count($a);
+    for ($i = $n - 1; $i >= 0; $i--) { $r[] = $a[$i]; }
+    return $r;
+}
+
+func charAt($s, $i) {
+    $c = codepoints($s);
+    $n = count($c);
+    if ($i < 0) { $i = $n + $i; }
+    return ($i < 0 || $i >= $n) ? null : fromCodepoints([$c[$i]]);
+}
+
+func cpOf($x) {
+    if (is_int($x)) { return $x; }
+    $c = codepoints($x);
+    return count($c) > 0 ? $c[0] : -1;
+}
+
+# ── wielkość liter ──
+func lowerCp($cp) {
+    if ($cp < 128) { return ($cp >= 65 && $cp <= 90) ? $cp + 32 : $cp; }
+    if ($cp === 0x130) { return 0x69; }
+    if ($cp === 0x178) { return 0xFF; }
+    foreach (Tbl.SHIFT as $r) {
+        if ($cp >= $r[0] && $cp <= $r[1]) { return $cp + $r[2]; }
+    }
+    foreach (Tbl.PAIRS as $r) {
+        if ($cp >= $r[0] && $cp <= $r[1]) {
+            $upper = $r[2] === 1 ? (($cp & 1) === 0) : (($cp & 1) === 1);
+            return $upper ? $cp + 1 : $cp;
+        }
+    }
+    if ($cp === 0x4C0) { return 0x4CF; }
+    return $cp;
+}
+
+func upperCp($cp) {
+    if ($cp < 128) { return ($cp >= 97 && $cp <= 122) ? $cp - 32 : $cp; }
+    if ($cp === 0xB5) { return 0x39C; }
+    if ($cp === 0xFF) { return 0x178; }
+    if ($cp === 0x131) { return 0x49; }
+    if ($cp === 0x17F) { return 0x53; }
+    if ($cp === 0x3C2) { return 0x3A3; }
+    if ($cp === 0x4CF) { return 0x4C0; }
+    foreach (Tbl.SHIFT as $r) {
+        $lo = $r[0] + $r[2];
+        $hi = $r[1] + $r[2];
+        if ($cp >= $lo && $cp <= $hi) { return $cp - $r[2]; }
+    }
+    foreach (Tbl.PAIRS as $r) {
+        if ($cp >= $r[0] && $cp <= $r[1]) {
+            $upper = $r[2] === 1 ? (($cp & 1) === 0) : (($cp & 1) === 1);
+            return $upper ? $cp : $cp - 1;
+        }
+    }
+    return $cp;
+}
+
+func mapCps($s, $f) {
+    $out = [];
+    foreach (codepoints($s) as $cp) {
+        if ($f === "u") { $out[] = upperCp($cp); }
+        else if ($f === "l") { $out[] = lowerCp($cp); }
+        else { $u = upperCp($cp); $out[] = $u !== $cp ? $u : lowerCp($cp); }
+    }
+    return fromCodepoints($out);
+}
+
+func upper($s) { return mapCps($s, "u"); }
+func lower($s) { return mapCps($s, "l"); }
+func swapcase($s) { return mapCps($s, "s"); }
+
+##
+ * Porównanie bez względu na wielkość liter ("fold" prosty + ß -> ss).
+##
+func fold($s) {
+    $out = [];
+    foreach (codepoints($s) as $cp) {
+        if ($cp === 0xDF) { $out[] = 0x73; $out[] = 0x73; }
+        else { $out[] = lowerCp($cp); }
+    }
+    return fromCodepoints($out);
+}
+
+func equalsFold($a, $b) { return fold($a) === fold($b); }
+
+func capitalize($s) {
+    $c = codepoints($s);
+    if (count($c) === 0) { return $s; }
+    $c[0] = upperCp($c[0]);
+    return fromCodepoints($c);
+}
+
+##
+ * Każdy wyraz (ciąg liter/cyfr) zaczyna się wielką literą, reszta małymi.
+##
+func title($s) {
+    $out = [];
+    $start = true;
+    foreach (codepoints($s) as $cp) {
+        if (isAlnum($cp) || $cp === 0x27 && !$start) {
+            $out[] = $start ? upperCp($cp) : lowerCp($cp);
+            $start = false;
+        } else {
+            $out[] = $cp;
+            $start = true;
+        }
+    }
+    return fromCodepoints($out);
+}
+
+# ── kategorie ──
+func isUpper($x) { $cp = cpOf($x); return lowerCp($cp) !== $cp || $cp === 0x130; }
+func isLower($x) { $cp = cpOf($x); return upperCp($cp) !== $cp || $cp === 0xDF; }
+func isDigit($x) { return inRanges(cpOf($x), Tbl.DIGITS); }
+func isMark($x) { return inRanges(cpOf($x), Tbl.MARKS); }
+func isSpace($x) {
+    $cp = cpOf($x);
+    return in_array($cp, Tbl.SPACES) || inRanges($cp, Tbl.SPACE_RANGES);
+}
+func isPunct($x) { return inRanges(cpOf($x), Tbl.PUNCT); }
+func isLetter($x) {
+    $cp = cpOf($x);
+    if ($cp < 0) { return false; }
+    return isUpper($cp) || isLower($cp) || inRanges($cp, Tbl.LETTER_OTHER);
+}
+func isAlnum($x) { return isLetter($x) || isDigit($x); }
+
+func category($x) {
+    $cp = cpOf($x);
+    if ($cp < 32 || ($cp >= 127 && $cp < 160)) { return "Cc"; }
+    if (isSpace($cp)) { return "Zs"; }
+    if (isMark($cp)) { return "Mn"; }
+    if (isDigit($cp)) { return "Nd"; }
+    if (isUpper($cp)) { return "Lu"; }
+    if (isLower($cp)) { return "Ll"; }
+    if (isLetter($cp)) { return "Lo"; }
+    if (isPunct($cp)) { return "P"; }
+    return "Other";
+}
+
+# ── szerokość ──
+func cpWidth($cp) {
+    if ($cp < 32 || ($cp >= 127 && $cp < 160)) { return 0; }
+    if ($cp < 0x300) { return 1; }
+    if (isMark($cp) || ($cp >= 0x200B && $cp <= 0x200F) || $cp === 0x2060 || $cp === 0xFEFF) { return 0; }
+    return inRanges($cp, Tbl.WIDE) ? 2 : 1;
+}
+
+func width($s) {
+    $w = 0;
+    foreach (codepoints($s) as $cp) { $w = $w + cpWidth($cp); }
+    return $w;
+}
+
+func padRight($s, $w, $fill = " ") {
+    $d = $w - width($s);
+    return $d > 0 ? $s . repeat($fill, $d) : $s;
+}
+
+func padLeft($s, $w, $fill = " ") {
+    $d = $w - width($s);
+    return $d > 0 ? repeat($fill, $d) . $s : $s;
+}
+'; }
     return null;
 }
 
@@ -4009,6 +6471,15 @@ V zv_wr(V v) {
     if (v.u.a->rc > 1) { v.u.a->rc--; return mkarr(arr_copy(v.u.a)); }
     return v;
 }
+/* zapis do zagnieżdżonej tablicy: kopia (rc>1) albo nowa tablica (null) powstaje w arenie WŁAŚCICIELA, więc bariera zapisu przy
+ * zv_set nie podmieni jej na głęboką kopię (wtedy kolejny zapis przez wskaźnik `v` trafiałby do osieroconej tablicy). */
+V zv_wr_in(V v, V owner) {
+    uint32_t save = zm_tgt;
+    if (owner.tag == ZS_ARRAY) { uint32_t lv = zm_level(owner.u.a); if (lv < zm_tgt) zm_tgt = lv; }
+    V r = zv_wr(v);
+    zm_tgt = save;
+    return r;
+}
 static V norm_key(V k) {
     switch (k.tag) {
         case ZS_INT: return k;
@@ -4168,14 +6639,17 @@ V b_zs_obj_new(V cls) {
     V v; v.tag = ZS_OBJ; v.u.p = o; return v;
 }
 V b_zs_obj_class(V o) { return o.tag == ZS_OBJ ? zv_str(obj_canon(o.u.p)->cls->d) : zv_null(); }
-V b_zs_obj_get(V o, V name) {
+/* odczyt pola BEZ dup: do użycia tam, gdzie wynik nie jest zatrzymywany (podstawa indeksu) — nie podbija rc, więc kolejny zapis nie kopiuje tablicy */
+V b_zs_obj_peek(V o, V name);
+V b_zs_obj_get(V o, V name) { return zv_dup(b_zs_obj_peek(o, name)); }
+V b_zs_obj_peek(V o, V name) {
     if (o.tag != ZS_OBJ) {
         if (o.tag == ZS_NULL) zs_die("dostęp do właściwości `%s` wartości null", name.u.s->d);
         zs_die("dostęp do właściwości `%s` typu %s", name.u.s->d, zv_tn(o));
     }
     ZObj *x = obj_canon(o.u.p); int64_t i = arr_find(x->f, name);
     if (i < 0) zs_die("obiekt klasy %s nie ma właściwości %s", x->cls->d, name.u.s->d);
-    return zv_dup(x->f->vals[i]);
+    return x->f->vals[i];
 }
 V b_zs_obj_take(V o, V name) {   /* wyjmuje wartość pola (pole := null), aby zapis w miejscu nie kopiował tablicy */
     V v = b_zs_obj_get(o, name); ZObj *x = obj_canon(o.u.p); int64_t i = arr_find(x->f, name);
@@ -4393,8 +6867,8 @@ V m_System_dirname(V p) {
 /* System.resolveImport(["a","b"], katalog): jak stage0 — katalog, cwd, ZS_PATH; "Workspace.x" przez Z#.toml (wpis `x = "ścieżka"`) w katalogu lub jego rodzicach (także w ./Z-Sharp) */
 static int is_file_(const char *p) { struct stat st; return stat(p, &st) == 0 && S_ISREG(st.st_mode); }
 static int with_ext_(char *base, size_t cap, char *out) {
-    static const char *ex[] = {".zsharp", ".zs"};
-    for (int i = 0; i < 2; i++) { snprintf(out, cap, "%s%s", base, ex[i]); if (is_file_(out)) return 1; }
+    static const char *ex[] = {".zsharp"};
+    for (int i = 0; i < 1; i++) { snprintf(out, cap, "%s%s", base, ex[i]); if (is_file_(out)) return 1; }
     return 0;
 }
 static int manifest_member(const char *toml, const char *name, char *path, size_t cap) {
@@ -4464,6 +6938,16 @@ V m_File_read(V p) {
 static V file_put(V p, V d, const char *mode, const char *fn) {
     ZStr *s = need_s(p, fn, 1); V t = to_text(d); FILE *f = fopen(s->d, mode); if (!f) io_die(s->d, errno);
     fwrite(t.u.s->d, 1, (size_t)t.u.s->len, f); fclose(f); return zv_null();
+}
+V m_File_readBytes(V p) {   /* plik binarny -> tablica bajtów 0..255 */
+    ZStr *s = need_s(p, "File.readBytes", 1); FILE *f = fopen(s->d, "rb"); if (!f) io_die(s->d, errno);
+    V r = zv_arr_new(0); unsigned char t[65536]; size_t n; while ((n = fread(t, 1, sizeof t, f)) > 0) for (size_t i = 0; i < n; i++) zv_append(r, zv_int(t[i]));
+    fclose(f); return r;
+}
+V m_File_writeBytes(V p, V a) {   /* tablica bajtów 0..255 -> plik binarny */
+    ZStr *s = need_s(p, "File.writeBytes", 1); ZArr *x = need_a(a, "File.writeBytes", 2); FILE *f = fopen(s->d, "wb"); if (!f) io_die(s->d, errno);
+    for (int64_t i = 0; i < x->n; i++) { V e = x->vals[i]; if (e.tag != ZS_INT || e.u.i < 0 || e.u.i > 255) { fclose(f); zs_die("File.writeBytes: elementy muszą być liczbami 0..255"); } fputc((int)e.u.i, f); }
+    fclose(f); return zv_null();
 }
 V m_File_write(V p, V d) { return file_put(p, d, "wb", "File.write"); }
 V m_File_append(V p, V d) { return file_put(p, d, "ab", "File.append"); }
@@ -4561,6 +7045,15 @@ V m_System_monotonic(void) {
     static int64_t t0 = -1; struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t);
     int64_t now = (int64_t)t.tv_sec * 1000000000LL + t.tv_nsec; if (t0 < 0) t0 = now;
     return zv_int(now - t0 + 1000000000LL);
+}
+/* System.stdinRead(n): blokujący odczyt do n bajtów ze stdin (>= 1 bajt, "" na EOF) — dla protokołów ramkowanych (LSP) */
+V m_System_stdinRead(V n) {
+    int64_t m = need_i(n, "System.stdinRead", 1); if (m <= 0) return zv_strn("", 0);
+    if (m > (1 << 24)) m = 1 << 24;
+    fflush(stdout);
+    char *buf = malloc((size_t)m); if (!buf) zs_die("brak pamięci w System.stdinRead");
+    ssize_t r; do { r = read(0, buf, (size_t)m); } while (r < 0 && errno == EINTR);
+    V s = zv_strn(buf, r > 0 ? (size_t)r : 0); free(buf); return s;
 }
 V m_System_sleep(V ms) {
     int64_t m = need_i(ms, "System.sleep", 1); fflush(stdout);
@@ -4816,6 +7309,7 @@ V zv_arr_new(int64_t cap);
 int64_t zs_array_len(V a);
 V zv_dup(V v);                      /* semantyka wartości: współdzielenie + kopiowanie przy zapisie */
 V zv_wr(V v);                       /* tablica gotowa do zapisu (null -> [], rc>1 -> kopia) */
+V zv_wr_in(V v, V owner);          /* jak zv_wr, ale kopia/nowa tablica powstaje w arenie właściciela (zapis zagnieżdżony) */
 void zv_append(V a, V v);
 void zv_set(V a, V k, V v);
 V zv_index(V a, V k);               /* błąd gdy brak klucza */
@@ -4837,7 +7331,7 @@ void zs_reraise(V exc) __attribute__((noreturn));
 void zs_die(const char *fmt, ...) __attribute__((noreturn, format(printf, 1, 2)));
 int zv_exc_is(V x, int kind);       /* kind: 0 = Exception/Throwable (każdy), 1 = Error */
 V b_getmessage(V x);
-V b_zs_obj_new(V); V b_zs_obj_class(V); V b_zs_obj_get(V, V); V b_zs_obj_take(V, V); V b_zs_obj_set(V, V, V); V b_zs_obj_put(V, V, V); V b_zs_no_method(V, V); V b_zs_no_class(V);
+V b_zs_obj_new(V); V b_zs_obj_class(V); V b_zs_obj_get(V, V); V b_zs_obj_peek(V, V); V b_zs_obj_take(V, V); V b_zs_obj_set(V, V, V); V b_zs_obj_put(V, V, V); V b_zs_no_method(V, V); V b_zs_no_class(V);
 V b_throw_v(V x);
 
 /* ── wyjście ── */
@@ -4867,13 +7361,13 @@ V b_zs_sget(V name); V b_zs_sset(V name, V v);
 V m_Math_sqrt(V); V m_Math_floor(V); V m_Math_ceil(V); V m_Math_round(V); V m_Math_abs(V); V m_Math_min(V, V); V m_Math_max(V, V); V m_Math_pow(V, V);
 V m_System_args(void); V m_System_env(V); V m_System_os(void); V m_System_architecture(void); V m_System_time(void);
 V m_System_resolveImport(V, V); V m_System_cpuCount(void); V m_System_dirname(V); V m_System_version(void);
-V m_File_read(V); V m_File_write(V, V); V m_File_append(V, V); V m_File_exists(V); V m_File_delete(V);
+V m_File_read(V); V m_File_readBytes(V); V m_File_writeBytes(V, V); V m_File_write(V, V); V m_File_append(V, V); V m_File_exists(V); V m_File_delete(V);
 V m_Directory_create(V); V m_Directory_exists(V); V m_Directory_list(V);
 V m_Process_run(V, V); V m_Process_exec(V, V);
 /* rozszerzenia systemowe dla Std.Os / Std.Time / Std.Net (zgodne z stage0/zs-interp/src/sys.rs) */
 V m_System_setEnv(V, V); V m_System_unsetEnv(V); V m_System_environ(void); V m_System_cwd(void); V m_System_chdir(V); V m_System_pid(void);
 V m_System_gc(void); V m_System_gcStats(void);
-V m_System_bytes(V); V m_System_fromBytes(V); V m_System_hostname(void); V m_System_nowNanos(void); V m_System_monotonic(void); V m_System_sleep(V); V m_System_localOffset(V);
+V m_System_bytes(V); V m_System_fromBytes(V); V m_System_hostname(void); V m_System_nowNanos(void); V m_System_monotonic(void); V m_System_sleep(V); V m_System_stdinRead(V); V m_System_localOffset(V);
 V m_File_stat(V); V m_File_rename(V, V); V m_File_realpath(V); V m_File_chmod(V, V); V m_File_symlink(V, V); V m_File_readlink(V);
 V m_Directory_remove(V);
 V m_Socket_tcpConnect(V, V, V); V m_Socket_tcpListen(V, V); V m_Socket_accept(V); V m_Socket_read(V, V); V m_Socket_write(V, V); V m_Socket_close(V);
