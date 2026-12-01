@@ -445,6 +445,15 @@ V zv_wr(V v) {
     if (v.u.a->rc > 1) { v.u.a->rc--; return mkarr(arr_copy(v.u.a)); }
     return v;
 }
+/* zapis do zagnieżdżonej tablicy: kopia (rc>1) albo nowa tablica (null) powstaje w arenie WŁAŚCICIELA, więc bariera zapisu przy
+ * zv_set nie podmieni jej na głęboką kopię (wtedy kolejny zapis przez wskaźnik `v` trafiałby do osieroconej tablicy). */
+V zv_wr_in(V v, V owner) {
+    uint32_t save = zm_tgt;
+    if (owner.tag == ZS_ARRAY) { uint32_t lv = zm_level(owner.u.a); if (lv < zm_tgt) zm_tgt = lv; }
+    V r = zv_wr(v);
+    zm_tgt = save;
+    return r;
+}
 static V norm_key(V k) {
     switch (k.tag) {
         case ZS_INT: return k;
@@ -604,14 +613,17 @@ V b_zs_obj_new(V cls) {
     V v; v.tag = ZS_OBJ; v.u.p = o; return v;
 }
 V b_zs_obj_class(V o) { return o.tag == ZS_OBJ ? zv_str(obj_canon(o.u.p)->cls->d) : zv_null(); }
-V b_zs_obj_get(V o, V name) {
+/* odczyt pola BEZ dup: do użycia tam, gdzie wynik nie jest zatrzymywany (podstawa indeksu) — nie podbija rc, więc kolejny zapis nie kopiuje tablicy */
+V b_zs_obj_peek(V o, V name);
+V b_zs_obj_get(V o, V name) { return zv_dup(b_zs_obj_peek(o, name)); }
+V b_zs_obj_peek(V o, V name) {
     if (o.tag != ZS_OBJ) {
         if (o.tag == ZS_NULL) zs_die("dostęp do właściwości `%s` wartości null", name.u.s->d);
         zs_die("dostęp do właściwości `%s` typu %s", name.u.s->d, zv_tn(o));
     }
     ZObj *x = obj_canon(o.u.p); int64_t i = arr_find(x->f, name);
     if (i < 0) zs_die("obiekt klasy %s nie ma właściwości %s", x->cls->d, name.u.s->d);
-    return zv_dup(x->f->vals[i]);
+    return x->f->vals[i];
 }
 V b_zs_obj_take(V o, V name) {   /* wyjmuje wartość pola (pole := null), aby zapis w miejscu nie kopiował tablicy */
     V v = b_zs_obj_get(o, name); ZObj *x = obj_canon(o.u.p); int64_t i = arr_find(x->f, name);
@@ -829,8 +841,8 @@ V m_System_dirname(V p) {
 /* System.resolveImport(["a","b"], katalog): jak stage0 — katalog, cwd, ZS_PATH; "Workspace.x" przez Z#.toml (wpis `x = "ścieżka"`) w katalogu lub jego rodzicach (także w ./Z-Sharp) */
 static int is_file_(const char *p) { struct stat st; return stat(p, &st) == 0 && S_ISREG(st.st_mode); }
 static int with_ext_(char *base, size_t cap, char *out) {
-    static const char *ex[] = {".zsharp", ".zs"};
-    for (int i = 0; i < 2; i++) { snprintf(out, cap, "%s%s", base, ex[i]); if (is_file_(out)) return 1; }
+    static const char *ex[] = {".zsharp"};
+    for (int i = 0; i < 1; i++) { snprintf(out, cap, "%s%s", base, ex[i]); if (is_file_(out)) return 1; }
     return 0;
 }
 static int manifest_member(const char *toml, const char *name, char *path, size_t cap) {
@@ -900,6 +912,16 @@ V m_File_read(V p) {
 static V file_put(V p, V d, const char *mode, const char *fn) {
     ZStr *s = need_s(p, fn, 1); V t = to_text(d); FILE *f = fopen(s->d, mode); if (!f) io_die(s->d, errno);
     fwrite(t.u.s->d, 1, (size_t)t.u.s->len, f); fclose(f); return zv_null();
+}
+V m_File_readBytes(V p) {   /* plik binarny -> tablica bajtów 0..255 */
+    ZStr *s = need_s(p, "File.readBytes", 1); FILE *f = fopen(s->d, "rb"); if (!f) io_die(s->d, errno);
+    V r = zv_arr_new(0); unsigned char t[65536]; size_t n; while ((n = fread(t, 1, sizeof t, f)) > 0) for (size_t i = 0; i < n; i++) zv_append(r, zv_int(t[i]));
+    fclose(f); return r;
+}
+V m_File_writeBytes(V p, V a) {   /* tablica bajtów 0..255 -> plik binarny */
+    ZStr *s = need_s(p, "File.writeBytes", 1); ZArr *x = need_a(a, "File.writeBytes", 2); FILE *f = fopen(s->d, "wb"); if (!f) io_die(s->d, errno);
+    for (int64_t i = 0; i < x->n; i++) { V e = x->vals[i]; if (e.tag != ZS_INT || e.u.i < 0 || e.u.i > 255) { fclose(f); zs_die("File.writeBytes: elementy muszą być liczbami 0..255"); } fputc((int)e.u.i, f); }
+    fclose(f); return zv_null();
 }
 V m_File_write(V p, V d) { return file_put(p, d, "wb", "File.write"); }
 V m_File_append(V p, V d) { return file_put(p, d, "ab", "File.append"); }
@@ -997,6 +1019,15 @@ V m_System_monotonic(void) {
     static int64_t t0 = -1; struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t);
     int64_t now = (int64_t)t.tv_sec * 1000000000LL + t.tv_nsec; if (t0 < 0) t0 = now;
     return zv_int(now - t0 + 1000000000LL);
+}
+/* System.stdinRead(n): blokujący odczyt do n bajtów ze stdin (>= 1 bajt, "" na EOF) — dla protokołów ramkowanych (LSP) */
+V m_System_stdinRead(V n) {
+    int64_t m = need_i(n, "System.stdinRead", 1); if (m <= 0) return zv_strn("", 0);
+    if (m > (1 << 24)) m = 1 << 24;
+    fflush(stdout);
+    char *buf = malloc((size_t)m); if (!buf) zs_die("brak pamięci w System.stdinRead");
+    ssize_t r; do { r = read(0, buf, (size_t)m); } while (r < 0 && errno == EINTR);
+    V s = zv_strn(buf, r > 0 ? (size_t)r : 0); free(buf); return s;
 }
 V m_System_sleep(V ms) {
     int64_t m = need_i(ms, "System.sleep", 1); fflush(stdout);
