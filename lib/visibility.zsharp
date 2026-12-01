@@ -1,0 +1,132 @@
+namespace visibility;
+
+import Workspace.parser;
+
+##
+ * Egzekwowanie widoczności składowych klas (`private` / `protected`) na połączonym AST — wspólne dla wszystkich backendów.
+ * Parser zachowuje modyfikator jako dodatkowy, ostatni element węzła `Prop` / `Method` (tylko gdy nie jest `public`).
+ * Reguły (kod E0150 = private, E0151 = protected):
+ *   - `$this->x`           — x szukane w łańcuchu klasy bieżącej; private składowa klasy bazowej jest niedostępna;
+ *   - `K.x` / `parent.x`   — statyczny dostęp; private tylko wewnątrz K, protected w K i potomkach;
+ *   - `new K()`            — prywatny/chroniony `__construct` tylko tam, gdzie wolno wywołać metodę;
+ *   - `$obj->x` (typ nieznany bez typowania) — błąd tylko wtedy, gdy KAŻDA deklaracja nazwy x w programie jest tu niedostępna
+ *                             (konserwatywnie: brak fałszywych alarmów, gdy inna klasa ma publiczne x).
+ * Stałe klas nie mają jeszcze modyfikatorów widoczności.
+##
+class VisPass {
+    public $classes = [];   # nazwa => ["parent" => nazwa|null, "members" => [nazwa => vis]]
+    public $byName = [];    # nazwa składowej => [[klasa, vis], ...]
+    public $cur = null;
+    public $errors = [];
+
+    func isSub($c, $anc) {
+        $n = 0;
+        while ($c !== null && $n < 64) {
+            if ($c === $anc) { return true; }
+            $c = has_key($this->classes, $c) ? $this->classes[$c]["parent"] : null;
+            $n++;
+        }
+        return false;
+    }
+
+    func allowed($vis, $decl) {
+        if ($vis === "public") { return true; }
+        if ($this->cur === null) { return false; }
+        if ($vis === "private") { return $this->cur === $decl; }
+        return $this->isSub($this->cur, $decl) || $this->isSub($decl, $this->cur);
+    }
+
+    func report($line, $name, $vis, $decl) {
+        $code = $vis === "private" ? "E0150" : "E0151";
+        $where = $this->cur === null ? "poza klasą" : "w klasie " . $this->cur;
+        $this->errors[] = [$line, $code, "`" . $name . "` jest " . $vis . " w klasie " . $decl . " — niedostępne " . $where];
+    }
+
+    # szuka składowej w łańcuchu od klasy $k; zwraca [klasa, vis] lub null
+    func find($k, $name) {
+        $n = 0;
+        while ($k !== null && $n < 64) {
+            if (!has_key($this->classes, $k)) { return null; }
+            $c = $this->classes[$k];
+            if (has_key($c["members"], $name)) { return [$k, $c["members"][$name]]; }
+            $k = $c["parent"];
+            $n++;
+        }
+        return null;
+    }
+
+    func checkIn($line, $k, $name) {
+        $f = $this->find($k, $name);
+        if ($f === null) { return; }
+        if ($f[1] === "private" && $f[0] !== $k && $this->cur === $k) {
+            $this->report($line, $name, "private", $f[0]);
+            return;
+        }
+        if (!$this->allowed($f[1], $f[0])) { $this->report($line, $name, $f[1], $f[0]); }
+    }
+
+    func checkUnknown($line, $name) {
+        if (!has_key($this->byName, $name)) { return; }
+        $first = null;
+        foreach ($this->byName[$name] as $d) {
+            if ($this->allowed($d[1], $d[0])) { return; }
+            if ($first === null) { $first = $d; }
+        }
+        $this->report($line, $name, $first[1], $first[0]);
+    }
+
+    func walk($v) {
+        if (!is_array($v)) { return; }
+        if (parser.isNode($v)) {
+            $k = $v[0];
+            if ($k === ":ClassStmt") { $this->walkClass($v[2]); return; }
+            if ($k === ":Prop") {
+                $o = $v[2];
+                if ($o[0] === ":Var" && $o[2] === "this" && $this->cur !== null) { $this->checkIn($v[1], $this->cur, $v[3]); }
+                else { $this->checkUnknown($v[1], $v[3]); }
+            } else if ($k === ":Dot" && $v[2][0] === ":Name") {
+                $n = $v[2][2];
+                if ($n === "parent") { $n = $this->cur !== null && has_key($this->classes, $this->cur) ? $this->classes[$this->cur]["parent"] : null; }
+                else if ($n === "self" || $n === "static") { $n = $this->cur; }
+                if ($n !== null && has_key($this->classes, $n)) { $this->checkIn($v[1], $n, $v[3]); }
+            } else if ($k === ":New") {
+                if (has_key($this->classes, $v[2])) { $this->checkIn($v[1], $v[2], "__construct"); }
+            }
+        }
+        foreach ($v as $x) { $this->walk($x); }
+    }
+
+    func walkClass($c) {
+        $prev = $this->cur;
+        $this->cur = $c[2];
+        foreach ($c[7] as $p) { $this->walk($p[3]); }
+        foreach ($c[8] as $k) { $this->walk($k[3]); }
+        foreach ($c[9] as $m) { $this->walk($m[2]); }
+        $this->cur = $prev;
+    }
+}
+
+##
+ * @return [[linia, kod, tekst]...] — błędy naruszenia widoczności
+##
+func check($ast) {
+    $vp = new VisPass();
+    foreach ($ast as $s) {
+        if ($s[0] !== ":ClassStmt") { continue; }
+        $c = $s[2];
+        $members = [];
+        foreach ($c[7] as $p) {
+            $vis = count($p) > 5 ? $p[5] : "public";
+            $members[$p[2]] = $vis;
+            $vp->byName[$p[2]][] = [$c[2], $vis];
+        }
+        foreach ($c[9] as $m) {
+            $vis = count($m) > 5 ? $m[5] : "public";
+            $members[$m[2][2]] = $vis;
+            $vp->byName[$m[2][2]][] = [$c[2], $vis];
+        }
+        $vp->classes[$c[2]] = ["parent" => $c[3], "members" => $members];
+    }
+    foreach ($ast as $s) { $vp->walk($s); }
+    return $vp->errors;
+}
