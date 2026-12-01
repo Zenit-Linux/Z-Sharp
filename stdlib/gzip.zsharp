@@ -1,0 +1,392 @@
+namespace Gzip;
+
+import Std.Hash;
+
+##
+ * Std.Gzip — kompresja DEFLATE (RFC 1951), kontener gzip (RFC 1952) i zlib (RFC 1950); czysty Z#, działa na każdym backendzie.
+ * Dane binarne to TABLICE BAJTÓW (liczby 0..255), bo napisy Z# są tekstem UTF-8; jako wejście wolno podać też napis (jego bajty UTF-8).
+ *   compress($data, $level = 6)      — -> bajty strumienia gzip
+ *   decompress($gz)                  — bajty gzip (także wieloczłonowe) -> bajty; sprawdza CRC-32 i długość
+ *   decompressText($gz)              — jw., wynik jako napis UTF-8
+ *   deflate($data) / inflate($raw)   — surowy DEFLATE (bajty);   inflateText($raw)
+ *   zlibCompress($data) / zlibDecompress($z) / zlibDecompressText($z)
+ *   isGzip($data)                    — czy zaczyna się od sygnatury 1f 8b
+ *   compressFile($in, $out = null)   — zapisuje $in.gz (File.readBytes/File.writeBytes); decompressFile($in, $out = null)
+ * Kompresja: LZ77 (okno 32 KiB, kandydat z tablicy skrótów 3-bajtowych) + stałe kody Huffmana (BTYPE=01);
+ * dekompresja obsługuje wszystkie typy bloków (stored, stałe, dynamiczne), więc czyta też pliki z gzip/zlib.
+ * $level: 0 = bloki stored (bez kompresji), >= 1 = LZ77 + Huffman.
+ * Błędy (uszkodzone dane, zła suma) zgłaszają Exception z komunikatem po polsku.
+##
+
+class Tbl {
+    const LBASE = [3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258];
+    const LEXT = [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0];
+    const DBASE = [1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577];
+    const DEXT = [0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13];
+    const CLORDER = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15];
+}
+
+func bytesOf($data) { return is_array($data) ? $data : System.bytes(strval($data)); }
+
+func reverseBits($v, $n) {
+    $r = 0;
+    for ($i = 0; $i < $n; $i++) {
+        $r = ($r << 1) | ($v & 1);
+        $v = $v >> 1;
+    }
+    return $r;
+}
+
+# ── pisanie bitów (LSB najpierw) ──
+class BitWriter {
+    public $out = [];
+    public $buf = 0;
+    public $n = 0;
+
+    public func put($v, $bits) {
+        $this->buf = $this->buf | ($v << $this->n);
+        $this->n = $this->n + $bits;
+        while ($this->n >= 8) {
+            $this->out[] = $this->buf & 255;
+            $this->buf = $this->buf >> 8;
+            $this->n = $this->n - 8;
+        }
+    }
+
+    # kod Huffmana zapisuje się od najstarszego bitu
+    public func code($c, $len) { $this->put(reverseBits($c, $len), $len); }
+
+    public func flush() {
+        if ($this->n > 0) { $this->out[] = $this->buf & 255; $this->buf = 0; $this->n = 0; }
+    }
+}
+
+func putLit($w, $sym) {
+    if ($sym < 144) { $w->code(48 + $sym, 8); }
+    else if ($sym < 256) { $w->code(400 + $sym - 144, 9); }
+    else if ($sym < 280) { $w->code($sym - 256, 7); }
+    else { $w->code(192 + $sym - 280, 8); }
+}
+
+func storedBlocks($b) {
+    $w = new BitWriter();
+    $n = count($b);
+    $pos = 0;
+    if ($n === 0) { $w->put(1, 1); $w->put(0, 2); $w->flush(); $w->out[] = 0; $w->out[] = 0; $w->out[] = 255; $w->out[] = 255; return $w->out; }
+    while ($pos < $n) {
+        $len = $n - $pos;
+        if ($len > 65535) { $len = 65535; }
+        $last = $pos + $len >= $n ? 1 : 0;
+        $w->put($last, 1);
+        $w->put(0, 2);
+        $w->flush();
+        $w->out[] = $len & 255;
+        $w->out[] = $len >> 8;
+        $w->out[] = (~$len) & 255;
+        $w->out[] = ((~$len) >> 8) & 255;
+        for ($i = 0; $i < $len; $i++) { $w->out[] = $b[$pos + $i]; }
+        $pos = $pos + $len;
+    }
+    return $w->out;
+}
+
+##
+ * Surowy DEFLATE: tablica bajtów wejściowych -> tablica bajtów skompresowanych.
+##
+func deflateBytes($b, $level = 6) {
+    if ($level <= 0) { return storedBlocks($b); }
+    $w = new BitWriter();
+    $n = count($b);
+    $w->put(1, 1);
+    $w->put(1, 2);
+    $head = [];
+    $i = 0;
+    $maxChain = $level >= 6 ? 1 : 0;
+    while ($i < $n) {
+        $bestLen = 0;
+        $bestDist = 0;
+        if ($i + 2 < $n) {
+            $h = ($b[$i] << 16) | ($b[$i + 1] << 8) | $b[$i + 2];
+            $cand = $head[$h] ?? -1;
+            $head[$h] = $i;
+            if ($cand >= 0 && $i - $cand <= 32768) {
+                $l = 0;
+                $lim = $n - $i;
+                if ($lim > 258) { $lim = 258; }
+                while ($l < $lim && $b[$cand + $l] === $b[$i + $l]) { $l++; }
+                if ($l >= 3) { $bestLen = $l; $bestDist = $i - $cand; }
+            }
+        }
+        if ($bestLen >= 3) {
+            $lc = 28;
+            while (Tbl.LBASE[$lc] > $bestLen) { $lc--; }
+            putLit($w, 257 + $lc);
+            if (Tbl.LEXT[$lc] > 0) { $w->put($bestLen - Tbl.LBASE[$lc], Tbl.LEXT[$lc]); }
+            $dc = 29;
+            while (Tbl.DBASE[$dc] > $bestDist) { $dc--; }
+            $w->code($dc, 5);
+            if (Tbl.DEXT[$dc] > 0) { $w->put($bestDist - Tbl.DBASE[$dc], Tbl.DEXT[$dc]); }
+            # zaindeksuj pominięte pozycje (lepsze trafienia w kolejnych krokach)
+            $j = $i + 1;
+            $end = $i + $bestLen;
+            while ($j < $end && $j + 2 < $n) {
+                $head[($b[$j] << 16) | ($b[$j + 1] << 8) | $b[$j + 2]] = $j;
+                $j++;
+            }
+            $i = $end;
+        } else {
+            putLit($w, $b[$i]);
+            $i++;
+        }
+    }
+    putLit($w, 256);
+    $w->flush();
+    return $w->out;
+}
+
+func deflate($data, $level = 6) { return deflateBytes(bytesOf($data), $level); }
+
+# ── odczyt bitów ──
+class BitReader {
+    public $b;
+    public $pos = 0;
+    public $buf = 0;
+    public $n = 0;
+    public $len = 0;
+
+    public func __construct($b, $pos) { $this->b = $b; $this->pos = $pos; $this->len = count($b); }
+
+    public func bits($k) {
+        while ($this->n < $k) {
+            if ($this->pos >= $this->len) { throw new Exception("Gzip: nieoczekiwany koniec danych"); }
+            $this->buf = $this->buf | ($this->b[$this->pos] << $this->n);
+            $this->pos++;
+            $this->n = $this->n + 8;
+        }
+        $v = $this->buf & ((1 << $k) - 1);
+        $this->buf = $this->buf >> $k;
+        $this->n = $this->n - $k;
+        return $v;
+    }
+
+    public func align() { $this->buf = 0; $this->n = 0; }
+}
+
+# kanoniczne drzewo Huffmana z długości kodów: [count[0..15], symbol[]]
+func buildHuff($lengths) {
+    $count = [];
+    for ($i = 0; $i <= 15; $i++) { $count[] = 0; }
+    foreach ($lengths as $l) { $count[$l] = $count[$l] + 1; }
+    $count[0] = 0;
+    $offs = [0, 0];
+    for ($i = 1; $i < 15; $i++) { $offs[] = $offs[$i] + $count[$i]; }
+    $sym = [];
+    $nl = count($lengths);
+    for ($i = 0; $i < $nl; $i++) { $sym[] = 0; }
+    for ($s = 0; $s < $nl; $s++) {
+        $l = $lengths[$s];
+        if ($l !== 0) { $sym[$offs[$l]] = $s; $offs[$l] = $offs[$l] + 1; }
+    }
+    return ["count" => $count, "sym" => $sym];
+}
+
+func decodeSym($r, $h) {
+    $code = 0;
+    $first = 0;
+    $index = 0;
+    $count = $h["count"];
+    for ($len = 1; $len <= 15; $len++) {
+        $code = $code | $r->bits(1);
+        $c = $count[$len];
+        if ($code - $c < $first) { return $h["sym"][$index + ($code - $first)]; }
+        $index = $index + $c;
+        $first = ($first + $c) << 1;
+        $code = $code << 1;
+    }
+    throw new Exception("Gzip: nieprawidłowy kod Huffmana");
+}
+
+func fixedTables() {
+    $l = [];
+    for ($i = 0; $i < 144; $i++) { $l[] = 8; }
+    for ($i = 144; $i < 256; $i++) { $l[] = 9; }
+    for ($i = 256; $i < 280; $i++) { $l[] = 7; }
+    for ($i = 280; $i < 288; $i++) { $l[] = 8; }
+    $d = [];
+    for ($i = 0; $i < 30; $i++) { $d[] = 5; }
+    return [buildHuff($l), buildHuff($d)];
+}
+
+func inflateCodes($r, $out, $lit, $dist) {
+    while (true) {
+        $s = decodeSym($r, $lit);
+        if ($s < 256) { $out[] = $s; }
+        else if ($s === 256) { return $out; }
+        else {
+            $s = $s - 257;
+            if ($s >= 29) { throw new Exception("Gzip: nieprawidłowa długość"); }
+            $len = Tbl.LBASE[$s] + ($r->bits(Tbl.LEXT[$s]));
+            $ds = decodeSym($r, $dist);
+            if ($ds >= 30) { throw new Exception("Gzip: nieprawidłowy dystans"); }
+            $d = Tbl.DBASE[$ds] + ($r->bits(Tbl.DEXT[$ds]));
+            $n = count($out);
+            if ($d > $n) { throw new Exception("Gzip: dystans poza oknem"); }
+            for ($k = 0; $k < $len; $k++) { $out[] = $out[$n - $d + $k]; }
+        }
+    }
+}
+
+##
+ * Surowy DEFLATE od pozycji $pos: zwraca ["data" => tablica bajtów, "end" => pozycja za strumieniem].
+##
+func inflateAt($b, $pos) {
+    $r = new BitReader($b, $pos);
+    $out = [];
+    $fixed = null;
+    while (true) {
+        $last = $r->bits(1);
+        $type = $r->bits(2);
+        if ($type === 0) {
+            $r->align();
+            if ($r->pos + 4 > $r->len) { throw new Exception("Gzip: nieoczekiwany koniec danych"); }
+            $len = $b[$r->pos] | ($b[$r->pos + 1] << 8);
+            $nlen = $b[$r->pos + 2] | ($b[$r->pos + 3] << 8);
+            if (($len ^ 0xFFFF) !== $nlen) { throw new Exception("Gzip: uszkodzony blok stored"); }
+            $r->pos = $r->pos + 4;
+            if ($r->pos + $len > $r->len) { throw new Exception("Gzip: nieoczekiwany koniec danych"); }
+            for ($k = 0; $k < $len; $k++) { $out[] = $b[$r->pos + $k]; }
+            $r->pos = $r->pos + $len;
+        } else if ($type === 1) {
+            if ($fixed === null) { $fixed = fixedTables(); }
+            $out = inflateCodes($r, $out, $fixed[0], $fixed[1]);
+        } else if ($type === 2) {
+            $nlen = $r->bits(5) + 257;
+            $ndist = $r->bits(5) + 1;
+            $ncode = $r->bits(4) + 4;
+            $cl = [];
+            for ($i = 0; $i < 19; $i++) { $cl[] = 0; }
+            for ($i = 0; $i < $ncode; $i++) { $cl[Tbl.CLORDER[$i]] = $r->bits(3); }
+            $ch = buildHuff($cl);
+            $lens = [];
+            $total = $nlen + $ndist;
+            while (count($lens) < $total) {
+                $s = decodeSym($r, $ch);
+                if ($s < 16) { $lens[] = $s; }
+                else {
+                    $prev = 0;
+                    $rep = 0;
+                    if ($s === 16) {
+                        if (count($lens) === 0) { throw new Exception("Gzip: uszkodzone długości kodów"); }
+                        $prev = $lens[count($lens) - 1];
+                        $rep = 3 + $r->bits(2);
+                    } else if ($s === 17) { $rep = 3 + $r->bits(3); }
+                    else { $rep = 11 + $r->bits(7); }
+                    for ($k = 0; $k < $rep; $k++) { $lens[] = $prev; }
+                }
+            }
+            $ll = [];
+            $dl = [];
+            for ($i = 0; $i < $nlen; $i++) { $ll[] = $lens[$i]; }
+            for ($i = 0; $i < $ndist; $i++) { $dl[] = $lens[$nlen + $i]; }
+            $out = inflateCodes($r, $out, buildHuff($ll), buildHuff($dl));
+        } else {
+            throw new Exception("Gzip: nieprawidłowy typ bloku");
+        }
+        if ($last === 1) { break; }
+    }
+    return ["data" => $out, "end" => $r->pos];
+}
+
+func inflate($raw) { return inflateAt(bytesOf($raw), 0)["data"]; }
+func inflateText($raw) { return System.fromBytes(inflate($raw)); }
+
+func le32($v) { return [$v & 255, ($v >> 8) & 255, ($v >> 16) & 255, ($v >> 24) & 255]; }
+
+func isGzip($data) {
+    $b = bytesOf($data);
+    return count($b) >= 2 && $b[0] === 31 && $b[1] === 139;
+}
+
+func compress($data, $level = 6) {
+    $b = bytesOf($data);
+    $out = [31, 139, 8, 0, 0, 0, 0, 0, $level >= 9 ? 2 : 0, 3];
+    foreach (deflateBytes($b, $level) as $x) { $out[] = $x; }
+    foreach (le32(Hash.crc32($b)) as $x) { $out[] = $x; }
+    foreach (le32(count($b) & 0xFFFFFFFF) as $x) { $out[] = $x; }
+    return $out;
+}
+
+func decompress($gz) {
+    $b = bytesOf($gz);
+    $n = count($b);
+    $all = [];
+    $pos = 0;
+    $members = 0;
+    while ($pos < $n) {
+        if ($pos + 18 > $n || $b[$pos] !== 31 || $b[$pos + 1] !== 139) {
+            if ($members > 0) { break; }
+            throw new Exception("Gzip: brak nagłówka gzip");
+        }
+        if ($b[$pos + 2] !== 8) { throw new Exception("Gzip: nieobsługiwana metoda kompresji"); }
+        $flg = $b[$pos + 3];
+        $p = $pos + 10;
+        if (($flg & 4) !== 0) { $xl = $b[$p] | ($b[$p + 1] << 8); $p = $p + 2 + $xl; }
+        if (($flg & 8) !== 0) { while ($b[$p] !== 0) { $p++; } $p++; }
+        if (($flg & 16) !== 0) { while ($b[$p] !== 0) { $p++; } $p++; }
+        if (($flg & 2) !== 0) { $p = $p + 2; }
+        $r = inflateAt($b, $p);
+        $e = $r["end"];
+        if ($e + 8 > $n) { throw new Exception("Gzip: brak stopki (CRC/długość)"); }
+        $crc = $b[$e] | ($b[$e + 1] << 8) | ($b[$e + 2] << 16) | ($b[$e + 3] << 24);
+        $isz = $b[$e + 4] | ($b[$e + 5] << 8) | ($b[$e + 6] << 16) | ($b[$e + 7] << 24);
+        if (Hash.crc32($r["data"]) !== $crc) { throw new Exception("Gzip: suma CRC-32 nie zgadza się"); }
+        if ((count($r["data"]) & 0xFFFFFFFF) !== $isz) { throw new Exception("Gzip: długość nie zgadza się"); }
+        foreach ($r["data"] as $x) { $all[] = $x; }
+        $pos = $e + 8;
+        $members++;
+    }
+    return $all;
+}
+
+func decompressText($gz) { return System.fromBytes(decompress($gz)); }
+
+func zlibCompress($data, $level = 6) {
+    $b = bytesOf($data);
+    $out = [120, 156];
+    foreach (deflateBytes($b, $level) as $x) { $out[] = $x; }
+    $ad = Hash.adler32($b);
+    $out[] = ($ad >> 24) & 255;
+    $out[] = ($ad >> 16) & 255;
+    $out[] = ($ad >> 8) & 255;
+    $out[] = $ad & 255;
+    return $out;
+}
+
+func zlibDecompress($z) {
+    $b = bytesOf($z);
+    if (count($b) < 6 || ($b[0] & 15) !== 8 || (($b[0] << 8) | $b[1]) % 31 !== 0) { throw new Exception("Zlib: nieprawidłowy nagłówek"); }
+    $r = inflateAt($b, ($b[1] & 32) !== 0 ? 6 : 2);
+    $e = $r["end"];
+    if ($e + 4 > count($b)) { throw new Exception("Zlib: brak sumy Adler-32"); }
+    $ad = ($b[$e] << 24) | ($b[$e + 1] << 16) | ($b[$e + 2] << 8) | $b[$e + 3];
+    if (Hash.adler32($r["data"]) !== $ad) { throw new Exception("Zlib: suma Adler-32 nie zgadza się"); }
+    return $r["data"];
+}
+
+func zlibDecompressText($z) { return System.fromBytes(zlibDecompress($z)); }
+
+func compressFile($in, $out = null, $level = 6) {
+    $dst = $out === null ? $in . ".gz" : $out;
+    File.writeBytes($dst, compress(File.readBytes($in), $level));
+    return $dst;
+}
+
+func decompressFile($in, $out = null) {
+    $dst = $out;
+    if ($dst === null) {
+        if (!ends_with($in, ".gz")) { throw new Exception("Gzip: podaj plik wyjściowy (wejście nie kończy się na .gz)"); }
+        $dst = substr($in, 0, strlen($in) - 3);
+    }
+    File.writeBytes($dst, decompress(File.readBytes($in)));
+    return $dst;
+}
