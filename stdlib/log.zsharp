@@ -1,0 +1,84 @@
+namespace Log;
+
+import Std.Os;
+import Std.Time;
+
+##
+ * Std.Log — prosty logger na stderr (lub do pliku). Poziomy: debug < info < warn < error < off.
+ *   setLevel($poziom), level(), setFile($ścieżka|null), debug/info/warn/error($msg, $ctx = []), format($level, $msg, $ctx, $ts)
+ * Stan trzymany w zmiennych środowiska: ZS_LOG_LEVEL (domyślnie info), ZS_LOG_FILE, ZS_LOG_TS=0 wyłącza znaczniki czasu,
+ * ZS_LOG_JSON=1 — jedna linia JSON na wpis. Kontekst: ["klucz" => wartość] dopisywany jako klucz=wartość.
+##
+
+func rank($name) {
+    $n = lower($name);
+    if ($n === "debug") { return 0; }
+    if ($n === "info") { return 1; }
+    if ($n === "warn" || $n === "warning") { return 2; }
+    if ($n === "error") { return 3; }
+    if ($n === "off" || $n === "none") { return 4; }
+    return 1;
+}
+
+func level() {
+    $l = System.env("ZS_LOG_LEVEL");
+    return ($l === null || $l === "") ? "info" : lower($l);
+}
+
+func setLevel($name) { System.setEnv("ZS_LOG_LEVEL", lower($name)); return null; }
+
+func setFile($path) {
+    if ($path === null) { System.unsetEnv("ZS_LOG_FILE"); } else { System.setEnv("ZS_LOG_FILE", $path); }
+    return null;
+}
+
+func quoteVal($v) {
+    $s = strval($v);
+    if ($s === "" || contains($s, " ") || contains($s, "\"") || contains($s, "=")) { return "\"" . replace($s, "\"", "\\\"") . "\""; }
+    return $s;
+}
+
+##
+ * Format wpisu: "2026-11-29T22:19:00+01:00 INFO  wiadomość klucz=wartość" ($ts = null pomija czas).
+##
+func format($lvl, $msg, $ctx = [], $ts = null) {
+    $out = "";
+    if ($ts !== null) { $out = $ts . " "; }
+    $out = $out . pad_right(upper($lvl), 5) . " " . $msg;
+    foreach ($ctx as $k => $v) { $out = $out . " " . $k . "=" . quoteVal($v); }
+    return $out;
+}
+
+func jsonStr($s) {
+    $s = replace(strval($s), "\\", "\\\\");
+    $s = replace($s, "\"", "\\\"");
+    $s = replace($s, "\n", "\\n");
+    $s = replace($s, "\t", "\\t");
+    return "\"" . $s . "\"";
+}
+
+func formatJson($lvl, $msg, $ctx, $ts) {
+    $parts = [];
+    if ($ts !== null) { $parts[] = "\"ts\":" . jsonStr($ts); }
+    $parts[] = "\"level\":" . jsonStr($lvl);
+    $parts[] = "\"msg\":" . jsonStr($msg);
+    foreach ($ctx as $k => $v) { $parts[] = jsonStr($k) . ":" . jsonStr($v); }
+    return "{" . join($parts, ",") . "}";
+}
+
+func emit($lvl, $msg, $ctx) {
+    if (rank($lvl) < rank(level())) { return null; }
+    $ts = null;
+    $t = System.env("ZS_LOG_TS");
+    if ($t === null || $t !== "0") { $ts = Time.toIso(Time.local()); }
+    $j = System.env("ZS_LOG_JSON");
+    $line = ($j !== null && $j !== "" && $j !== "0") ? formatJson($lvl, $msg, $ctx, $ts) : format($lvl, $msg, $ctx, $ts);
+    $f = System.env("ZS_LOG_FILE");
+    if ($f !== null && $f !== "") { File.append($f, $line . "\n"); } else { eecho($line); }
+    return null;
+}
+
+func debug($msg, $ctx = []) { return emit("debug", $msg, $ctx); }
+func info($msg, $ctx = []) { return emit("info", $msg, $ctx); }
+func warn($msg, $ctx = []) { return emit("warn", $msg, $ctx); }
+func error($msg, $ctx = []) { return emit("error", $msg, $ctx); }
