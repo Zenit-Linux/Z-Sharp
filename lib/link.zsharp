@@ -7,6 +7,8 @@ import Workspace.prelude;
 import Workspace.spreadlit;
 import Workspace.matchlit;
 import Workspace.syntaxlit;
+import Workspace.traitlit;
+import Workspace.visibility;
 import Workspace.embedded;
 import Workspace.imports;
 
@@ -116,7 +118,7 @@ class Linker {
             $f = imports.resolve($path, $this->dirOf($file));
             # Std.* bez plików na dysku (ZS_STD / ZS_HOME/stdlib): wkompilowana kopia — kompilator nie wymaga Z-Sharp w systemie
             if ($f === null && count($path) === 2 && $path[0] === "Std" && embedded.std_source(lower($path[1])) !== null) { $f = "<std>/" . lower($path[1]) . ".zsharp"; }
-            if ($f === null) { $this->err($file, $s[1], "E0106", imports.isFile($path) ? "nie znaleziono pliku " . $path[0] . " (.zsharp/.zs względem katalogu importującego pliku)" : "nie znaleziono modułu " . join($path, ".")); continue; }
+            if ($f === null) { $this->err($file, $s[1], "E0106", imports.isFile($path) ? "nie znaleziono pliku " . $path[0] . " (.zsharp względem katalogu importującego pliku)" : "nie znaleziono modułu " . join($path, ".")); continue; }
             $m = $this->loadModule($f, $path, $file, $s[1]);
             if ($m !== null) { $aliases[imports.alias($path)] = $m; }
         }
@@ -147,7 +149,10 @@ func link($ast, $file) {
     foreach ($main as $s) { $all[] = $s; }
     $sl = syntaxlit.desugar($all);
     foreach ($sl["errors"] as $e) { $lk->errors[] = [$e[0], $e[1], $e[2], $file]; }
-    $all = prelude_pass($sl["ast"]);
+    $tl = traitlit.desugar($sl["ast"]);
+    foreach ($tl["errors"] as $e) { $lk->errors[] = [$e[0], $e[1], $e[2], $file]; }
+    foreach (visibility.check($tl["ast"]) as $e) { $lk->errors[] = [$e[0], $e[1], $e[2], $file]; }
+    $all = prelude_pass($tl["ast"]);
     $all = spreadlit.desugar($all);
     $all = matchlit.desugar($all);
     $ds = classes.desugar($all);
