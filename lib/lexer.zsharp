@@ -207,13 +207,41 @@ class Lexer {
         else { $this->emit("int", $text, $start, $line, $col, intval($clean)); }
     }
 
+    ##
+     * Literał tekstowy. W cudzysłowie ("...") obsługuje interpolację `{$wyrażenie}` (np. "Cześć {$user["name"]}, {$n + 1}"):
+     * wtedy emituje token "istr" z listą części (napisy i ["expr" => źródło, "line" => n, "col" => n]) zamiast "str".
+     * `\{` daje dosłowne `{`. Zwykłe `{` bez `$` oraz napisy w apostrofach nie są interpolowane.
+    ##
     func string($q, $start, $line, $col) {
         $this->bump();
         $buf = "";
+        $parts = [];
         while (true) {
             if ($this->pos >= $this->n) { $this->fail("niezamknięty literał tekstowy", $line, $col); }
             $c = $this->bump();
             if ($c === $q) { break; }
+            if ($c === "{" && $q === "\"" && $this->pos < $this->n && substr($this->src, $this->pos, 1) === "$") {
+                if ($buf !== "") { $parts[] = $buf; $buf = ""; }
+                $eline = $this->line;
+                $ecol = $this->col;
+                $from = $this->pos;
+                $depth = 1;
+                while ($depth > 0) {
+                    if ($this->pos >= $this->n) { $this->fail("niezamknięta interpolacja", $eline, $ecol); }
+                    $d = $this->bump();
+                    if ($d === "\"" || $d === "'") {
+                        while (true) {
+                            if ($this->pos >= $this->n) { $this->fail("niezamknięty literał w interpolacji", $eline, $ecol); }
+                            $s = $this->bump();
+                            if ($s === "\\") { $this->bump(); continue; }
+                            if ($s === $d) { break; }
+                        }
+                    } else if ($d === "{") { $depth++; }
+                    else if ($d === "}") { $depth--; }
+                }
+                $parts[] = ["expr" => substr($this->src, $from, $this->pos - 1 - $from), "line" => $eline, "col" => $ecol];
+                continue;
+            }
             if ($c !== "\\") { $buf .= $c; continue; }
             if ($this->pos >= $this->n) { $this->fail("niezamknięty literał tekstowy", $line, $col); }
             $e = $this->bump();
@@ -224,9 +252,13 @@ class Lexer {
             else if ($q === "\"" && $e === "r") { $buf .= "\r"; }
             else if ($q === "\"" && $e === "0") { $buf .= chr(0); }
             else if ($q === "\"" && $e === "$") { $buf .= "$"; }
+            else if ($q === "\"" && $e === "{") { $buf .= "{"; }
             else { $buf .= "\\" . $e; }
         }
-        $this->emit("str", substr($this->src, $start, $this->pos - $start), $start, $line, $col, $buf);
+        $text = substr($this->src, $start, $this->pos - $start);
+        if (count($parts) === 0) { $this->emit("str", $text, $start, $line, $col, $buf); return; }
+        if ($buf !== "") { $parts[] = $buf; }
+        $this->emit("istr", $text, $start, $line, $col, $parts);
     }
 
     func op($start, $line, $col) {
