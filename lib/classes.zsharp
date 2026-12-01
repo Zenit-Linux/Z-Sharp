@@ -141,6 +141,10 @@ class Desugar {
         if ($k === ":Try" && $this->excMode && count($x[3]) > 0) { return $this->rwTry($x); }
         if ($k === ":New") { return $this->rwNew($x); }
         if ($k === ":InstanceOf") { return $this->call($line, "zs_isa", [$this->rw($x[2]), $this->mkstr($line, $x[3])]); }
+        if ($k === ":Index" && $x[3] !== null && $x[2][0] === ":Prop") {
+            # `$o->f[$i]` — pole jest tylko podstawą indeksu: odczyt bez dup (nie podbija rc, zapis w miejscu zostaje bez kopii)
+            return [":Index", $line, $this->call($line, "zs_obj_peek", [$this->rw($x[2][2]), $this->mkstr($line, $x[2][3])]), $this->rw($x[3])];
+        }
         if ($k === ":Prop") { return $this->call($line, "zs_obj_get", [$this->rw($x[2]), $this->mkstr($line, $x[3])]); }
         if ($k === ":Dot") {
             if ($x[2][0] === ":Name") {
