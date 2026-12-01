@@ -22,7 +22,7 @@ zbudowane natywnie, test zgodności tylko narzędziami natywnymi. **Stage0 nie j
 
 ## Testy
 
-`tests/conformance/*.zs` (7 programów: arytmetyka/int64, napisy UTF-8, tablice/COW, sterowanie, klasy/domknięcia, wyjątki, system/pliki/procesy)
+`tests/conformance/*.zsharp` (7 programów: arytmetyka/int64, napisy UTF-8, tablice/COW, sterowanie, klasy/domknięcia, wyjątki, system/pliki/procesy)
 z zapisanymi wynikami `.out`/`.rc`. Uruchamiane drogami: `zsc`, `zzc`, `zsi`, `zst-{js,php,c,cpp,rust}` (`tests/run_conformance.sh`).
 Uwaga: odwołania do `zsc/tests/native/run_diff.sh` w starszych dokumentach dotyczą skryptu, którego nie ma w archiwum; zastępuje go powyższy zestaw.
 
@@ -57,7 +57,7 @@ Zachowanie natywne jest definicją odniesienia (patrz SPEC):
 | # | Kamień milowy | Odblokowuje |
 |---|---|---|
 | M1 | ✅ `lib/link.zsharp` linkuje moduły (funkcje, klasy) dla C, LLVM, zst c/js; brak: kod top-level w module | podział na pliki, biblioteki funkcji |
-| M2 | ✅ klasy (`lib/classes.zsharp`: lowering do funkcji + obiekty w runtime) i wyjątki-klasy; brak: statyczne pola, `abstract` egzekwowane, widoczność (private) nieegzekwowana | kompilatory/duże narzędzia natywnie, **stage3 ✅** |
+| M2 | ✅ klasy (`lib/classes.zsharp`: lowering do funkcji + obiekty w runtime) i wyjątki-klasy; brak: statyczne pola, `abstract` egzekwowane, widoczność private/protected egzekwowana przez `lib/visibility.zsharp` (E0150/E0151) | kompilatory/duże narzędzia natywnie, **stage3 ✅** |
 | M3 | ✅ operatory bitowe, variadic, domknięcia, funkcje strzałkowe, named args (funkcje i metody), spread (wywołania **i literały tablic `[...$a]`** — `lib/spreadlit.zsharp`), pola statyczne, `map/filter/reduce/…`; brak: domknięcia w zst js (brak runtime JS w archiwum) | idiomatyczny kod, callbacki |
 | M4 | ✅ **ZAMM**: chained arenas per ramka, promocja ucieczek, bariera zapisu, regiony pętli (`docs/MEMORY.md`, `ZS_MEM_STATS`, testy `tests/m4/`); bez GC, zgodnie ze SPEC | długo żyjące procesy, serwery |
 | M5 | stdlib ✅ (`docs/STDLIB.md`): json, toml, regex, time, path, os, net (HTTP, HTTPS przez `curl`), strefy czasowe (reguły EU/US/AU/NZ), regex lookbehind, `\p{..}` i flaga `u` (przybliżone tablice Unicode) | narzędzia „na serio" |
@@ -66,7 +66,7 @@ Zachowanie natywne jest definicją odniesienia (patrz SPEC):
 Orientacyjnie (przy pracy etatowej jednej osoby/zespołu z AI): M1–M3 ≈ kilka–kilkanaście sesji tej wielkości (backendy już mają fundament i testy różnicowe), M4–M5 kolejne. **Realistyczny moment „poważnych narzędzi natywnie w Z#": po M1+M2+M3 (stage3 = dowód).** Do tego czasu: poważne narzędzia pisz w pełnym Z# i dystrybuuj jako standalone.
 
 ## Aktualizacja: stage3 osiągnięty
-Natywny `zsc` (C, bez interpretera w kompilatorze) kompiluje sam siebie do punktu stałego. Dla narzędzi pisanych w stylu zsc (klasy, moduły, wyjątki, tablice, napisy) droga natywna jest otwarta. Ograniczenia: uproszczone `System.resolveImport` (Workspace przez `Z#.toml`), zasięg `private` nieegzekwowany, typy parametrów klas sprawdzane luźno (dowolny obiekt), błędy linkowania/lowering wskazują plik wejściowy zamiast modułu źródłowego (numer linii z modułu).
+Natywny `zsc` (C, bez interpretera w kompilatorze) kompiluje sam siebie do punktu stałego. Dla narzędzi pisanych w stylu zsc (klasy, moduły, wyjątki, tablice, napisy) droga natywna jest otwarta. Ograniczenia: uproszczone `System.resolveImport` (Workspace przez `Z#.toml`), widoczność sprawdzana zachowawczo (E0150/E0151; stałe klas bez widoczności), typy parametrów klas sprawdzane luźno (dowolny obiekt), błędy linkowania/lowering wskazują plik wejściowy zamiast modułu źródłowego (numer linii z modułu).
 Dalej: własny TLS dla `Std.Net`, VM/JIT (M6), domknięcia w zst js, pełne tablice Unicode.
 
 ## Aktualizacja: extern i składnia w narzędziach natywnych
