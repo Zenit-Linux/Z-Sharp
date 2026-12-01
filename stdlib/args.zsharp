@@ -1,0 +1,174 @@
+namespace Args;
+
+import Std.Os;
+
+##
+ * Std.Args — parser argumentów wiersza poleceń (opcje długie/krótkie, flagi, wartości, `--`, pozycyjne) i generator `--help`.
+ *   parse($spec, $argv = null), usage($spec)
+ * $spec = [
+ *   "name" => "narzedzie", "version" => "0.1.0", "summary" => "krótki opis", "positional" => "PLIK...",
+ *   "options" => [
+ *     ["long" => "write", "short" => "w", "flag" => true, "help" => "zapisz zmiany"],
+ *     ["long" => "indent", "short" => "i", "value" => "N", "default" => "4", "help" => "szerokość wcięcia"],
+ *     ["long" => "exclude", "short" => "x", "value" => "GLOB", "multiple" => true, "help" => "pomiń"],
+ *     ["long" => "out", "value" => "PLIK", "required" => true]
+ *   ]
+ * ]
+ * Wynik: ["opts" => [long => wartość], "args" => [pozycyjne], "rest" => [po `--`], "help" => bool, "version" => bool].
+ * Flagi domyślnie false, opcje z "multiple" => tablica. Obsługiwane: --dlugi, --dlugi=wartosc, --dlugi wartosc, -k, -kvalue,
+ * -k value, zgrupowane flagi -abc, `--no-flaga` dla flag, `-` jako argument pozycyjny.
+ * Błąd użytkownika => Exception z komunikatem po polsku (zwykle: wypisz go i usage()).
+##
+
+func findLong($spec, $name) {
+    foreach ($spec["options"] as $o) { if ($o["long"] === $name) { return $o; } }
+    return null;
+}
+
+func findShort($spec, $c) {
+    foreach ($spec["options"] as $o) { if (has_key($o, "short") && $o["short"] === $c) { return $o; } }
+    return null;
+}
+
+func isFlag($o) { return has_key($o, "flag") && $o["flag"]; }
+func isMulti($o) { return has_key($o, "multiple") && $o["multiple"]; }
+
+func store($res, $o, $value) {
+    $k = $o["long"];
+    if (isMulti($o)) {
+        $cur = $res["opts"][$k];
+        $cur[] = $value;
+        $res["opts"][$k] = $cur;
+    } else {
+        $res["opts"][$k] = $value;
+    }
+    return $res;
+}
+
+func convert($o, $text) {
+    if (has_key($o, "type")) {
+        if ($o["type"] === "int") {
+            if (!is_digit(substr($text, 0, 1)) && !(strlen($text) > 1 && substr($text, 0, 1) === "-")) { throw new Exception("opcja --" . $o["long"] . " wymaga liczby, jest: " . $text); }
+            return intval($text);
+        }
+    }
+    return $text;
+}
+
+func parse($spec, $argv = null) {
+    if ($argv === null) { $argv = Os.args(); }
+    if (!has_key($spec, "options")) { $spec["options"] = []; }
+    $res = ["opts" => [], "args" => [], "rest" => [], "help" => false, "version" => false];
+    foreach ($spec["options"] as $o) {
+        if (isFlag($o)) { $res["opts"][$o["long"]] = false; }
+        else if (isMulti($o)) { $res["opts"][$o["long"]] = []; }
+        else { $res["opts"][$o["long"]] = has_key($o, "default") ? $o["default"] : null; }
+    }
+    $n = count($argv);
+    $i = 0;
+    while ($i < $n) {
+        $a = $argv[$i];
+        $i++;
+        if ($a === "--") {
+            while ($i < $n) { $res["rest"][] = $argv[$i]; $i++; }
+            break;
+        }
+        if (starts_with($a, "--")) {
+            $body = substr($a, 2);
+            $eq = index_of($body, "=");
+            $name = $eq >= 0 ? substr($body, 0, $eq) : $body;
+            $val = $eq >= 0 ? substr($body, $eq + 1) : null;
+            if ($name === "help") { $res["help"] = true; continue; }
+            if ($name === "version" && has_key($spec, "version")) { $res["version"] = true; continue; }
+            $o = findLong($spec, $name);
+            if ($o === null && starts_with($name, "no-")) {
+                $o2 = findLong($spec, substr($name, 3));
+                if ($o2 !== null && isFlag($o2)) { $res["opts"][$o2["long"]] = false; continue; }
+            }
+            if ($o === null) { throw new Exception("nieznana opcja: --" . $name); }
+            if (isFlag($o)) {
+                if ($val !== null) { throw new Exception("opcja --" . $name . " nie przyjmuje wartości"); }
+                $res["opts"][$o["long"]] = true;
+                continue;
+            }
+            if ($val === null) {
+                if ($i >= $n) { throw new Exception("opcja --" . $name . " wymaga wartości"); }
+                $val = $argv[$i];
+                $i++;
+            }
+            $res = store($res, $o, convert($o, $val));
+            continue;
+        }
+        if (strlen($a) > 1 && starts_with($a, "-")) {
+            $j = 1;
+            $len = strlen($a);
+            while ($j < $len) {
+                $c = substr($a, $j, 1);
+                $j++;
+                if ($c === "h") { $res["help"] = true; continue; }
+                $o = findShort($spec, $c);
+                if ($o === null) { throw new Exception("nieznana opcja: -" . $c); }
+                if (isFlag($o)) { $res["opts"][$o["long"]] = true; continue; }
+                if ($j < $len) {
+                    $val = substr($a, $j);
+                    $j = $len;
+                } else {
+                    if ($i >= $n) { throw new Exception("opcja -" . $c . " wymaga wartości"); }
+                    $val = $argv[$i];
+                    $i++;
+                }
+                $res = store($res, $o, convert($o, $val));
+            }
+            continue;
+        }
+        $res["args"][] = $a;
+    }
+    if (!$res["help"] && !$res["version"]) {
+        foreach ($spec["options"] as $o) {
+            if (has_key($o, "required") && $o["required"] && ($res["opts"][$o["long"]] === null || (isMulti($o) && count($res["opts"][$o["long"]]) === 0))) {
+                throw new Exception("brak wymaganej opcji --" . $o["long"]);
+            }
+        }
+    }
+    return $res;
+}
+
+##
+ * Tekst pomocy zbudowany ze specyfikacji.
+##
+func usage($spec) {
+    $name = has_key($spec, "name") ? $spec["name"] : "program";
+    $lines = [];
+    $head = "użycie: " . $name . " [opcje]";
+    if (has_key($spec, "positional")) { $head = $head . " " . $spec["positional"]; }
+    $lines[] = $head;
+    if (has_key($spec, "summary")) { $lines[] = ""; $lines[] = $spec["summary"]; }
+    $opts = has_key($spec, "options") ? $spec["options"] : [];
+    $left = [];
+    $w = 0;
+    foreach ($opts as $o) {
+        $l = has_key($o, "short") ? "-" . $o["short"] . ", " : "    ";
+        $l = $l . "--" . $o["long"];
+        if (!isFlag($o)) { $l = $l . " " . (has_key($o, "value") && is_string($o["value"]) ? $o["value"] : "WARTOŚĆ"); }
+        $left[] = $l;
+        if (strlen($l) > $w) { $w = strlen($l); }
+    }
+    $left[] = "-h, --help";
+    if (strlen("-h, --help") > $w) { $w = strlen("-h, --help"); }
+    if (has_key($spec, "version")) {
+        $left[] = "    --version";
+        if (strlen("    --version") > $w) { $w = strlen("    --version"); }
+    }
+    if (count($left) > 0) { $lines[] = ""; $lines[] = "opcje:"; }
+    $k = 0;
+    foreach ($opts as $o) {
+        $help = has_key($o, "help") ? $o["help"] : "";
+        if (has_key($o, "default") && $o["default"] !== null && !isFlag($o)) { $help = $help . " (domyślnie: " . $o["default"] . ")"; }
+        if (has_key($o, "required") && $o["required"]) { $help = $help . " (wymagana)"; }
+        $lines[] = "  " . pad_right($left[$k], $w + 2) . $help;
+        $k++;
+    }
+    $lines[] = "  " . pad_right($left[$k], $w + 2) . "ta pomoc";
+    if (has_key($spec, "version")) { $lines[] = "  " . pad_right($left[$k + 1], $w + 2) . "wersja programu"; }
+    return join($lines, "\n");
+}
