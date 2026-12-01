@@ -250,20 +250,8 @@ class LlEmitter {
         $p = $this->lv($base[2]);
         $k = $this->keyOf($base, $p);
         $e = $this->vcall("zv_index_opt", [$p, $k]);
-        $isnull = $this->r();
-        $tg = $this->r();
-        $this->line($tg . " = extractvalue { i64, i64 } " . $e . ", 0");
-        $this->line($isnull . " = icmp eq i64 " . $tg . ", 0");
-        $sl = $this->slot();
-        $this->storeTo($sl, $e);
-        $lnew = $this->newLabel("lvnew");
-        $ljoin = $this->newLabel("lvjoin");
-        $this->terminate("br i1 " . $isnull . ", label %" . $lnew . ", label %" . $ljoin);
-        $this->label($lnew);
-        $this->storeTo($sl, $this->newArr());
-        $this->label($ljoin);
-        $cur = $this->loadFrom($sl);
-        $w = $this->vcall("zv_wr", [$cur]);
+        # null => nowa tablica, rc>1 => kopia; w obu przypadkach w arenie właściciela ($p), by bariera zapisu nie podmieniła wskaźnika
+        $w = $this->vcall("zv_wr_in", [$e, $p]);
         $this->vcallVoid("zv_set", [$p, $k, $w]);
         return $w;
     }
@@ -1209,10 +1197,10 @@ class LlEmitter {
                   ] as $f) {
             $d[] = "declare { i64, i64 } @" . $f . "(" . $v . ")";
         }
-        foreach (["zv_add", "zv_sub", "zv_mul", "zv_div", "zv_mod", "zv_pow", "zv_concat", "zv_bitand", "zv_bitor", "zv_bitxor", "zv_shl", "zv_shr", "zv_index", "zv_index_opt", "b_contains", "b_starts_with",
+        foreach (["zv_add", "zv_sub", "zv_mul", "zv_div", "zv_mod", "zv_pow", "zv_concat", "zv_bitand", "zv_bitor", "zv_bitxor", "zv_shl", "zv_shr", "zv_index", "zv_index_opt", "zv_wr_in", "b_contains", "b_starts_with",
                   "b_ends_with", "b_index_of", "b_repeat", "b_join", "b_in_array", "b_range", "b_has_key", "b_pad_left", "b_pad_right",
                   "b_array_slice", "b_push", "m_Math_min", "m_Math_max", "m_Math_pow",
-                  "b_split", "b_zs_obj_get", "b_zs_obj_take", "b_zs_no_method", "b_zs_mkfn", "b_zs_sset"] as $f) {
+                  "b_split", "b_zs_obj_get", "b_zs_obj_peek", "b_zs_obj_take", "b_zs_no_method", "b_zs_mkfn", "b_zs_sset"] as $f) {
             $d[] = "declare { i64, i64 } @" . $f . "(" . $v . ", " . $v . ")";
         }
         foreach (["b_zs_obj_set", "b_zs_obj_put", "b_replace", "b_pad_left3", "b_pad_right3", "b_array_slice3"] as $f) {
