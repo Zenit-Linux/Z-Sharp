@@ -1,0 +1,65 @@
+namespace tools;
+
+import Std.Os;
+import Std.Sh;
+
+##
+ * Wspólne pomocnicze funkcje narzędzi deweloperskich Z# (zfmt, zlint, ztest, zdoc, zls).
+ *   collect($ścieżki, $rozszerzenia = [".zsharp"])  — pliki źródłowe: plik jako jest, katalog rekurencyjnie (bez .git,
+ *                                                          target, node_modules i wygenerowanych embedded*.zsharp), `-` = stdin
+ *   readStdin()                                           — cały stdin jako tekst
+ *   ignored($ścieżka)                                      — czy ścieżka jest pomijana przy przeszukiwaniu katalogów
+##
+
+func ignored($p) {
+    foreach (["/.git/", "/target/", "/node_modules/", "/Z-Sharp/"] as $seg) {
+        if (contains("/" . $p . "/", $seg)) { return true; }
+    }
+    $base = $p;
+    $i = strlen($p) - 1;
+    while ($i >= 0 && substr($p, $i, 1) !== "/") { $i--; }
+    $base = substr($p, $i + 1);
+    return starts_with($base, "embedded");
+}
+
+func hasExt($p, $exts) {
+    foreach ($exts as $e) { if (ends_with($p, $e)) { return true; } }
+    return false;
+}
+
+func walkDir($dir, $exts, $out) {
+    foreach (Directory.list($dir) as $name) {
+        $full = $dir === "." ? $name : ($dir === "/" ? "/" . $name : $dir . "/" . $name);
+        $s = File.stat($full);
+        if ($s === null) { continue; }
+        if ($s["kind"] === "dir") {
+            if ($name === ".git" || $name === "target" || $name === "node_modules") { continue; }
+            $out = walkDir($full, $exts, $out);
+        } else if ($s["kind"] === "file" && hasExt($full, $exts) && !ignored($full)) {
+            $out[] = $full;
+        }
+    }
+    return $out;
+}
+
+func collect($paths, $exts = [".zsharp"]) {
+    $out = [];
+    foreach ($paths as $p) {
+        if ($p === "-") { $out[] = "-"; continue; }
+        $s = File.stat($p);
+        if ($s === null) { throw new Exception("brak pliku lub katalogu: " . $p); }
+        if ($s["kind"] === "dir") { $out = walkDir($p, $exts, $out); }
+        else { $out[] = $p; }
+    }
+    return $out;
+}
+
+func readStdin() {
+    $all = "";
+    while (true) {
+        $c = System.stdinRead(65536);
+        if ($c === "") { break; }
+        $all = $all . $c;
+    }
+    return $all;
+}
