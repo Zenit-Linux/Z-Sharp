@@ -206,7 +206,7 @@ class Parser {
                 return node("Using", $line, $r, $t2["value"], $b);
             }
             if ($x === "extern") { return $this->externStmt($line); }
-            if ($x === "class" || $x === "interface" || $x === "abstract") { return $this->classDecl($line); }
+            if ($x === "class" || $x === "interface" || $x === "abstract" || $x === "trait") { return $this->classDecl($line); }
         }
         if ($this->isFuncKw() && $this->at(1)["kind"] === "ident") {
             $this->bump();
@@ -371,7 +371,9 @@ class Parser {
     func classDecl($line) {
         $isAbstract = $this->eatKw("abstract");
         $isInterface = false;
+        $isTrait = false;
         if ($this->eatKw("interface")) { $isInterface = true; }
+        else if ($this->eatKw("trait")) { $isTrait = true; }
         else if (!$this->eatKw("class")) { $this->fail("oczekiwano `class`"); }
         $name = $this->ident();
         $parent = null;
@@ -390,12 +392,23 @@ class Parser {
         $props = [];
         $consts = [];
         $methods = [];
+        $uses = [];
         while (!$this->isOp("}")) {
             if ($this->atEof()) { $this->fail("niezamknięta klasa"); }
+            if ($this->eatKw("use") || $this->eatWord("use")) {
+                $uses[] = $this->ident();
+                while ($this->eatOp(",")) { $uses[] = $this->ident(); }
+                $this->expectOp(";");
+                continue;
+            }
             $isStatic = false;
             $abs = false;
+            $vis = "public";
             while (true) {
-                if ($this->eatKw("public") || $this->eatKw("private") || $this->eatKw("protected") || $this->eatWord("final")) { }
+                if ($this->eatKw("public")) { $vis = "public"; }
+                else if ($this->eatKw("private")) { $vis = "private"; }
+                else if ($this->eatKw("protected")) { $vis = "protected"; }
+                else if ($this->eatWord("final")) { }
                 else if ($this->eatKw("static")) { $isStatic = true; }
                 else if ($this->eatKw("abstract")) { $abs = true; }
                 else { break; }
@@ -413,17 +426,23 @@ class Parser {
                 $mbody = [];
                 if ($this->eatOp(";")) { $isAbs = true; } else { $mbody = $this->block(); }
                 $decl = node("Func", $l, $n, $params, $ret, $mbody, false);
-                $methods[] = node("Method", 0, $decl, $isStatic, $abs || $isAbs);
+                $mn = node("Method", 0, $decl, $isStatic, $abs || $isAbs);
+                if ($vis !== "public") { $mn[] = $vis; }
+                $methods[] = $mn;
             } else {
                 if (!$this->isVar()) { $this->types(); }
                 $n = $this->varName();
                 $default = $this->eatOp("=") ? $this->expr() : null;
                 $this->expectOp(";");
-                $props[] = node("Prop", 0, $n, $default, $isStatic);
+                $pn = node("Prop", 0, $n, $default, $isStatic);
+                if ($vis !== "public") { $pn[] = $vis; }
+                $props[] = $pn;
             }
         }
         $this->bump();
-        return node("ClassStmt", $line, node("Class", $line, $name, $parent, $ifaces, $isInterface, $isAbstract, $props, $consts, $methods));
+        $cls = node("Class", $line, $name, $parent, $ifaces, $isInterface, $isAbstract, $props, $consts, $methods);
+        if (count($uses) > 0) { $cls[] = $uses; }
+        return node($isTrait ? "TraitStmt" : "ClassStmt", $line, $cls);
     }
 
     # ---------- wyrażenia ----------
@@ -549,6 +568,26 @@ class Parser {
         return $e;
     }
 
+    # "a {$x} b" => ("a " . $x) . " b" — każda część wyrażeniowa jest parsowana osobnym parserem; wynik zawsze jest napisem
+    func interpolated($t, $line) {
+        $acc = node("Str", $line, "");
+        foreach ($t["value"] as $p) {
+            if (is_string($p)) {
+                $n = node("Str", $line, $p);
+            } else {
+                try {
+                    $sub = new Parser(lexer.tokenize($p["expr"]));
+                    $n = $sub->expr();
+                    if (!$sub->atEof()) { $sub->fail("w interpolacji `{...}` oczekiwano końca wyrażenia"); }
+                } catch (ParseError $e) {
+                    throw new ParseError("w interpolacji: " . $e->getMessage(), $p["line"], $p["col"]);
+                }
+            }
+            $acc = node("Binary", $line, "Concat", $acc, $n);
+        }
+        return $acc;
+    }
+
     func primary() {
         $line = $this->line();
         $t = $this->bump();
@@ -557,6 +596,7 @@ class Parser {
         if ($k === "int") { return node("Int", $line, $t["value"]); }
         if ($k === "float") { return node("Float", $line, $t["value"]); }
         if ($k === "str") { return node("Str", $line, $t["value"]); }
+        if ($k === "istr") { return $this->interpolated($t, $line); }
         if ($k === "var") { return node("Var", $line, $t["value"]); }
         if ($k === "kw") {
             if ($x === "true") { return node("Bool", $line, true); }
