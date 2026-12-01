@@ -33,11 +33,11 @@ Biblioteka jest szukana w: `--llvm-shim`, `$ZS_LLVM_SHIM`, `$ZS_HOME/runtime/llv
 
 | polecenie | działanie |
 |---|---|
-| `zsc build x.zs` | LLVM-C API (jeśli most jest dostępny), inaczej opt/llc/clang |
-| `zsc build x.zs --emit obj\|asm\|bc` | bez zewnętrznych narzędzi LLVM |
-| `zsc jit x.zs [args]` | ORC JIT w procesie, bez pliku wykonywalnego i linkera |
+| `zsc build x.zsharp` | LLVM-C API (jeśli most jest dostępny), inaczej opt/llc/clang |
+| `zsc build x.zsharp --emit obj\|asm\|bc` | bez zewnętrznych narzędzi LLVM |
+| `zsc jit x.zsharp [args]` | ORC JIT w procesie, bez pliku wykonywalnego i linkera |
 | `zsc toolchain` | pokazuje, który backend jest aktywny |
-| `zsi --orc x.zs` (`--jit`, `ZSI_ORC=1`) | to samo przez zsi; bez API — kompilacja z cache |
+| `zsi --orc x.zsharp` (`--jit`, `ZSI_ORC=1`) | to samo przez zsi; bez API — kompilacja z cache |
 
 Tryby: `--llvm-api` / `ZS_LLVM_API=1` (wymuś, błąd gdy brak), `--no-llvm-api` / `ZS_LLVM_API=0` (tylko narzędzia), domyślnie auto.
 Linkowanie nadal wykonuje sterownik C (`cc`/`clang`) — LLVM-C nie ma API linkera. `ZS_ALLOW_OLD_LLVM=1` obniża próg wersji do 17.
