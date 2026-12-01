@@ -10,7 +10,7 @@ namespace imports;
  *
  * Import plikowy ma w AST jedną nazwę zawierającą `/` (np. ["../lib/x"]); moduł — nazwy bez `/`.
  * Workspace i plik to różne rzeczy: Workspace.x szuka członka workspace w manifeście Z#.toml (niezależnie od położenia pliku),
- * plik/modul zawsze wskazuje konkretny plik obok importującego (.zsharp, potem .zs).
+ * plik/modul zawsze wskazuje konkretny plik obok importującego (.zsharp).
 ##
 
 func isFile($path) { return count($path) === 1 && contains($path[0], "/"); }
@@ -25,7 +25,6 @@ func alias($path) {
     $parts = split($path[0], "/");
     $n = $parts[count($parts) - 1];
     if (ends_with($n, ".zsharp")) { return substr($n, 0, strlen($n) - 7); }
-    if (ends_with($n, ".zs")) { return substr($n, 0, strlen($n) - 3); }
     return $n;
 }
 
@@ -44,8 +43,8 @@ func prefix($path) {
 func resolveFile($path, $dir) {
     $spec = $path[0];
     $base = starts_with($spec, "/") ? $spec : $dir . "/" . $spec;
-    if (ends_with($base, ".zsharp") || ends_with($base, ".zs")) { return File.exists($base) ? $base : null; }
-    foreach ([".zsharp", ".zs"] as $ext) {
+    if (ends_with($base, ".zsharp")) { return File.exists($base) ? $base : null; }
+    foreach ([".zsharp"] as $ext) {
         if (File.exists($base . $ext)) { return $base . $ext; }
     }
     return null;
