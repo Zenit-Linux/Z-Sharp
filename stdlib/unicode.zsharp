@@ -1,0 +1,276 @@
+namespace Unicode;
+
+##
+ * Std.Unicode — punkty kodowe UTF-8, zmiana wielkości liter, kategorie znaków i szerokość wyświetlania; czysty Z#, każdy backend.
+ * Wbudowane `upper`/`lower` obsługują tylko ASCII; tu: łacina (Latin-1, Extended-A i Additional, polskie znaki), greka, cyrylica,
+ * ormiański i znaki pełnej szerokości (proste mapowania 1:1, bez reguł zależnych od języka i kontekstu).
+ *
+ *   codepoints($s) / fromCodepoints($cps) / length($s) / reverse($s) / charAt($s, $i)
+ *   upper($s) / lower($s) / swapcase($s) / title($s) / capitalize($s) / equalsFold($a, $b) / fold($s)
+ *   upperCp($cp) / lowerCp($cp)                         — odwzorowanie pojedynczego punktu kodowego
+ *   isLetter / isUpper / isLower / isDigit / isSpace / isPunct / isAlnum / isMark ($cp lub napis 1-znakowy)
+ *   category($cp)  — "Lu" "Ll" "Lo" "Nd" "Zs" "Mn" "P" "Cc" "Other" (przybliżenie)
+ *   width($s)      — szerokość w kolumnach terminala (CJK/emoji = 2, znaki łączące = 0); padRight/padLeft($s, $w, $fill = " ")
+ * Nieprawidłowy UTF-8 daje U+FFFD przy dekodowaniu. Brak normalizacji NFC/NFD i pełnych tablic Unicode.
+##
+
+##
+ * Zakresy: [od, do, pary?] — pary: 1 = naprzemienne wielka/mała (parzysty = wielka), 2 = naprzemienne (nieparzysty = wielka).
+##
+class Tbl {
+    # przesunięcie wielka -> mała: [od, do, przesunięcie]
+    const SHIFT = [
+        [0xC0, 0xD6, 32], [0xD8, 0xDE, 32], [0x391, 0x3A1, 32], [0x3A3, 0x3AB, 32], [0x410, 0x42F, 32], [0x400, 0x40F, 80],
+        [0x531, 0x556, 48], [0xFF21, 0xFF3A, 32], [0x386, 0x386, 38], [0x388, 0x38A, 37], [0x38C, 0x38C, 64], [0x38E, 0x38F, 63]
+    ];
+    # pary: [od, do, parzysta_wielka(1)/nieparzysta_wielka(0)]
+    const PAIRS = [
+        [0x100, 0x12F, 1], [0x132, 0x137, 1], [0x139, 0x148, 0], [0x14A, 0x177, 1], [0x179, 0x17E, 0],
+        [0x182, 0x185, 1], [0x1A0, 0x1A5, 1], [0x1CD, 0x1DC, 0], [0x1DE, 0x1EF, 1], [0x1F8, 0x21F, 1], [0x222, 0x233, 1],
+        [0x3D8, 0x3EF, 1], [0x460, 0x481, 1], [0x48A, 0x4BF, 1], [0x4C1, 0x4CE, 0], [0x4D0, 0x52F, 1],
+        [0x1E00, 0x1E95, 1], [0x1EA0, 0x1EFF, 1]
+    ];
+    const SPACES = [0x20, 0x85, 0xA0, 0x1680, 0x2028, 0x2029, 0x202F, 0x205F, 0x3000];
+    const SPACE_RANGES = [[9, 13], [0x2000, 0x200A]];
+    const DIGITS = [[0x30, 0x39], [0x660, 0x669], [0x6F0, 0x6F9], [0x966, 0x96F], [0xFF10, 0xFF19]];
+    const LETTER_OTHER = [
+        [0xAA, 0xAA], [0xBA, 0xBA], [0xDF, 0xDF], [0x138, 0x138], [0x149, 0x149], [0x1BB, 0x1BB], [0x5D0, 0x5EA], [0x620, 0x64A],
+        [0x904, 0x939], [0xE01, 0xE30], [0x1100, 0x11FF], [0x3041, 0x3096], [0x30A1, 0x30FA], [0x3400, 0x4DBF], [0x4E00, 0x9FFF],
+        [0xAC00, 0xD7A3], [0x10D0, 0x10FA], [0x20000, 0x2A6DF]
+    ];
+    const MARKS = [
+        [0x300, 0x36F], [0x483, 0x489], [0x591, 0x5BD], [0x64B, 0x65F], [0x1AB0, 0x1AFF], [0x1DC0, 0x1DFF], [0x20D0, 0x20FF],
+        [0xFE00, 0xFE0F], [0xFE20, 0xFE2F]
+    ];
+    const PUNCT = [
+        [0x21, 0x2F], [0x3A, 0x40], [0x5B, 0x60], [0x7B, 0x7E], [0xA1, 0xA1], [0xA7, 0xA7], [0xAB, 0xAB], [0xB6, 0xB7], [0xBB, 0xBB],
+        [0xBF, 0xBF], [0x2010, 0x2027], [0x2030, 0x205E], [0x3001, 0x3003], [0x3008, 0x3011], [0xFF01, 0xFF0F]
+    ];
+    const WIDE = [
+        [0x1100, 0x115F], [0x2E80, 0x303E], [0x3041, 0xA4CF], [0xAC00, 0xD7A3], [0xF900, 0xFAFF], [0xFE30, 0xFE6F], [0xFF00, 0xFF60],
+        [0xFFE0, 0xFFE6], [0x1F300, 0x1F64F], [0x1F900, 0x1F9FF], [0x20000, 0x3FFFD]
+    ];
+}
+
+func inRanges($cp, $ranges) {
+    foreach ($ranges as $r) {
+        if ($cp >= $r[0] && $cp <= $r[1]) { return true; }
+    }
+    return false;
+}
+
+##
+ * Dekoduje napis UTF-8 do listy punktów kodowych.
+##
+func codepoints($s) {
+    $b = System.bytes(strval($s));
+    $n = count($b);
+    $out = [];
+    $i = 0;
+    while ($i < $n) {
+        $c = $b[$i];
+        if ($c < 128) { $out[] = $c; $i++; continue; }
+        $need = 0;
+        $cp = 0;
+        if ($c >= 240 && $c < 248) { $need = 3; $cp = $c & 7; }
+        else if ($c >= 224) { $need = 2; $cp = $c & 15; }
+        else if ($c >= 192) { $need = 1; $cp = $c & 31; }
+        else { $out[] = 0xFFFD; $i++; continue; }
+        if ($c >= 248 || $i + $need >= $n) { $out[] = 0xFFFD; $i++; continue; }
+        $ok = true;
+        for ($k = 1; $k <= $need; $k++) {
+            $d = $b[$i + $k];
+            if (($d & 192) !== 128) { $ok = false; break; }
+            $cp = ($cp << 6) | ($d & 63);
+        }
+        if ($ok) { $out[] = $cp; $i = $i + $need + 1; }
+        else { $out[] = 0xFFFD; $i++; }
+    }
+    return $out;
+}
+
+func encodeCp($cp) {
+    if ($cp < 128) { return [$cp]; }
+    if ($cp < 2048) { return [192 | ($cp >> 6), 128 | ($cp & 63)]; }
+    if ($cp < 65536) { return [224 | ($cp >> 12), 128 | (($cp >> 6) & 63), 128 | ($cp & 63)]; }
+    return [240 | ($cp >> 18), 128 | (($cp >> 12) & 63), 128 | (($cp >> 6) & 63), 128 | ($cp & 63)];
+}
+
+func fromCodepoints($cps) {
+    $b = [];
+    foreach ($cps as $cp) {
+        foreach (encodeCp($cp) as $x) { $b[] = $x; }
+    }
+    return System.fromBytes($b);
+}
+
+func length($s) { return count(codepoints($s)); }
+
+func reverse($s) { return fromCodepoints(array_reverse_cp(codepoints($s))); }
+
+func array_reverse_cp($a) {
+    $r = [];
+    $n = count($a);
+    for ($i = $n - 1; $i >= 0; $i--) { $r[] = $a[$i]; }
+    return $r;
+}
+
+func charAt($s, $i) {
+    $c = codepoints($s);
+    $n = count($c);
+    if ($i < 0) { $i = $n + $i; }
+    return ($i < 0 || $i >= $n) ? null : fromCodepoints([$c[$i]]);
+}
+
+func cpOf($x) {
+    if (is_int($x)) { return $x; }
+    $c = codepoints($x);
+    return count($c) > 0 ? $c[0] : -1;
+}
+
+# ── wielkość liter ──
+func lowerCp($cp) {
+    if ($cp < 128) { return ($cp >= 65 && $cp <= 90) ? $cp + 32 : $cp; }
+    if ($cp === 0x130) { return 0x69; }
+    if ($cp === 0x178) { return 0xFF; }
+    foreach (Tbl.SHIFT as $r) {
+        if ($cp >= $r[0] && $cp <= $r[1]) { return $cp + $r[2]; }
+    }
+    foreach (Tbl.PAIRS as $r) {
+        if ($cp >= $r[0] && $cp <= $r[1]) {
+            $upper = $r[2] === 1 ? (($cp & 1) === 0) : (($cp & 1) === 1);
+            return $upper ? $cp + 1 : $cp;
+        }
+    }
+    if ($cp === 0x4C0) { return 0x4CF; }
+    return $cp;
+}
+
+func upperCp($cp) {
+    if ($cp < 128) { return ($cp >= 97 && $cp <= 122) ? $cp - 32 : $cp; }
+    if ($cp === 0xB5) { return 0x39C; }
+    if ($cp === 0xFF) { return 0x178; }
+    if ($cp === 0x131) { return 0x49; }
+    if ($cp === 0x17F) { return 0x53; }
+    if ($cp === 0x3C2) { return 0x3A3; }
+    if ($cp === 0x4CF) { return 0x4C0; }
+    foreach (Tbl.SHIFT as $r) {
+        $lo = $r[0] + $r[2];
+        $hi = $r[1] + $r[2];
+        if ($cp >= $lo && $cp <= $hi) { return $cp - $r[2]; }
+    }
+    foreach (Tbl.PAIRS as $r) {
+        if ($cp >= $r[0] && $cp <= $r[1]) {
+            $upper = $r[2] === 1 ? (($cp & 1) === 0) : (($cp & 1) === 1);
+            return $upper ? $cp : $cp - 1;
+        }
+    }
+    return $cp;
+}
+
+func mapCps($s, $f) {
+    $out = [];
+    foreach (codepoints($s) as $cp) {
+        if ($f === "u") { $out[] = upperCp($cp); }
+        else if ($f === "l") { $out[] = lowerCp($cp); }
+        else { $u = upperCp($cp); $out[] = $u !== $cp ? $u : lowerCp($cp); }
+    }
+    return fromCodepoints($out);
+}
+
+func upper($s) { return mapCps($s, "u"); }
+func lower($s) { return mapCps($s, "l"); }
+func swapcase($s) { return mapCps($s, "s"); }
+
+##
+ * Porównanie bez względu na wielkość liter ("fold" prosty + ß -> ss).
+##
+func fold($s) {
+    $out = [];
+    foreach (codepoints($s) as $cp) {
+        if ($cp === 0xDF) { $out[] = 0x73; $out[] = 0x73; }
+        else { $out[] = lowerCp($cp); }
+    }
+    return fromCodepoints($out);
+}
+
+func equalsFold($a, $b) { return fold($a) === fold($b); }
+
+func capitalize($s) {
+    $c = codepoints($s);
+    if (count($c) === 0) { return $s; }
+    $c[0] = upperCp($c[0]);
+    return fromCodepoints($c);
+}
+
+##
+ * Każdy wyraz (ciąg liter/cyfr) zaczyna się wielką literą, reszta małymi.
+##
+func title($s) {
+    $out = [];
+    $start = true;
+    foreach (codepoints($s) as $cp) {
+        if (isAlnum($cp) || $cp === 0x27 && !$start) {
+            $out[] = $start ? upperCp($cp) : lowerCp($cp);
+            $start = false;
+        } else {
+            $out[] = $cp;
+            $start = true;
+        }
+    }
+    return fromCodepoints($out);
+}
+
+# ── kategorie ──
+func isUpper($x) { $cp = cpOf($x); return lowerCp($cp) !== $cp || $cp === 0x130; }
+func isLower($x) { $cp = cpOf($x); return upperCp($cp) !== $cp || $cp === 0xDF; }
+func isDigit($x) { return inRanges(cpOf($x), Tbl.DIGITS); }
+func isMark($x) { return inRanges(cpOf($x), Tbl.MARKS); }
+func isSpace($x) {
+    $cp = cpOf($x);
+    return in_array($cp, Tbl.SPACES) || inRanges($cp, Tbl.SPACE_RANGES);
+}
+func isPunct($x) { return inRanges(cpOf($x), Tbl.PUNCT); }
+func isLetter($x) {
+    $cp = cpOf($x);
+    if ($cp < 0) { return false; }
+    return isUpper($cp) || isLower($cp) || inRanges($cp, Tbl.LETTER_OTHER);
+}
+func isAlnum($x) { return isLetter($x) || isDigit($x); }
+
+func category($x) {
+    $cp = cpOf($x);
+    if ($cp < 32 || ($cp >= 127 && $cp < 160)) { return "Cc"; }
+    if (isSpace($cp)) { return "Zs"; }
+    if (isMark($cp)) { return "Mn"; }
+    if (isDigit($cp)) { return "Nd"; }
+    if (isUpper($cp)) { return "Lu"; }
+    if (isLower($cp)) { return "Ll"; }
+    if (isLetter($cp)) { return "Lo"; }
+    if (isPunct($cp)) { return "P"; }
+    return "Other";
+}
+
+# ── szerokość ──
+func cpWidth($cp) {
+    if ($cp < 32 || ($cp >= 127 && $cp < 160)) { return 0; }
+    if ($cp < 0x300) { return 1; }
+    if (isMark($cp) || ($cp >= 0x200B && $cp <= 0x200F) || $cp === 0x2060 || $cp === 0xFEFF) { return 0; }
+    return inRanges($cp, Tbl.WIDE) ? 2 : 1;
+}
+
+func width($s) {
+    $w = 0;
+    foreach (codepoints($s) as $cp) { $w = $w + cpWidth($cp); }
+    return $w;
+}
+
+func padRight($s, $w, $fill = " ") {
+    $d = $w - width($s);
+    return $d > 0 ? $s . repeat($fill, $d) : $s;
+}
+
+func padLeft($s, $w, $fill = " ") {
+    $d = $w - width($s);
+    return $d > 0 ? repeat($fill, $d) . $s : $s;
+}
