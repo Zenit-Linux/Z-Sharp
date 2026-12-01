@@ -1,0 +1,290 @@
+namespace lint;
+
+import Workspace.lexer;
+import Workspace.parser;
+
+##
+ * zlint (rdzeń): analiza statyczna źródeł Z#. `check($src)` => lista diagnoz
+ *   ["line" => n, "col" => n, "code" => "Z001", "severity" => "error"|"warning"|"info", "msg" => tekst], posortowana po linii.
+ * Reguły:
+ *   Z000 error    błąd składni
+ *   Z001 error    dostęp do `private`/`protected` składowej spoza klasy (egzekwowanie widoczności; parser Z# ją pomija, więc robi to lint)
+ *   Z002 error    `$this->x` w klasie potomnej, gdzie `x` jest private w klasie bazowej
+ *   Z010 warning  zmienna przypisana, ale nigdy nie czytana (pomija parametry, `$this`, nazwy zaczynające się od `_`)
+ *   Z011 warning  kod nieosiągalny po return/throw/break/continue
+ *   Z020 warning  pusty blok catch
+ *   Z050 error    zduplikowana funkcja najwyższego poziomu lub metoda w klasie
+ *   Z040 info     komentarz TODO/FIXME
+ * Z001 jest konserwatywne (bez typów): flaguje `->nazwa` tylko wtedy, gdy KAŻDA deklaracja tej nazwy w analizowanym kodzie jest
+ * niepubliczna, a miejsce użycia nie jest w odpowiedniej klasie (private: sama klasa; protected: klasa lub potomek).
+##
+
+func diag($line, $col, $code, $sev, $msg) {
+    return ["line" => $line, "col" => $col, "code" => $code, "severity" => $sev, "msg" => $msg];
+}
+
+# ───────── widoczność (tokeny) ─────────
+
+func isOp($t, $s) { return $t["kind"] === "op" && $t["text"] === $s; }
+
+##
+ * Tablica klas: nazwa => ["parent" => ?, "members" => [nazwa => "public"|"private"|"protected"], "from" => idx tokenu, "to" => idx]
+##
+func classTable($toks) {
+    $classes = [];
+    $n = count($toks);
+    for ($i = 0; $i < $n; $i++) {
+        $t = $toks[$i];
+        if (!($t["kind"] === "kw" && ($t["text"] === "class" || $t["text"] === "trait" || $t["text"] === "interface"))) { continue; }
+        if ($i + 1 >= $n || $toks[$i + 1]["kind"] !== "ident") { continue; }
+        $name = $toks[$i + 1]["text"];
+        $parent = null;
+        $j = $i + 2;
+        while ($j < $n && !isOp($toks[$j], "{")) {
+            if ($toks[$j]["kind"] === "kw" && $toks[$j]["text"] === "extends" && $j + 1 < $n && $toks[$j + 1]["kind"] === "ident") { $parent = $toks[$j + 1]["text"]; }
+            $j++;
+        }
+        if ($j >= $n) { continue; }
+        $from = $j;
+        $depth = 0;
+        $members = [];
+        $vis = "public";
+        $k = $j;
+        while ($k < $n) {
+            $x = $toks[$k];
+            if (isOp($x, "{") || isOp($x, "(") || isOp($x, "[")) { $depth++; }
+            else if (isOp($x, "}") || isOp($x, ")") || isOp($x, "]")) {
+                $depth--;
+                if ($depth === 0) { break; }
+            } else if ($depth === 1) {
+                if ($x["kind"] === "kw" && ($x["text"] === "private" || $x["text"] === "protected" || $x["text"] === "public")) { $vis = $x["text"]; }
+                else if ($x["kind"] === "kw" && $x["text"] === "func" || ($x["kind"] === "ident" && $x["text"] === "function")) {
+                    if ($k + 1 < $n && $toks[$k + 1]["kind"] === "ident") { $members[$toks[$k + 1]["text"]] = $vis; }
+                    $vis = "public";
+                } else if ($x["kind"] === "var") {
+                    $members[$x["value"]] = $vis;
+                    $vis = "public";
+                } else if (isOp($x, ";")) { $vis = "public"; }
+            }
+            $k++;
+        }
+        $classes[$name] = ["parent" => $parent, "members" => $members, "from" => $from, "to" => $k];
+    }
+    return $classes;
+}
+
+func isSubclass($classes, $c, $of) {
+    $guard = 0;
+    while ($c !== null && $guard < 64) {
+        if ($c === $of) { return true; }
+        $c = has_key($classes, $c) ? $classes[$c]["parent"] : null;
+        $guard++;
+    }
+    return false;
+}
+
+func enclosing($classes, $idx) {
+    $best = null;
+    $bestFrom = -1;
+    foreach ($classes as $name => $c) {
+        if ($idx > $c["from"] && $idx < $c["to"] && $c["from"] > $bestFrom) { $best = $name; $bestFrom = $c["from"]; }
+    }
+    return $best;
+}
+
+func visibilityDiags($toks, $out) {
+    $classes = classTable($toks);
+    if (count($classes) === 0) { return $out; }
+    $n = count($toks);
+    for ($i = 1; $i + 1 < $n; $i++) {
+        if (!isOp($toks[$i], "->") || $toks[$i + 1]["kind"] !== "ident") { continue; }
+        $name = $toks[$i + 1]["text"];
+        $encl = enclosing($classes, $i);
+        $isThis = $toks[$i - 1]["kind"] === "var" && $toks[$i - 1]["value"] === "this";
+        $declaring = [];
+        foreach ($classes as $cn => $c) { if (has_key($c["members"], $name)) { $declaring[] = $cn; } }
+        if (count($declaring) === 0) { continue; }
+        $t = $toks[$i + 1];
+        if ($isThis && $encl !== null) {
+            # pierwsza klasa w łańcuchu (bieżąca, rodzic, ...) deklarująca składową
+            $cur = $encl;
+            $guard = 0;
+            while ($cur !== null && $guard < 64) {
+                if (has_key($classes, $cur) && has_key($classes[$cur]["members"], $name)) {
+                    if ($classes[$cur]["members"][$name] === "private" && $cur !== $encl) {
+                        $out[] = diag($t["line"], $t["col"], "Z002", "error", "`" . $name . "` jest private w klasie " . $cur . " i niedostępne w klasie " . $encl);
+                    }
+                    break;
+                }
+                $cur = has_key($classes, $cur) ? $classes[$cur]["parent"] : null;
+                $guard++;
+            }
+            continue;
+        }
+        $allHidden = true;
+        $kind = "private";
+        foreach ($declaring as $cn) {
+            $v = $classes[$cn]["members"][$name];
+            if ($v === "public") { $allHidden = false; }
+            if ($v === "protected") { $kind = "protected"; }
+        }
+        if (!$allHidden) { continue; }
+        $ok = false;
+        if ($encl !== null) {
+            foreach ($declaring as $cn) {
+                $v = $classes[$cn]["members"][$name];
+                if ($encl === $cn || ($v === "protected" && (isSubclass($classes, $encl, $cn) || isSubclass($classes, $cn, $encl)))) { $ok = true; }
+            }
+        }
+        if (!$ok) {
+            $out[] = diag($t["line"], $t["col"], "Z001", "error", "`" . $name . "` jest " . $kind . " w klasie " . $declaring[0] . " — dostęp spoza klasy" . ($kind === "protected" ? " i jej potomków" : ""));
+        }
+    }
+    return $out;
+}
+
+# ───────── AST ─────────
+
+class Walker {
+    public $out = [];
+    public $occ = [];
+    public $assigned = [];
+    public $firstLine = [];
+
+    func isStmtEnd($n) {
+        $k = $n[0];
+        return $k === ":Return" || $k === ":Throw" || $k === ":Break" || $k === ":Continue";
+    }
+
+    # lista instrukcji: nieosiągalny kod
+    func checkList($list) {
+        $n = count($list);
+        for ($i = 0; $i + 1 < $n; $i++) {
+            $x = $list[$i];
+            if (parser.isNode($x) && $this->isStmtEnd($x) && parser.isNode($list[$i + 1])) {
+                $nx = $list[$i + 1];
+                if ($nx[0] !== ":FuncStmt" && $nx[0] !== ":ClassStmt") {
+                    $this->out[] = diag($nx[1], 1, "Z011", "warning", "kod nieosiągalny po " . strtolower_k($x[0]));
+                }
+                break;
+            }
+        }
+    }
+
+    func visit($x) {
+        if (!is_array($x)) { return; }
+        if (parser.isNode($x)) {
+            $k = $x[0];
+            if ($k === ":Var") {
+                $nm = $x[2];
+                $this->occ[$nm] = ($this->occ[$nm] ?? 0) + 1;
+                if (!has_key($this->firstLine, $nm)) { $this->firstLine[$nm] = $x[1]; }
+                return;
+            }
+            if ($k === ":Assign" && parser.isNode($x[2]) && $x[2][0] === ":Var") {
+                $nm = $x[2][2];
+                $this->assigned[$nm] = ($this->assigned[$nm] ?? 0) + 1;
+            }
+            if ($k === ":Try") {
+                foreach (($x[3] ?? []) as $c) {
+                    if (parser.isNode($c) && is_array($c[4] ?? null) && count($c[4]) === 0) { $this->out[] = diag($x[1], 1, "Z020", "warning", "pusty blok catch (błąd jest połykany)"); }
+                }
+            }
+            for ($i = 2; $i < count($x); $i++) { $this->visit($x[$i]); }
+            return;
+        }
+        $this->checkList($x);
+        foreach ($x as $y) { $this->visit($y); }
+    }
+}
+
+func strtolower_k($k) {
+    if ($k === ":Return") { return "return"; }
+    if ($k === ":Throw") { return "throw"; }
+    if ($k === ":Break") { return "break"; }
+    return "continue";
+}
+
+func checkFunc($f, $out) {
+    $w = new Walker();
+    $w->out = [];
+    $w->visit($f[5]);
+    foreach ($w->out as $d) { $out[] = $d; }
+    foreach ($w->assigned as $nm => $cnt) {
+        if ($nm === "this" || starts_with($nm, "_")) { continue; }
+        if (($w->occ[$nm] ?? 0) === $cnt) {
+            $out[] = diag($w->firstLine[$nm], 1, "Z010", "warning", "zmienna $" . $nm . " jest przypisana, ale nigdy nie czytana");
+        }
+    }
+    return $out;
+}
+
+func astDiags($ast, $out) {
+    $seen = [];
+    $topWalker = new Walker();
+    foreach ($ast as $s) {
+        if ($s[0] === ":FuncStmt") {
+            $f = $s[2];
+            if (has_key($seen, $f[2])) { $out[] = diag($f[1], 1, "Z050", "error", "funkcja `" . $f[2] . "` jest zdefiniowana ponownie (poprzednio w linii " . $seen[$f[2]] . ")"); }
+            else { $seen[$f[2]] = $f[1]; }
+            $out = checkFunc($f, $out);
+        } else if ($s[0] === ":ClassStmt" || $s[0] === ":TraitStmt") {
+            $c = $s[2];
+            $ms = [];
+            foreach ($c[9] as $m) {
+                $f = $m[2];
+                if (has_key($ms, $f[2])) { $out[] = diag($f[1], 1, "Z050", "error", "metoda `" . $f[2] . "` jest zdefiniowana ponownie w klasie " . $c[2]); }
+                else { $ms[$f[2]] = true; }
+                $out = checkFunc($f, $out);
+            }
+        } else {
+            $topWalker->out = [];
+            $topWalker->visit($s);
+            foreach ($topWalker->out as $d) { $out[] = $d; }
+        }
+    }
+    return $out;
+}
+
+func todoDiags($toks, $out) {
+    foreach ($toks as $t) {
+        if ($t["kind"] !== "comment" && $t["kind"] !== "doc") { continue; }
+        foreach (["TODO", "FIXME"] as $w) {
+            if (contains($t["text"], $w)) { $out[] = diag($t["line"], $t["col"], "Z040", "info", $w . " w komentarzu"); break; }
+        }
+    }
+    return $out;
+}
+
+func sortDiags($d) {
+    $n = count($d);
+    for ($i = 1; $i < $n; $i++) {
+        $x = $d[$i];
+        $j = $i - 1;
+        while ($j >= 0 && ($d[$j]["line"] > $x["line"] || ($d[$j]["line"] === $x["line"] && $d[$j]["col"] > $x["col"]))) { $d[$j + 1] = $d[$j]; $j--; }
+        $d[$j + 1] = $x;
+    }
+    return $d;
+}
+
+##
+ * Analiza źródła; błąd składni => pojedyncza diagnoza Z000.
+##
+func check($src) {
+    $out = [];
+    try {
+        $toks = lexer.tokenize($src, true);
+        $ast = parser.parse($src);
+    } catch (Exception $e) {
+        $m = $e->getMessage();
+        $line = 1;
+        $col = 1;
+        $parts = split($m, ":");
+        if (count($parts) >= 3 && is_digit(substr($parts[0], 0, 1)) && is_digit(substr($parts[1], 0, 1))) { $line = intval($parts[0]); $col = intval($parts[1]); }
+        return [diag($line, $col, "Z000", "error", $m)];
+    }
+    $out = visibilityDiags($toks, $out);
+    $out = astDiags($ast, $out);
+    $out = todoDiags($toks, $out);
+    return sortDiags($out);
+}
