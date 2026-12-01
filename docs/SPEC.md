@@ -2,7 +2,7 @@
 
 **Wersja dokumentu:** 0.0.1 (projekt roboczy; manifest `Z#.toml`, `main` opcjonalne)
 **Status:** propozycja architektury i składni
-**Rozszerzenie źródeł:** `.zs`
+**Rozszerzenie źródeł:** `.zsharp`
 **Narzędzia:** `zsi`, `zsc`, `zst, zzc`
 
 > Z# to dynamicznie typowany język programowania ogólnego przeznaczenia. Jego składnia jest inspirowana PHP, ale język posiada własny frontend, reprezentację pośrednią, runtime, system pamięci i narzędzia. Ma służyć do tworzenia aplikacji konsolowych, desktopowych, serwerowych, sieciowych, gier, bibliotek oraz narzędzi systemowych.
@@ -44,9 +44,9 @@ Brak GC nie oznacza automatycznie braku wycieków, a chained arenas nie rozwiąz
 
 ## 2. Pliki i podstawowa postać programu
 
-Pliki źródłowe mają rozszerzenie `.zs`.
+Pliki źródłowe mają rozszerzenie `.zsharp`.
 
-Przykładowy `main.zs`:
+Przykładowy `main.zsharp`:
 
 ```php
 #!/usr/bin/env zsi
@@ -60,7 +60,7 @@ func main(): void {
 main();
 ```
 
-W zwykłym pliku `.zs` znaczniki `<?php` i `?>` nie są wymagane. Nie są częścią normalnej składni Z#.
+W zwykłym pliku `.zsharp` znaczniki `<?php` i `?>` nie są wymagane. Nie są częścią normalnej składni Z#.
 
 `main` **nie jest wymagane**. Program może składać się z samego kodu najwyższego poziomu. Jeśli zdefiniowano `func main` i nie wywołano go jawnie, runtime wywołuje je po kodzie najwyższego poziomu; zwrócona liczba całkowita staje się kodem wyjścia procesu.
 
@@ -410,14 +410,14 @@ Kropka oddziela kolejne poziomy ścieżki modułu.
 Import **pliku** używa ścieżki z ukośnikami i jest czymś innym niż import modułu (`Workspace.x`, `Std.x`, `Math`):
 
 ```php
-import plik/modul;          # plik/modul.zsharp (potem .zs) obok importującego pliku
+import plik/modul;          # plik/modul.zsharp obok importującego pliku
 import ./Utils/file;        # jawnie względem katalogu importującego pliku
 import ../shared/common;    # katalog wyżej
 import "Database/connection";   # to samo w postaci napisu (bez `/` => ./nazwa)
 ```
 
 Reguły:
-- ścieżka plikowa jest zawsze liczona od katalogu **importującego pliku** (nie od cwd, nie przez `Z#.toml`); próbowane rozszerzenia: `.zsharp`, `.zs`;
+- ścieżka plikowa jest zawsze liczona od katalogu **importującego pliku** (nie od cwd, nie przez `Z#.toml`); próbowane rozszerzenia: `.zsharp`;
 - w kodzie moduł jest dostępny pod nazwą pliku bez katalogu i rozszerzenia: `import plik/modul;` → `modul.funkcja()`;
 - `import Workspace.x;` to członek workspace z manifestu `Z#.toml` (niezależnie od położenia pliku), `import Std.x;` to biblioteka
   standardowa (wkompilowana w kompilatory natywne), `import Utils.file;` (kropki) — moduł szukany jak plik względem katalogu, cwd i `ZS_PATH`;
@@ -429,14 +429,14 @@ Reguły:
 ```text
 MyProject/
 ├── Z#.toml
-├── main.zs
-├── Math.zs
+├── main.zsharp
+├── Math.zsharp
 ├── Network/
-│   ├── Http.zs
-│   └── Socket.zs
+│   ├── Http.zsharp
+│   └── Socket.zsharp
 └── Utils/
-    ├── file.zs
-    └── string.zs
+    ├── file.zsharp
+    └── string.zsharp
 ```
 
 ### 9.4. Przestrzenie nazw
@@ -759,8 +759,8 @@ echo "Hello from Z#!";
 Uruchomienie na systemie Unix:
 
 ```bash
-chmod +x script.zs
-./script.zs
+chmod +x script.zsharp
+./script.zsharp
 ```
 
 Interpreter powinien poprawnie obsłużyć ścieżkę do własnego pliku wykonywalnego i argumenty przekazane skryptowi.
@@ -774,13 +774,13 @@ Interpreter powinien poprawnie obsłużyć ścieżkę do własnego pliku wykonyw
 Przykład:
 
 ```bash
-zsi main.zs
+zsi main.zsharp
 ```
 
 Proponowany pipeline:
 
 ```text
-Source (.zs)
+Source (.zsharp)
     |
     v
 Lexer
@@ -826,12 +826,12 @@ Wymaga decyzji, czy JIT będzie kompilował metodę/funkcję, podstawowy blok, c
 Przykład:
 
 ```bash
-zsc main.zs
-zsc main.zs -o application
-zsc main.zs --release
-zsc main.zs --debug
-zsc main.zs --target x86_64-linux
-zsc main.zs --target aarch64-linux
+zsc main.zsharp
+zsc main.zsharp -o application
+zsc main.zsharp --release
+zsc main.zsharp --debug
+zsc main.zsharp --target x86_64-linux
+zsc main.zsharp --target aarch64-linux
 ```
 
 Proponowany pipeline:
@@ -932,22 +932,21 @@ Należy rozważyć SSA jako wewnętrzną formę IR albo etap optymalizacyjny. Ni
 |---|---|
 | `zsi` | interpreter VM + JIT |
 | `zsc` | kompilator AOT do binarki |
-| `zpm` | menedżer pakietów |
 | `zfmt` | formatter |
 | `zlint` | statyczna analiza i lint |
 | `ztest` | uruchamianie testów |
 | `zdoc` | generator dokumentacji |
+| `zls` | serwer LSP (diagnostyka, formatowanie, hover, definicje) |
 
 ### 19.1. Przykładowe komendy
 
 ```bash
-zsi main.zs
-zsc main.zs -o app
-zsc main.zs --release
+zsi main.zsharp
+zsc main.zsharp -o app
+zsc main.zsharp --release
 ztest
 zfmt src/
 zlint src/
-zpm install package-name
 ```
 
 ### 19.2. Struktura projektu
@@ -956,11 +955,11 @@ zpm install package-name
 MyProject/
 ├── Z#.toml
 ├── src/
-│   ├── main.zs
-│   ├── Math.zs
-│   └── Utils.zs
+│   ├── main.zsharp
+│   ├── Math.zsharp
+│   └── Utils.zsharp
 ├── tests/
-│   └── MainTest.zs
+│   └── MainTest.zsharp
 ├── lib/
 └── build/
 ```
@@ -972,11 +971,11 @@ Przykładowy manifest (`Z#.toml`, TOML 1.0 — podzbiór bez napisów wielolinio
 name    = "MyProject"
 version = "1.0.0"          # MAJOR.MINOR.PATCH
 kind    = "bin"            # bin | lib   (bin wymaga `entry`)
-entry   = "src/main.zs"
+entry   = "src/main.zsharp"
 
 [workspace.members]        # import Workspace.<nazwa>;  (ścieżki względem manifestu)
-parser = "lib/parser.zs"
-lexer  = "lib/lexer.zs"
+parser = "lib/parser.zsharp"
+lexer  = "lib/lexer.zsharp"
 
 [dependencies]
 Z-Sharp = { git = "https://github.com/Zenit-Linux/Z-Sharp", path = "Z-Sharp" }
@@ -992,7 +991,7 @@ large-object-kib = 256
 
 Rozwiązywanie `import Workspace.x`: `ZS_WORKSPACE`, najbliższy `Z#.toml`, zależności `path`, katalogi nadrzędne
 (oraz `Z-Sharp/` w nich) — pierwszy manifest z `[workspace.members]` wygrywa. Rozszerzenia źródeł próbowane
-w kolejności: `.zsharp`, `.zs`.
+wyłącznie `.zsharp`.
 
 Lockfile (`Z#.lock`), wersjonowanie zależności i źródła pakietów wymagają osobnej specyfikacji.
 
@@ -1036,7 +1035,7 @@ main();
 | Obszar | Aktualne założenie |
 |---|---|
 | Nazwa | Z# |
-| Rozszerzenie | `.zs` |
+| Rozszerzenie | `.zsharp` |
 | Inspiracja składnią | PHP |
 | Typowanie | **Dynamiczne** |
 | Zmienne | `$variable` |
