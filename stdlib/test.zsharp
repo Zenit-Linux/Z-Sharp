@@ -1,0 +1,117 @@
+namespace Test;
+
+##
+ * Std.Test — minimalny framework testowy (używa go `ztest`).
+ *   Asercje rzucające Exception: eq, ne, ok, isNull, contains, throws, close
+ *   Runner: $t = new TestRun("nazwa"); $t->test("opis", fn() => Test.eq(1, 1)); exit($t->finish());
+ * Wyniki: linie "  ok    opis" / "  BŁĄD  opis: powód" i podsumowanie "N testów, M błędów"; finish() zwraca kod wyjścia (0/1).
+ * Porównanie eq() jest głębokie dla tablic.
+##
+
+func show($v) {
+    if ($v === null) { return "null"; }
+    if (is_string($v)) { return "\"" . $v . "\""; }
+    if (is_bool($v)) { return $v ? "true" : "false"; }
+    if (is_array($v)) {
+        $parts = [];
+        $isList = true;
+        $i = 0;
+        foreach ($v as $k => $x) { if ($k !== $i) { $isList = false; } $i++; }
+        foreach ($v as $k => $x) { $parts[] = $isList ? show($x) : show($k) . " => " . show($x); }
+        return "[" . join($parts, ", ") . "]";
+    }
+    return strval($v);
+}
+
+func same($a, $b) {
+    if (is_array($a) && is_array($b)) {
+        if (count($a) !== count($b)) { return false; }
+        foreach ($a as $k => $x) {
+            if (!has_key($b, $k)) { return false; }
+            if (!same($x, $b[$k])) { return false; }
+        }
+        return true;
+    }
+    if (is_array($a) || is_array($b)) { return false; }
+    return $a === $b;
+}
+
+func fail($msg, $detail = "") {
+    throw new Exception($msg !== "" ? ($detail !== "" ? $msg . ": " . $detail : $msg) : $detail);
+}
+
+func eq($actual, $expected, $msg = "") {
+    if (!same($actual, $expected)) { fail($msg, "oczekiwano " . show($expected) . ", jest " . show($actual)); }
+    return true;
+}
+
+func ne($actual, $unexpected, $msg = "") {
+    if (same($actual, $unexpected)) { fail($msg, "nie powinno być " . show($actual)); }
+    return true;
+}
+
+func ok($cond, $msg = "") {
+    if ($cond !== true) { fail($msg, "oczekiwano true, jest " . show($cond)); }
+    return true;
+}
+
+func isNull($v, $msg = "") {
+    if ($v !== null) { fail($msg, "oczekiwano null, jest " . show($v)); }
+    return true;
+}
+
+##
+ * Tekst zawiera fragment albo tablica zawiera element.
+##
+func contains($haystack, $needle, $msg = "") {
+    $hit = is_array($haystack) ? in_array($needle, $haystack) : strlen(strval($haystack)) >= 0 && index_of(strval($haystack), strval($needle)) >= 0;
+    if (!$hit) { fail($msg, show($haystack) . " nie zawiera " . show($needle)); }
+    return true;
+}
+
+##
+ * $fn() musi rzucić Exception; opcjonalnie komunikat musi zawierać $part. Zwraca komunikat.
+##
+func throws($fn, $part = "", $msg = "") {
+    $m = null;
+    try { $fn(); } catch (Exception $e) { $m = $e->getMessage(); }
+    if ($m === null) { fail($msg, "oczekiwano wyjątku"); }
+    if ($part !== "" && index_of($m, $part) < 0) { fail($msg, "komunikat " . show($m) . " nie zawiera " . show($part)); }
+    return $m;
+}
+
+func close($a, $b, $eps = 0.000001, $msg = "") {
+    $d = $a - $b;
+    if ($d < 0) { $d = -$d; }
+    if ($d > $eps) { fail($msg, "oczekiwano ~" . strval($b) . ", jest " . strval($a)); }
+    return true;
+}
+
+class TestRun {
+    public $name;
+    public $total;
+    public $failed;
+
+    function __construct($name = "") {
+        $this->name = $name;
+        $this->total = 0;
+        $this->failed = 0;
+    }
+
+    function test($title, $fn) {
+        $this->total = $this->total + 1;
+        try {
+            $fn();
+            echo "  ok    " . $title;
+        } catch (Exception $e) {
+            $this->failed = $this->failed + 1;
+            echo "  BŁĄD  " . $title . ": " . $e->getMessage();
+        }
+        return null;
+    }
+
+    function finish() {
+        echo ($this->name !== "" ? $this->name . ": " : "") . $this->total . " testów, " . $this->failed . " błędów";
+        return $this->failed === 0 ? 0 : 1;
+    }
+}
