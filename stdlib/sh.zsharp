@@ -1,0 +1,816 @@
+namespace Sh;
+
+import Std.Os;
+import Std.Regex;
+
+##
+ * Std.Sh — skrypty powłokowe po linuksowemu, ale w Z# (dla zsi): uruchamianie poleceń, potoki, glob, narzędzia tekstowe
+ * w stylu grep/sed/head/tail/cut, kolory i prompty, blokady plikowe oraz systemd (svc*/journal).
+ *   Polecenia  : quote, cmdline, run, sh, out, lines, ok, check, pipe, feed, interactive, elevate, retry
+ *   Użytkownik : uid, isRoot, user, requireRoot, which, require
+ *   Obserwacja : snapshot, changed, watch (polling mtime/rozmiar; bez inotify)
+ *   Pliki      : glob, matchName, expand, isFile, isDir, isLink, isExec, touch, cat, head, tail, grep, grepFile, sub, subFile, wc
+ *   Tekst      : fields, cut, stripAnsi
+ *   Terminal   : isTty, color, info, warn, error, success, step, die, ask, confirm
+ *   Blokady    : lock, unlock, withLock, withCwd
+ *   systemd    : svc, svcStart, svcStop, svcRestart, svcReload, svcEnable, svcDisable, svcIsActive, svcIsEnabled, svcState, journal
+ * Zasada: funkcje „out/lines/check” rzucają Exception z kodem wyjścia i stderr w treści; `run/sh/pipe/feed` NIE rzucają i zwracają
+ * ["status" => int, "stdout" => tekst, "stderr" => tekst, "ok" => bool].
+ * Uwaga: wewnątrz modułu nie definiujemy funkcji o nazwach wbudowanych (join, split, trim, sort, repeat, contains…).
+##
+
+# ───────────────────────── polecenia ─────────────────────────
+
+##
+ * Cytuje argument dla powłoki POSIX (apostrofy); pusty napis => ''.
+##
+func quote($s) {
+    $s = strval($s);
+    if ($s === "") { return "''"; }
+    $safe = true;
+    $n = strlen($s);
+    for ($i = 0; $i < $n; $i++) {
+        $c = substr($s, $i, 1);
+        if (!(is_alnum($c) || $c === "_" || $c === "-" || $c === "." || $c === "/" || $c === "=" || $c === "," || $c === ":" || $c === "@" || $c === "+" || $c === "%")) { $safe = false; break; }
+    }
+    if ($safe) { return $s; }
+    return "'" . replace($s, "'", "'\\''") . "'";
+}
+
+##
+ * Składa wiersz poleceń z programu i tablicy argumentów (z cytowaniem).
+##
+func cmdline($prog, $args = []) {
+    $parts = [quote($prog)];
+    foreach ($args as $a) { $parts[] = quote($a); }
+    return join($parts, " ");
+}
+
+func result($r) {
+    $r["ok"] = $r["status"] === 0;
+    return $r;
+}
+
+##
+ * Uruchamia program bez powłoki i zbiera wyjście.
+##
+func run($prog, $args = []) { return result(Os.run($prog, $args)); }
+
+##
+ * Uruchamia wiersz poleceń przez powłokę (bash, jeśli jest, inaczej /bin/sh).
+##
+func shellPath() {
+    $b = Os.which("bash");
+    return $b === null ? "/bin/sh" : $b;
+}
+
+func sh($line) { return result(Os.run(shellPath(), ["-c", $line])); }
+
+func fail($what, $r) {
+    $msg = $what . ": kod wyjścia " . $r["status"];
+    $err = trim($r["stderr"]);
+    if ($err !== "") { $msg = $msg . ": " . $err; }
+    throw new Exception($msg);
+}
+
+##
+ * Rzuca Exception, gdy wynik nie jest sukcesem; w przeciwnym razie zwraca go bez zmian.
+##
+func check($r, $what = "polecenie") {
+    if ($r["status"] !== 0) { fail($what, $r); }
+    return $r;
+}
+
+##
+ * Wyjście standardowe polecenia bez końcowych białych znaków; błąd => Exception.
+##
+func out($prog, $args = []) {
+    $r = Os.run($prog, $args);
+    if ($r["status"] !== 0) { fail(cmdline($prog, $args), $r); }
+    return rstrip($r["stdout"]);
+}
+
+func rstrip($s) {
+    $n = strlen($s);
+    while ($n > 0) {
+        $c = substr($s, $n - 1, 1);
+        if ($c === "\n" || $c === "\r" || $c === " " || $c === "\t") { $n--; } else { break; }
+    }
+    return substr($s, 0, $n);
+}
+
+##
+ * Niepuste linie wyjścia polecenia (błąd => Exception).
+##
+func lines($prog, $args = []) {
+    $text = out($prog, $args);
+    $res = [];
+    foreach (split($text, "\n") as $l) {
+        if (trim($l) !== "") { $res[] = $l; }
+    }
+    return $res;
+}
+
+##
+ * true, gdy polecenie kończy się kodem 0 (brak programu => false).
+##
+func ok($prog, $args = []) {
+    if (!contains($prog, "/") && Os.which($prog) === null) { return false; }
+    return Os.run($prog, $args)["status"] === 0;
+}
+
+##
+ * Potok: $stages = [["ps", "aux"], ["grep", "zsi"], ...] => `ps aux | grep zsi`. Z pipefail, gdy jest bash.
+ * Zwraca wynik jak run.
+##
+func pipe($stages) {
+    $parts = [];
+    foreach ($stages as $st) { $parts[] = cmdline($st[0], array_slice($st, 1)); }
+    $line = join($parts, " | ");
+    $bash = Os.which("bash");
+    if ($bash !== null) { return result(Os.run($bash, ["-o", "pipefail", "-c", $line])); }
+    return result(Os.run("/bin/sh", ["-c", $line]));
+}
+
+##
+ * Uruchamia polecenie z podanym tekstem na stdin (przez plik tymczasowy).
+##
+func feed($input, $prog, $args = []) {
+    $d = Os.mkdtemp("zsh-");
+    $f = $d . "/stdin";
+    Os.writeFile($f, $input);
+    $r = Os.run(shellPath(), ["-c", cmdline($prog, $args) . " < " . quote($f)]);
+    Os.removeAll($d);
+    return result($r);
+}
+
+##
+ * Uruchamia program z odziedziczonym terminalem; zwraca kod wyjścia.
+##
+func interactive($prog, $args = []) { return Os.exec($prog, $args); }
+
+# ───────────────────────── użytkownik ─────────────────────────
+
+func uid() {
+    $r = Os.run("id", ["-u"]);
+    if ($r["status"] !== 0) { return -1; }
+    return intval(trim($r["stdout"]));
+}
+
+func isRoot() { return uid() === 0; }
+
+func user() {
+    $u = System.env("USER");
+    if ($u !== null && $u !== "") { return $u; }
+    $r = Os.run("id", ["-un"]);
+    return $r["status"] === 0 ? trim($r["stdout"]) : null;
+}
+
+func requireRoot() {
+    if (!isRoot()) { throw new Exception("wymagane uprawnienia root (uruchom przez sudo)"); }
+    return null;
+}
+
+##
+ * Dopisuje `sudo`, gdy nie jesteśmy rootem: elevate("zypper", ["ref"]) => ["sudo", "zypper", "ref"].
+ * Zwraca parę [program, argumenty] gotową dla run/out/interactive.
+##
+func elevate($prog, $args = []) {
+    if (isRoot()) { return [$prog, $args]; }
+    $all = [$prog];
+    foreach ($args as $a) { $all[] = $a; }
+    return ["sudo", $all];
+}
+
+func which($cmd) { return Os.which($cmd); }
+
+##
+ * Sprawdza, czy wszystkie programy są w PATH; brakujące => Exception z listą.
+##
+func require($cmds) {
+    $missing = [];
+    foreach ($cmds as $c) { if (Os.which($c) === null) { $missing[] = $c; } }
+    if (count($missing) > 0) { throw new Exception("brak programów w PATH: " . join($missing, ", ")); }
+    return null;
+}
+
+##
+ * Powtarza $fn() do $times razy (odstęp $delayMs); ostatni błąd jest rzucany ponownie.
+##
+func retry($times, $fn, $delayMs = 500) {
+    $last = null;
+    for ($i = 0; $i < $times; $i++) {
+        try { return $fn(); }
+        catch (Exception $e) { $last = $e; if ($i + 1 < $times) { System.sleep($delayMs); } }
+    }
+    throw $last;
+}
+
+# ───────────────────────── obserwacja plików (tryb watch) ─────────────────────────
+
+func snapWalk($path, $depth, $out) {
+    $s = File.stat($path);
+    if ($s === null) { return $out; }
+    if ($s["kind"] === "dir") {
+        if ($depth > 12) { return $out; }
+        foreach (Directory.list($path) as $name) {
+            if (starts_with($name, ".")) { continue; }
+            $out = snapWalk($path === "/" ? "/" . $name : $path . "/" . $name, $depth + 1, $out);
+        }
+        return $out;
+    }
+    $out[$path] = $s["mtime"] . ":" . $s["size"];
+    return $out;
+}
+
+##
+ * Migawka plików: ścieżka => "mtime:rozmiar". `$paths` to pliki, katalogi (rekurencyjnie, bez ukrytych) lub wzorce glob.
+##
+func snapshot($paths) {
+    $out = [];
+    foreach ($paths as $p) {
+        $list = hasMagic($p) || contains($p, "*") || contains($p, "?") ? glob($p) : [$p];
+        foreach ($list as $q) { $out = snapWalk($q, 0, $out); }
+    }
+    return $out;
+}
+
+##
+ * Porównuje dwie migawki; zwraca posortowaną listę zmienionych/nowych/usuniętych ścieżek.
+##
+func changed($old, $new) {
+    $out = [];
+    foreach ($new as $k => $v) {
+        if (($old[$k] ?? null) !== $v) { $out[] = $k; }
+    }
+    foreach ($old as $k => $v) {
+        if (($new[$k] ?? null) === null) { $out[] = $k; }
+    }
+    return sort($out);
+}
+
+##
+ * Co `$intervalMs` ms sprawdza `$paths`; po zmianie wywołuje `$fn($zmienione)`. Pierwsze wywołanie od razu (z []), chyba że `$initial` = false.
+ * `$maxRuns` > 0 kończy po tylu wywołaniach (testy); `$fn` zwracające false przerywa obserwację. Zwraca liczbę wywołań.
+##
+func watch($paths, $fn, $intervalMs = 500, $maxRuns = 0, $initial = true) {
+    $snap = snapshot($paths);
+    $runs = 0;
+    if ($initial) {
+        $runs++;
+        if ($fn([]) === false) { return $runs; }
+        if ($maxRuns > 0 && $runs >= $maxRuns) { return $runs; }
+    }
+    while (true) {
+        System.sleep($intervalMs);
+        $cur = snapshot($paths);
+        $ch = changed($snap, $cur);
+        if (count($ch) > 0) {
+            $snap = $cur;
+            $runs++;
+            if ($fn($ch) === false) { return $runs; }
+            if ($maxRuns > 0 && $runs >= $maxRuns) { return $runs; }
+            $snap = snapshot($paths);
+        }
+    }
+    return $runs;
+}
+
+# ───────────────────────── pliki: testy i glob ─────────────────────────
+
+func isFile($p) {
+    $s = File.stat($p);
+    return $s !== null && $s["kind"] === "file";
+}
+func isDir($p) {
+    $s = File.stat($p);
+    return $s !== null && $s["kind"] === "dir";
+}
+func isLink($p) {
+    $s = File.stat($p);
+    return $s !== null && $s["kind"] === "symlink";
+}
+func isExec($p) {
+    $s = File.stat($p);
+    return $s !== null && ($s["mode"] & 73) !== 0;
+}
+
+func touch($p) {
+    if (!File.exists($p)) { File.write($p, ""); }
+    return null;
+}
+
+func cat($p) { return File.read($p); }
+
+##
+ * Rozwija `~`, `~/x` oraz `$VAR` i `${VAR}` (nieustawiona zmienna => pusty napis).
+##
+func expand($s) {
+    $n = strlen($s);
+    $out = "";
+    $i = 0;
+    if ($n > 0 && substr($s, 0, 1) === "~" && ($n === 1 || substr($s, 1, 1) === "/")) {
+        $h = System.env("HOME");
+        $out = $h === null ? "~" : $h;
+        $i = 1;
+    }
+    while ($i < $n) {
+        $c = substr($s, $i, 1);
+        if ($c === "$" && $i + 1 < $n) {
+            $d = substr($s, $i + 1, 1);
+            $name = "";
+            $j = $i + 1;
+            if ($d === "{") {
+                $j = $i + 2;
+                while ($j < $n && substr($s, $j, 1) !== "}") { $name = $name . substr($s, $j, 1); $j++; }
+                $j++;
+            } else if (is_alpha($d) || $d === "_") {
+                while ($j < $n && (is_alnum(substr($s, $j, 1)) || substr($s, $j, 1) === "_")) { $name = $name . substr($s, $j, 1); $j++; }
+            } else {
+                $out = $out . $c;
+                $i++;
+                continue;
+            }
+            $v = System.env($name);
+            $out = $out . ($v === null ? "" : $v);
+            $i = $j;
+        } else {
+            $out = $out . $c;
+            $i++;
+        }
+    }
+    return $out;
+}
+
+##
+ * Dopasowanie nazwy do wzorca z `*`, `?`, `[abc]`, `[a-z]`, `[!x]` / `[^x]` (bez separatora `/`).
+##
+func matchName($pat, $s) { return matchAt($pat, 0, $s, 0); }
+
+func matchAt($pat, $pi, $s, $si) {
+    $pn = strlen($pat);
+    $sn = strlen($s);
+    while ($pi < $pn) {
+        $c = substr($pat, $pi, 1);
+        if ($c === "*") {
+            while ($pi < $pn && substr($pat, $pi, 1) === "*") { $pi++; }
+            if ($pi === $pn) { return true; }
+            for ($k = $si; $k <= $sn; $k++) {
+                if (matchAt($pat, $pi, $s, $k)) { return true; }
+            }
+            return false;
+        }
+        if ($si >= $sn) { return false; }
+        $ch = substr($s, $si, 1);
+        if ($c === "?") {
+            $pi++;
+            $si++;
+        } else if ($c === "[") {
+            $j = $pi + 1;
+            $neg = false;
+            if ($j < $pn && (substr($pat, $j, 1) === "!" || substr($pat, $j, 1) === "^")) { $neg = true; $j++; }
+            $hit = false;
+            $first = true;
+            while ($j < $pn && ($first || substr($pat, $j, 1) !== "]")) {
+                $first = false;
+                $lo = substr($pat, $j, 1);
+                if ($j + 2 < $pn && substr($pat, $j + 1, 1) === "-" && substr($pat, $j + 2, 1) !== "]") {
+                    $hi = substr($pat, $j + 2, 1);
+                    if (ord($ch) >= ord($lo) && ord($ch) <= ord($hi)) { $hit = true; }
+                    $j = $j + 3;
+                } else {
+                    if ($ch === $lo) { $hit = true; }
+                    $j++;
+                }
+            }
+            if ($j >= $pn) {
+                # brak zamykającego ']' — traktuj '[' dosłownie
+                if ($ch !== "[") { return false; }
+                $pi++;
+                $si++;
+            } else {
+                if ($hit === $neg) { return false; }
+                $pi = $j + 1;
+                $si++;
+            }
+        } else if ($c === "\\" && $pi + 1 < $pn) {
+            if (substr($pat, $pi + 1, 1) !== $ch) { return false; }
+            $pi = $pi + 2;
+            $si++;
+        } else {
+            if ($c !== $ch) { return false; }
+            $pi++;
+            $si++;
+        }
+    }
+    return $si === $sn;
+}
+
+func hasMagic($seg) {
+    $n = strlen($seg);
+    for ($i = 0; $i < $n; $i++) {
+        $c = substr($seg, $i, 1);
+        if ($c === "*" || $c === "?" || $c === "[") { return true; }
+    }
+    return false;
+}
+
+##
+ * Rozwija `{a,b,c}` (także zagnieżdżone) do listy wzorców.
+##
+func braces($p) {
+    $n = strlen($p);
+    $open = -1;
+    $depth = 0;
+    for ($i = 0; $i < $n; $i++) {
+        $c = substr($p, $i, 1);
+        if ($c === "{") {
+            if ($depth === 0) { $open = $i; }
+            $depth++;
+        } else if ($c === "}" && $depth > 0) {
+            $depth--;
+            if ($depth === 0) {
+                $pre = substr($p, 0, $open);
+                $body = substr($p, $open + 1, $i - $open - 1);
+                $post = substr($p, $i + 1);
+                $alts = [];
+                $cur = "";
+                $d2 = 0;
+                $m = strlen($body);
+                for ($k = 0; $k < $m; $k++) {
+                    $b = substr($body, $k, 1);
+                    if ($b === "{") { $d2++; }
+                    if ($b === "}") { $d2--; }
+                    if ($b === "," && $d2 === 0) { $alts[] = $cur; $cur = ""; } else { $cur = $cur . $b; }
+                }
+                $alts[] = $cur;
+                $res = [];
+                foreach ($alts as $a) {
+                    foreach (braces($pre . $a . $post) as $x) { $res[] = $x; }
+                }
+                return $res;
+            }
+        }
+    }
+    return [$p];
+}
+
+func globWalk($base, $segs, $i, $out) {
+    $n = count($segs);
+    if ($i === $n) { $out[] = $base; return $out; }
+    $seg = $segs[$i];
+    $prefix = $base === "" ? "" : ($base === "/" ? "/" : $base . "/");
+    if ($seg === "**") {
+        $out = globWalk($base, $segs, $i + 1, $out);
+        $dir = $base === "" ? "." : $base;
+        if (Directory.exists($dir)) {
+            foreach (Directory.list($dir) as $name) {
+                if (starts_with($name, ".")) { continue; }
+                $full = $prefix . $name;
+                $s = File.stat($full);
+                if ($s !== null && $s["kind"] === "dir") { $out = globWalk($full, $segs, $i, $out); }
+            }
+        }
+        return $out;
+    }
+    if (!hasMagic($seg)) {
+        $full = $prefix . $seg;
+        if ($i === $n - 1) {
+            if (File.stat($full) !== null) { $out[] = $full; }
+        } else if (Directory.exists($full)) {
+            $out = globWalk($full, $segs, $i + 1, $out);
+        }
+        return $out;
+    }
+    $dir = $base === "" ? "." : $base;
+    if (!Directory.exists($dir)) { return $out; }
+    foreach (Directory.list($dir) as $name) {
+        if (starts_with($name, ".") && !starts_with($seg, ".")) { continue; }
+        if (!matchName($seg, $name)) { continue; }
+        $full = $prefix . $name;
+        if ($i === $n - 1) {
+            $out[] = $full;
+        } else if (Directory.exists($full)) {
+            $out = globWalk($full, $segs, $i + 1, $out);
+        }
+    }
+    return $out;
+}
+
+##
+ * Glob: `*`, `?`, `[..]`, `{a,b}`, `**` (rekurencyjnie po katalogach), `~`. Wynik posortowany, bez duplikatów.
+ * Pliki ukryte pasują tylko, gdy segment wzorca zaczyna się od kropki. Brak dopasowań => [].
+##
+func glob($pattern) {
+    $res = [];
+    foreach (braces(expand($pattern)) as $p) {
+        $abs = starts_with($p, "/");
+        $segs = [];
+        foreach (split($p, "/") as $s) { if ($s !== "") { $segs[] = $s; } }
+        if (count($segs) === 0) { continue; }
+        foreach (globWalk($abs ? "/" : "", $segs, 0, []) as $m) { $res[] = $m; }
+    }
+    $res = sort($res);
+    $uniq = [];
+    $prev = null;
+    foreach ($res as $r) { if ($r !== $prev) { $uniq[] = $r; } $prev = $r; }
+    return $uniq;
+}
+
+# ───────────────────────── narzędzia tekstowe ─────────────────────────
+
+func textLines($text) {
+    $res = [];
+    $n = strlen($text);
+    $start = 0;
+    for ($i = 0; $i < $n; $i++) {
+        if (substr($text, $i, 1) === "\n") {
+            $e = $i;
+            if ($e > $start && substr($text, $e - 1, 1) === "\r") { $e--; }
+            $res[] = substr($text, $start, $e - $start);
+            $start = $i + 1;
+        }
+    }
+    if ($start < $n) { $res[] = substr($text, $start); }
+    return $res;
+}
+
+func head($path, $n = 10) {
+    $all = textLines(File.read($path));
+    return count($all) <= $n ? $all : array_slice($all, 0, $n);
+}
+
+func tail($path, $n = 10) {
+    $all = textLines(File.read($path));
+    $c = count($all);
+    return $c <= $n ? $all : array_slice($all, $c - $n);
+}
+
+##
+ * grep po tablicy linii (albo tekście): zwraca dopasowane linie. Opcje: "invert" => bool, "ignoreCase" => bool.
+##
+func grep($pattern, $source, $opts = []) {
+    $lines = is_array($source) ? $source : textLines($source);
+    $flags = (has_key($opts, "ignoreCase") && $opts["ignoreCase"]) ? "i" : "";
+    $re = Regex.compile($pattern, $flags);
+    $inv = has_key($opts, "invert") && $opts["invert"];
+    $res = [];
+    foreach ($lines as $l) {
+        $hit = Regex.find($re, $l) !== null;
+        if ($hit !== $inv) { $res[] = $l; }
+    }
+    return $res;
+}
+
+func grepFile($pattern, $path, $opts = []) { return grep($pattern, File.read($path), $opts); }
+
+##
+ * sed s/re/repl/g na tekście ($repl: $1.. i ${nazwa}); $all = false => tylko pierwsze wystąpienie.
+##
+func sub($pattern, $repl, $text, $all = true) { return Regex.replace($pattern, $text, $repl, $all); }
+
+##
+ * Podmiana w pliku (atomowo przez plik tymczasowy obok); zwraca true, gdy treść się zmieniła.
+##
+func subFile($path, $pattern, $repl, $all = true) {
+    $old = File.read($path);
+    $new = Regex.replace($pattern, $old, $repl, $all);
+    if ($new === $old) { return false; }
+    $tmp = $path . ".zsh." . System.pid();
+    $s = File.stat($path);
+    File.write($tmp, $new);
+    if ($s !== null) { File.chmod($tmp, $s["mode"]); }
+    File.rename($tmp, $path);
+    return true;
+}
+
+##
+ * wc: ["lines" => n, "words" => n, "bytes" => n].
+##
+func wc($text) {
+    $w = 0;
+    $in = false;
+    $n = strlen($text);
+    $l = 0;
+    for ($i = 0; $i < $n; $i++) {
+        $c = substr($text, $i, 1);
+        if ($c === "\n") { $l++; }
+        if (is_space($c)) { $in = false; } else if (!$in) { $in = true; $w++; }
+    }
+    return ["lines" => $l, "words" => $w, "bytes" => $n];
+}
+
+##
+ * Pola rozdzielone białymi znakami (jak awk '{print $N}'); $max > 0 => ostatnie pole zawiera resztę linii.
+##
+func fields($line, $max = 0) {
+    $res = [];
+    $n = strlen($line);
+    $i = 0;
+    while ($i < $n) {
+        while ($i < $n && is_space(substr($line, $i, 1))) { $i++; }
+        if ($i >= $n) { break; }
+        if ($max > 0 && count($res) === $max - 1) { $res[] = rstrip(substr($line, $i)); break; }
+        $s = $i;
+        while ($i < $n && !is_space(substr($line, $i, 1))) { $i++; }
+        $res[] = substr($line, $s, $i - $s);
+    }
+    return $res;
+}
+
+##
+ * cut -d$delim -f$idx (indeksy od 0); poza zakresem => null.
+##
+func cut($line, $delim, $idx) {
+    $p = split($line, $delim);
+    return $idx < count($p) ? $p[$idx] : null;
+}
+
+func stripAnsi($s) { return Regex.replace("\\x1b\\[[0-9;]*[A-Za-z]", $s, "", true); }
+
+# ───────────────────────── terminal ─────────────────────────
+
+##
+ * Czy stdout (1) lub stderr (2) jest terminalem — przez /proc/self/fd (bez extern).
+##
+func isTty($fd = 1) {
+    $t = File.readlink("/proc/self/fd/" . $fd);
+    if ($t === null) { return false; }
+    return starts_with($t, "/dev/pts/") || starts_with($t, "/dev/tty") || $t === "/dev/console";
+}
+
+func colorsOn($fd) {
+    $nc = System.env("NO_COLOR");
+    if ($nc !== null && $nc !== "") { return false; }
+    $fc = System.env("CLICOLOR_FORCE");
+    if ($fc !== null && $fc !== "" && $fc !== "0") { return true; }
+    return isTty($fd);
+}
+
+func colorCode($name) {
+    if ($name === "red") { return "31"; }
+    if ($name === "green") { return "32"; }
+    if ($name === "yellow") { return "33"; }
+    if ($name === "blue") { return "34"; }
+    if ($name === "magenta") { return "35"; }
+    if ($name === "cyan") { return "36"; }
+    if ($name === "gray") { return "90"; }
+    if ($name === "bold") { return "1"; }
+    if ($name === "dim") { return "2"; }
+    return "0";
+}
+
+##
+ * Koloruje tekst (red, green, yellow, blue, magenta, cyan, gray, bold, dim), gdy stdout jest terminalem i nie ma NO_COLOR.
+##
+func color($name, $text, $fd = 1) {
+    if (!colorsOn($fd)) { return $text; }
+    return chr(27) . "[" . colorCode($name) . "m" . $text . chr(27) . "[0m";
+}
+
+func info($msg) { echo color("cyan", "::") . " " . $msg; return null; }
+func success($msg) { echo color("green", "ok") . " " . $msg; return null; }
+func step($msg) { echo color("bold", "==> " . $msg); return null; }
+func warn($msg) { eecho(color("yellow", "ostrzeżenie:", 2) . " " . $msg); return null; }
+func error($msg) { eecho(color("red", "błąd:", 2) . " " . $msg); return null; }
+
+##
+ * Wypisuje błąd na stderr i kończy proces kodem $code.
+##
+func die($msg, $code = 1) {
+    error($msg);
+    System.exit($code);
+}
+
+##
+ * Pyta użytkownika (stdin); pusta odpowiedź => $default; EOF => $default.
+##
+func ask($question, $default = "") {
+    necho($question . ($default !== "" ? " [" . $default . "]" : "") . ": ");
+    $a = read_line();
+    if ($a === null) { return $default; }
+    $a = trim($a);
+    return $a === "" ? $default : $a;
+}
+
+##
+ * Pytanie tak/nie; zmienna SH_YES=1 (lub -y w skryptach) odpowiada „tak” bez pytania.
+##
+func confirm($question, $default = false) {
+    $y = System.env("SH_YES");
+    if ($y !== null && $y !== "" && $y !== "0") { return true; }
+    necho($question . ($default ? " [T/n] " : " [t/N] "));
+    $a = read_line();
+    if ($a === null) { return $default; }
+    $a = lower(trim($a));
+    if ($a === "") { return $default; }
+    return $a === "t" || $a === "tak" || $a === "y" || $a === "yes";
+}
+
+# ───────────────────────── blokady i katalog roboczy ─────────────────────────
+
+##
+ * Blokada plikowa przez atomowe tworzenie dowiązania symbolicznego (rzuca Exception, gdy zajęta).
+ * W dowiązaniu zapisany jest PID właściciela; martwy właściciel (brak /proc/PID) pozwala przejąć blokadę.
+##
+func lock($path) {
+    for ($try = 0; $try < 2; $try++) {
+        try {
+            File.symlink("pid:" . System.pid(), $path);
+            return true;
+        } catch (Exception $e) {
+            $cur = File.readlink($path);
+            if ($cur !== null && starts_with($cur, "pid:")) {
+                $pid = substr($cur, 4);
+                if (!Directory.exists("/proc/" . $pid)) { File.delete($path); continue; }
+            }
+            throw new Exception("blokada zajęta: " . $path);
+        }
+    }
+    throw new Exception("blokada zajęta: " . $path);
+}
+
+func unlock($path) {
+    if (File.stat($path) !== null) { File.delete($path); }
+    return null;
+}
+
+##
+ * Wykonuje $fn() pod blokadą i zawsze ją zwalnia.
+##
+func withLock($path, $fn) {
+    lock($path);
+    try { $r = $fn(); }
+    finally { unlock($path); }
+    return $r;
+}
+
+##
+ * Wykonuje $fn() w innym katalogu roboczym i przywraca poprzedni.
+##
+func withCwd($dir, $fn) {
+    $old = System.cwd();
+    System.chdir($dir);
+    try { $r = $fn(); }
+    finally { System.chdir($old); }
+    return $r;
+}
+
+# ───────────────────────── systemd ─────────────────────────
+
+func unitName($u) { return contains($u, ".") ? $u : $u . ".service"; }
+
+##
+ * systemctl <czasownik> <jednostka>; zwraca wynik jak run (bez rzucania). $user = true => --user.
+##
+func svc($verb, $unit, $user = false) {
+    $args = $user ? ["--user"] : [];
+    $args[] = $verb;
+    $args[] = unitName($unit);
+    return run("systemctl", $args);
+}
+
+func svcStart($unit, $user = false) { return check(svc("start", $unit, $user), "systemctl start " . $unit); }
+func svcStop($unit, $user = false) { return check(svc("stop", $unit, $user), "systemctl stop " . $unit); }
+func svcRestart($unit, $user = false) { return check(svc("restart", $unit, $user), "systemctl restart " . $unit); }
+func svcReload($unit, $user = false) { return check(svc("reload", $unit, $user), "systemctl reload " . $unit); }
+func svcEnable($unit, $now = false, $user = false) {
+    $args = $user ? ["--user"] : [];
+    $args[] = "enable";
+    if ($now) { $args[] = "--now"; }
+    $args[] = unitName($unit);
+    return check(run("systemctl", $args), "systemctl enable " . $unit);
+}
+func svcDisable($unit, $now = false, $user = false) {
+    $args = $user ? ["--user"] : [];
+    $args[] = "disable";
+    if ($now) { $args[] = "--now"; }
+    $args[] = unitName($unit);
+    return check(run("systemctl", $args), "systemctl disable " . $unit);
+}
+func svcIsActive($unit, $user = false) { return svc("is-active", $unit, $user)["status"] === 0; }
+func svcIsEnabled($unit, $user = false) { return svc("is-enabled", $unit, $user)["status"] === 0; }
+
+##
+ * Stan jednostki z `systemctl show`: ["ActiveState" => ..., "SubState" => ..., "UnitFileState" => ..., "MainPID" => ...].
+##
+func svcState($unit, $user = false) {
+    $args = $user ? ["--user"] : [];
+    foreach (["show", unitName($unit), "-p", "ActiveState,SubState,UnitFileState,MainPID,LoadState"] as $a) { $args[] = $a; }
+    $r = run("systemctl", $args);
+    $st = [];
+    foreach (textLines($r["stdout"]) as $l) {
+        $i = index_of($l, "=");
+        if ($i > 0) { $st[substr($l, 0, $i)] = substr($l, $i + 1); }
+    }
+    return $st;
+}
+
+##
+ * Ostatnie $n linii dziennika jednostki (journalctl --no-pager -o short-iso).
+##
+func journal($unit, $n = 50, $user = false) {
+    $args = $user ? ["--user"] : [];
+    foreach (["-u", unitName($unit), "-n", strval($n), "--no-pager", "-o", "short-iso"] as $a) { $args[] = $a; }
+    return textLines(run("journalctl", $args)["stdout"]);
+}
