@@ -1,0 +1,596 @@
+namespace Suse;
+
+import Std.Sh;
+import Std.Os;
+import Std.Regex;
+import Std.Json;
+
+##
+ * Std.Suse — natywne skrypty dla openSUSE (Tumbleweed, Leap, Slowroll, MicroOS/Aeon/Kalpa, SLE) w Z#, dla zsi.
+ *   System     : osRelease, parseOsRelease, id, name, version, pretty, isSuse, isTumbleweed, isLeap, isSlowroll, isMicroOS,
+ *                isTransactional, kernel, arch, needsReboot
+ *   zypper     : zypper, refresh, install, remove, update, dupgrade, search, repos, addRepo, removeRepo, enableRepo, disableRepo,
+ *                lock, unlock, patches, installPattern, isSuccess
+ *   rpm        : isInstalled, installedVersion, packages, packageInfo, packageFiles, whoOwns
+ *   snapper    : snapshots, snapshotCreate, snapshotDelete, rollback, snapshotStatus
+ *   MicroOS    : transactional (transactional-update ...)
+ *   firewalld  : firewallOpenPort, firewallClosePort, firewallPorts, firewallReload
+ * Parsery (parse*) są czystymi funkcjami na tekście, więc działają i testują się bez openSUSE.
+ * Zmienna ZS_SUSE_DRY_RUN=1: polecenia zmieniające system nie są uruchamiane — wynik ma w "stdout" wiersz polecenia
+ * i "dry" => true (przydatne w skryptach „--dry-run” i w testach).
+ * Polecenia wymagające root dostają `sudo`, gdy skrypt nie działa jako root.
+##
+
+# ───────────────────────── tryb próbny i uruchamianie ─────────────────────────
+
+func dryRun() {
+    $v = System.env("ZS_SUSE_DRY_RUN");
+    return $v !== null && $v !== "" && $v !== "0";
+}
+
+func dryResult($prog, $args) {
+    return ["status" => 0, "stdout" => Sh.cmdline($prog, $args), "stderr" => "", "ok" => true, "dry" => true];
+}
+
+##
+ * Uruchamia polecenie; $root = true => przez sudo, gdy nie jesteśmy rootem; $mutating = true => respektuje ZS_SUSE_DRY_RUN.
+##
+func exec($prog, $args, $root = false, $mutating = false) {
+    if ($root) {
+        $e = Sh.elevate($prog, $args);
+        $prog = $e[0];
+        $args = $e[1];
+    }
+    if ($mutating && dryRun()) { return dryResult($prog, $args); }
+    return Sh.run($prog, $args);
+}
+
+# ───────────────────────── system ─────────────────────────
+
+func unquoteValue($v) {
+    $n = strlen($v);
+    if ($n >= 2) {
+        $q = substr($v, 0, 1);
+        if (($q === "\"" || $q === "'") && substr($v, $n - 1, 1) === $q) {
+            $inner = substr($v, 1, $n - 2);
+            if ($q === "\"") {
+                $inner = replace($inner, "\\\"", "\"");
+                $inner = replace($inner, "\\\\", "\\");
+                $inner = replace($inner, "\\$", "$");
+                $inner = replace($inner, "\\`", "`");
+            }
+            return $inner;
+        }
+    }
+    return $v;
+}
+
+##
+ * Parsuje zawartość pliku w stylu os-release / KEY=VALUE (komentarze `#`, cudzysłowy).
+##
+func parseOsRelease($text) {
+    $m = [];
+    foreach (Sh.textLines($text) as $l) {
+        $l = trim($l);
+        if ($l === "" || starts_with($l, "#")) { continue; }
+        $i = index_of($l, "=");
+        if ($i <= 0) { continue; }
+        $m[substr($l, 0, $i)] = unquoteValue(substr($l, $i + 1));
+    }
+    return $m;
+}
+
+##
+ * /etc/os-release (albo /usr/lib/os-release); brak pliku => [].
+##
+func osRelease($path = null) {
+    if ($path !== null) { return File.exists($path) ? parseOsRelease(File.read($path)) : []; }
+    foreach (["/etc/os-release", "/usr/lib/os-release"] as $p) {
+        if (File.exists($p)) { return parseOsRelease(File.read($p)); }
+    }
+    return [];
+}
+
+func field($key, $default = "") {
+    $r = osRelease();
+    return has_key($r, $key) ? $r[$key] : $default;
+}
+
+func id() { return field("ID"); }
+func name() { return field("NAME"); }
+func version() { return field("VERSION_ID"); }
+func pretty() { return field("PRETTY_NAME"); }
+
+func idIs($want) { return lower(id()) === $want; }
+
+##
+ * true dla openSUSE i SUSE Linux Enterprise (ID lub ID_LIKE zawiera „suse”).
+##
+func isSuse() {
+    return contains(lower(field("ID")), "suse") || contains(lower(field("ID_LIKE")), "suse") || idIs("sles") || idIs("sled");
+}
+func isTumbleweed() { return idIs("opensuse-tumbleweed"); }
+func isLeap() { return idIs("opensuse-leap"); }
+func isSlowroll() { return idIs("opensuse-slowroll"); }
+
+##
+ * Systemy z niezmiennym rootem (transactional-update): MicroOS, Aeon, Kalpa, SLE Micro.
+##
+func isTransactional() {
+    $i = lower(id());
+    if (contains($i, "microos") || $i === "opensuse-aeon" || $i === "opensuse-kalpa" || contains($i, "sle-micro") || contains($i, "sl-micro")) { return true; }
+    if (contains(lower(field("VARIANT_ID")), "transactional")) { return true; }
+    return File.exists("/etc/transactional-update.conf");
+}
+func isMicroOS() { return isTransactional(); }
+
+func kernel() { return Sh.out("uname", ["-r"]); }
+func arch() { return Sh.out("uname", ["-m"]); }
+
+##
+ * Czy po aktualizacji potrzebny jest restart: /run/reboot-needed albo `zypper needs-rebooting` (kod 102).
+##
+func needsReboot() {
+    if (File.exists("/run/reboot-needed")) { return true; }
+    if (Os.which("zypper") === null) { return false; }
+    return Sh.run("zypper", ["--quiet", "needs-rebooting"])["status"] === 102;
+}
+
+# ───────────────────────── XML (lekko, dla wyjścia zypper --xmlout) ─────────────────────────
+
+func xmlUnescape($s) {
+    $s = replace($s, "&lt;", "<");
+    $s = replace($s, "&gt;", ">");
+    $s = replace($s, "&quot;", "\"");
+    $s = replace($s, "&apos;", "'");
+    return replace($s, "&amp;", "&");
+}
+
+##
+ * Atrybuty znacznika XML: `name="x" kind='y'` => ["name" => "x", "kind" => "y"] (encje rozwinięte).
+ * Skaner bajtowy (bez regex), więc UTF-8 w wartościach nie psuje pozycji.
+##
+func parseAttrs($tag) {
+    $res = [];
+    $n = strlen($tag);
+    $i = 0;
+    while ($i < $n) {
+        while ($i < $n && is_space(substr($tag, $i, 1))) { $i++; }
+        $s = $i;
+        while ($i < $n && substr($tag, $i, 1) !== "=" && !is_space(substr($tag, $i, 1)) && substr($tag, $i, 1) !== "/") { $i++; }
+        $key = substr($tag, $s, $i - $s);
+        while ($i < $n && is_space(substr($tag, $i, 1))) { $i++; }
+        if ($i < $n && substr($tag, $i, 1) === "=") {
+            $i++;
+            while ($i < $n && is_space(substr($tag, $i, 1))) { $i++; }
+            if ($i < $n) {
+                $q = substr($tag, $i, 1);
+                if ($q === "\"" || $q === "'") {
+                    $i++;
+                    $vs = $i;
+                    while ($i < $n && substr($tag, $i, 1) !== $q) { $i++; }
+                    if ($key !== "") { $res[$key] = xmlUnescape(substr($tag, $vs, $i - $vs)); }
+                    $i++;
+                }
+            }
+        } else if ($i < $n && $key === "") {
+            $i++;
+        }
+    }
+    return $res;
+}
+
+# indeks `>` kończącego znacznik (z pominięciem cudzysłowów) albo -1
+func tagEnd($s) {
+    $n = strlen($s);
+    $q = "";
+    for ($i = 0; $i < $n; $i++) {
+        $c = substr($s, $i, 1);
+        if ($q !== "") {
+            if ($c === $q) { $q = ""; }
+        } else if ($c === "\"" || $c === "'") {
+            $q = $c;
+        } else if ($c === ">") {
+            return $i;
+        }
+    }
+    return -1;
+}
+
+##
+ * Znaczniki o danej nazwie (otwierające lub samozamykające) jako tablice atrybutów.
+##
+func xmlTags($xml, $tagName) {
+    $res = [];
+    $first = true;
+    foreach (split($xml, "<" . $tagName) as $chunk) {
+        if ($first) { $first = false; continue; }
+        if (strlen($chunk) === 0) { continue; }
+        $c0 = substr($chunk, 0, 1);
+        if (!(is_space($c0) || $c0 === "/" || $c0 === ">")) { continue; }
+        $e = tagEnd($chunk);
+        if ($e < 0) { continue; }
+        $res[] = parseAttrs(substr($chunk, 0, $e));
+    }
+    return $res;
+}
+
+# ───────────────────────── zypper ─────────────────────────
+
+##
+ * Kody 100–199 to informacje (np. 102 = potrzebny restart, 100 = są aktualizacje), nie błędy.
+##
+func isSuccess($r) { return $r["status"] === 0 || ($r["status"] >= 100 && $r["status"] < 200); }
+
+func zypperBase($xml = false) {
+    $a = [];
+    if ($xml) { $a[] = "--xmlout"; }
+    $a[] = "--non-interactive";
+    return $a;
+}
+
+func tail($arr, $items) {
+    foreach ($items as $i) { $arr[] = $i; }
+    return $arr;
+}
+
+##
+ * Surowe wywołanie zypper (root, tryb nieinteraktywny). $args np. ["in", "-y", "vim"]. Zwraca wynik Sh.run.
+##
+func zypper($args, $mutating = true) {
+    return exec("zypper", tail(zypperBase(), $args), true, $mutating);
+}
+
+func zypperCheck($r, $what) {
+    if (!isSuccess($r)) { Sh.check($r, $what); }
+    return $r;
+}
+
+func refresh($force = false) {
+    $a = ["refresh"];
+    if ($force) { $a[] = "--force"; }
+    return zypperCheck(zypper($a), "zypper refresh");
+}
+
+##
+ * Instaluje pakiety. Opcje: "noRecommends" => bool, "autoAgree" => bool (licencje), "fromRepo" => alias.
+##
+func install($pkgs, $opts = []) {
+    $a = ["install"];
+    if (has_key($opts, "noRecommends") && $opts["noRecommends"]) { $a[] = "--no-recommends"; }
+    if (has_key($opts, "autoAgree") && $opts["autoAgree"]) { $a[] = "--auto-agree-with-licenses"; }
+    if (has_key($opts, "fromRepo")) { $a[] = "--from"; $a[] = $opts["fromRepo"]; }
+    $a[] = "--";
+    foreach ((is_array($pkgs) ? $pkgs : [$pkgs]) as $p) { $a[] = $p; }
+    return zypperCheck(zypper($a), "zypper install");
+}
+
+##
+ * Usuwa pakiety; "cleanDeps" => true dodaje --clean-deps.
+##
+func remove($pkgs, $opts = []) {
+    $a = ["remove"];
+    if (has_key($opts, "cleanDeps") && $opts["cleanDeps"]) { $a[] = "--clean-deps"; }
+    $a[] = "--";
+    foreach ((is_array($pkgs) ? $pkgs : [$pkgs]) as $p) { $a[] = $p; }
+    return zypperCheck(zypper($a), "zypper remove");
+}
+
+func update() { return zypperCheck(zypper(["update"]), "zypper update"); }
+
+##
+ * Aktualizacja dystrybucji (Tumbleweed): zypper dup. "allowVendorChange" => true.
+##
+func dupgrade($opts = []) {
+    $a = ["dist-upgrade"];
+    if (has_key($opts, "allowVendorChange") && $opts["allowVendorChange"]) { $a[] = "--allow-vendor-change"; }
+    return zypperCheck(zypper($a), "zypper dup");
+}
+
+func installPattern($pattern) { return zypperCheck(zypper(["install", "-t", "pattern", $pattern]), "zypper install pattern"); }
+
+func lock($pkgs) {
+    $a = ["addlock"];
+    foreach ((is_array($pkgs) ? $pkgs : [$pkgs]) as $p) { $a[] = $p; }
+    return zypperCheck(zypper($a), "zypper addlock");
+}
+
+func unlock($pkgs) {
+    $a = ["removelock"];
+    foreach ((is_array($pkgs) ? $pkgs : [$pkgs]) as $p) { $a[] = $p; }
+    return zypperCheck(zypper($a), "zypper removelock");
+}
+
+##
+ * Parsuje `zypper --xmlout search -s`: lista ["name","kind","summary","installed" => bool, "repo","version","arch"].
+##
+func parseSearch($xml) {
+    $res = [];
+    foreach (xmlTags($xml, "solvable") as $a) {
+        $res[] = [
+            "name" => has_key($a, "name") ? $a["name"] : "",
+            "kind" => has_key($a, "kind") ? $a["kind"] : "package",
+            "summary" => has_key($a, "summary") ? $a["summary"] : "",
+            "installed" => has_key($a, "status") && $a["status"] === "installed",
+            "repo" => has_key($a, "repository") ? $a["repository"] : "",
+            "version" => has_key($a, "edition") ? $a["edition"] : "",
+            "arch" => has_key($a, "arch") ? $a["arch"] : ""
+        ];
+    }
+    return $res;
+}
+
+##
+ * Wyszukiwanie pakietów. Opcje: "exact" => bool, "kind" => package|pattern|patch|product.
+##
+func search($term, $opts = []) {
+    $a = ["search", "-s"];
+    if (has_key($opts, "exact") && $opts["exact"]) { $a[] = "--match-exact"; }
+    if (has_key($opts, "kind")) { $a[] = "-t"; $a[] = $opts["kind"]; }
+    $a[] = $term;
+    $r = Sh.run("zypper", tail(zypperBase(true), $a));
+    if ($r["status"] === 104) { return []; }
+    if (!isSuccess($r)) { Sh.check($r, "zypper search"); }
+    return parseSearch($r["stdout"]);
+}
+
+##
+ * Parsuje `zypper --xmlout lr -u`: lista ["alias","name","type","priority","enabled","autorefresh","gpgcheck","url"].
+##
+func parseRepos($xml) {
+    $res = [];
+    $chunks = split($xml, "<repo ");
+    $i = 0;
+    foreach ($chunks as $c) {
+        if ($i === 0) { $i++; continue; }
+        $i++;
+        $end = index_of($c, ">");
+        if ($end < 0) { continue; }
+        $a = parseAttrs(substr($c, 0, $end));
+        $url = "";
+        $m = Regex.find("<url>([^<]*)</url>", $c);
+        if ($m !== null) { $url = xmlUnescape($m["groups"][1]); }
+        $res[] = [
+            "alias" => has_key($a, "alias") ? $a["alias"] : "",
+            "name" => has_key($a, "name") ? $a["name"] : "",
+            "type" => has_key($a, "type") ? $a["type"] : "",
+            "priority" => has_key($a, "priority") ? intval($a["priority"]) : 99,
+            "enabled" => has_key($a, "enabled") && $a["enabled"] === "1",
+            "autorefresh" => has_key($a, "autorefresh") && $a["autorefresh"] === "1",
+            "gpgcheck" => has_key($a, "gpgcheck") && $a["gpgcheck"] === "1",
+            "url" => $url
+        ];
+    }
+    return $res;
+}
+
+func repos() {
+    $r = Sh.run("zypper", tail(zypperBase(true), ["lr", "-u"]));
+    if (!isSuccess($r)) { Sh.check($r, "zypper lr"); }
+    return parseRepos($r["stdout"]);
+}
+
+##
+ * Dodaje repozytorium: zypper ar [-f] [-p prio] [-G] URL ALIAS. Opcje: "refresh" (domyślnie true), "priority", "noGpgCheck".
+##
+func addRepo($url, $alias, $opts = []) {
+    $a = ["addrepo"];
+    if (!has_key($opts, "refresh") || $opts["refresh"]) { $a[] = "--refresh"; }
+    if (has_key($opts, "priority")) { $a[] = "--priority"; $a[] = strval($opts["priority"]); }
+    if (has_key($opts, "noGpgCheck") && $opts["noGpgCheck"]) { $a[] = "--no-gpgcheck"; }
+    $a[] = $url;
+    $a[] = $alias;
+    return zypperCheck(zypper($a), "zypper addrepo");
+}
+
+func removeRepo($aliasOrNumber) { return zypperCheck(zypper(["removerepo", strval($aliasOrNumber)]), "zypper removerepo"); }
+func enableRepo($alias) { return zypperCheck(zypper(["modifyrepo", "--enable", $alias]), "zypper modifyrepo"); }
+func disableRepo($alias) { return zypperCheck(zypper(["modifyrepo", "--disable", $alias]), "zypper modifyrepo"); }
+
+##
+ * Parsuje `zypper --xmlout list-patches`: lista ["name","category","severity","summary","interactive" => bool].
+##
+func parsePatches($xml) {
+    $res = [];
+    foreach (xmlTags($xml, "update") as $a) {
+        $res[] = [
+            "name" => has_key($a, "name") ? $a["name"] : "",
+            "category" => has_key($a, "category") ? $a["category"] : "",
+            "severity" => has_key($a, "severity") ? $a["severity"] : "",
+            "summary" => has_key($a, "summary") ? $a["summary"] : "",
+            "interactive" => has_key($a, "interactive") && $a["interactive"] !== "false" && $a["interactive"] !== "0"
+        ];
+    }
+    return $res;
+}
+
+##
+ * Dostępne łatki; "category" => "security" ogranicza do bezpieczeństwa.
+##
+func patches($opts = []) {
+    $a = ["list-patches"];
+    if (has_key($opts, "category")) { $a[] = "--category"; $a[] = $opts["category"]; }
+    $r = Sh.run("zypper", tail(zypperBase(true), $a));
+    if (!isSuccess($r)) { Sh.check($r, "zypper list-patches"); }
+    return parsePatches($r["stdout"]);
+}
+
+# ───────────────────────── rpm ─────────────────────────
+
+func isInstalled($pkg) {
+    if (Os.which("rpm") === null) { return false; }
+    return Sh.run("rpm", ["-q", "--quiet", $pkg])["status"] === 0;
+}
+
+##
+ * Wersja-wydanie zainstalowanego pakietu albo null.
+##
+func installedVersion($pkg) {
+    if (Os.which("rpm") === null) { return null; }
+    $r = Sh.run("rpm", ["-q", "--qf", "%{VERSION}-%{RELEASE}", $pkg]);
+    return $r["status"] === 0 ? trim($r["stdout"]) : null;
+}
+
+##
+ * Parsuje wyjście `rpm -qa --qf '%{NAME}\t%{VERSION}-%{RELEASE}\t%{ARCH}\n'`.
+##
+func parseRpmQa($text) {
+    $res = [];
+    foreach (Sh.textLines($text) as $l) {
+        $p = split($l, "\t");
+        if (count($p) >= 3) { $res[] = ["name" => $p[0], "version" => $p[1], "arch" => $p[2]]; }
+    }
+    return $res;
+}
+
+func packages() {
+    $r = Sh.check(Sh.run("rpm", ["-qa", "--qf", "%{NAME}\t%{VERSION}-%{RELEASE}\t%{ARCH}\n"]), "rpm -qa");
+    return parseRpmQa($r["stdout"]);
+}
+
+##
+ * Parsuje `rpm -qi`: "Name        : bash" => ["Name" => "bash", ...]; pole Description zbiera kolejne linie.
+##
+func parseRpmInfo($text) {
+    $res = [];
+    $inDesc = false;
+    $desc = [];
+    foreach (Sh.textLines($text) as $l) {
+        if ($inDesc) { $desc[] = $l; continue; }
+        $i = index_of($l, " : ");
+        if ($i > 0) {
+            $k = trim(substr($l, 0, $i));
+            $v = trim(substr($l, $i + 3));
+            $res[$k] = $v;
+        } else if (starts_with($l, "Description :")) {
+            $inDesc = true;
+        }
+    }
+    if ($inDesc) { $res["Description"] = join($desc, "\n"); }
+    return $res;
+}
+
+func packageInfo($pkg) {
+    $r = Sh.run("rpm", ["-qi", $pkg]);
+    if ($r["status"] !== 0) { return null; }
+    return parseRpmInfo($r["stdout"]);
+}
+
+func packageFiles($pkg) { return Sh.lines("rpm", ["-ql", $pkg]); }
+
+##
+ * Który pakiet zawiera plik (albo null).
+##
+func whoOwns($path) {
+    $r = Sh.run("rpm", ["-qf", "--qf", "%{NAME}", $path]);
+    return $r["status"] === 0 ? trim($r["stdout"]) : null;
+}
+
+# ───────────────────────── snapper ─────────────────────────
+
+##
+ * Parsuje `snapper --jsonout -c CONFIG list`: lista ["number","type","pre","date","user","cleanup","description"].
+##
+func parseSnapshots($json, $config = "root") {
+    $d = Json.decode($json);
+    $res = [];
+    if (!is_array($d) || !has_key($d, $config)) { return $res; }
+    foreach ($d[$config] as $s) {
+        $res[] = [
+            "number" => has_key($s, "number") ? $s["number"] : 0,
+            "type" => has_key($s, "type") ? $s["type"] : "",
+            "pre" => has_key($s, "pre-number") ? $s["pre-number"] : null,
+            "date" => has_key($s, "date") ? $s["date"] : "",
+            "user" => has_key($s, "user") ? $s["user"] : "",
+            "cleanup" => has_key($s, "cleanup") ? $s["cleanup"] : "",
+            "description" => has_key($s, "description") ? $s["description"] : ""
+        ];
+    }
+    return $res;
+}
+
+func snapshots($config = "root") {
+    $r = exec("snapper", ["--jsonout", "-c", $config, "list"], true, false);
+    Sh.check($r, "snapper list");
+    return parseSnapshots($r["stdout"], $config);
+}
+
+##
+ * Tworzy migawkę i zwraca jej numer (w trybie próbnym: 0). Opcje: "config", "cleanup" (number|timeline|empty-pre-post), "type" (single|pre|post).
+##
+func snapshotCreate($description, $opts = []) {
+    $config = has_key($opts, "config") ? $opts["config"] : "root";
+    $a = ["-c", $config, "create", "--print-number", "--description", $description];
+    if (has_key($opts, "cleanup")) { $a[] = "--cleanup-algorithm"; $a[] = $opts["cleanup"]; }
+    if (has_key($opts, "type")) { $a[] = "--type"; $a[] = $opts["type"]; }
+    $r = exec("snapper", $a, true, true);
+    Sh.check($r, "snapper create");
+    return has_key($r, "dry") ? 0 : intval(trim($r["stdout"]));
+}
+
+func snapshotDelete($number, $config = "root") {
+    return Sh.check(exec("snapper", ["-c", $config, "delete", strval($number)], true, true), "snapper delete");
+}
+
+##
+ * Rollback do migawki (snapper rollback N); zwykle wymaga potem restartu.
+##
+func rollback($number, $config = "root") {
+    return Sh.check(exec("snapper", ["-c", $config, "rollback", strval($number)], true, true), "snapper rollback");
+}
+
+##
+ * Lista zmian między migawkami: linie `c..... /ścieżka` jako ["flags","path"].
+##
+func snapshotStatus($from, $to, $config = "root") {
+    $r = Sh.check(exec("snapper", ["-c", $config, "status", $from . ".." . $to], true, false), "snapper status");
+    $res = [];
+    foreach (Sh.textLines($r["stdout"]) as $l) {
+        $f = Sh.fields($l, 2);
+        if (count($f) === 2) { $res[] = ["flags" => $f[0], "path" => $f[1]]; }
+    }
+    return $res;
+}
+
+# ───────────────────────── MicroOS ─────────────────────────
+
+##
+ * transactional-update <argumenty>, np. transactional(["pkg", "install", "vim"]) albo transactional(["dup"]).
+ * Zmiana wchodzi w życie po restarcie (needsReboot()).
+##
+func transactional($args) {
+    if (!isTransactional()) { throw new Exception("to nie jest system transakcyjny (MicroOS/Aeon/Kalpa/SLE Micro)"); }
+    return Sh.check(exec("transactional-update", array_slice($args, 0), true, true), "transactional-update");
+}
+
+# ───────────────────────── firewalld ─────────────────────────
+
+func fw($args, $mutating = true) { return exec("firewall-cmd", $args, true, $mutating); }
+
+##
+ * Otwiera port: firewallOpenPort(8080) / firewallOpenPort(53, "udp", "public"). Trwale (z --permanent) i od razu w runtime.
+##
+func firewallOpenPort($port, $proto = "tcp", $zone = null, $permanent = true) {
+    $spec = strval($port) . "/" . $proto;
+    $z = $zone === null ? [] : ["--zone=" . $zone];
+    if ($permanent) { Sh.check(fw(tail(["--permanent"], tail($z, ["--add-port=" . $spec]))), "firewall-cmd --add-port"); }
+    return Sh.check(fw(tail($z, ["--add-port=" . $spec])), "firewall-cmd --add-port");
+}
+
+func firewallClosePort($port, $proto = "tcp", $zone = null, $permanent = true) {
+    $spec = strval($port) . "/" . $proto;
+    $z = $zone === null ? [] : ["--zone=" . $zone];
+    if ($permanent) { Sh.check(fw(tail(["--permanent"], tail($z, ["--remove-port=" . $spec]))), "firewall-cmd --remove-port"); }
+    return Sh.check(fw(tail($z, ["--remove-port=" . $spec])), "firewall-cmd --remove-port");
+}
+
+##
+ * Otwarte porty strefy jako lista "8080/tcp".
+##
+func firewallPorts($zone = null) {
+    $a = $zone === null ? ["--list-ports"] : ["--zone=" . $zone, "--list-ports"];
+    $r = Sh.check(fw($a, false), "firewall-cmd --list-ports");
+    return Sh.fields($r["stdout"]);
+}
+
+func firewallReload() { return Sh.check(fw(["--reload"]), "firewall-cmd --reload"); }
