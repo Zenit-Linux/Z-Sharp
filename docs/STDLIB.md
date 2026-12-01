@@ -104,3 +104,13 @@ Ta sama wartość ziarna daje tę samą sekwencję w interpreterze i w kodzie na
 `format($szablon, $dane)` — interpolacja `{imie}`, `{a.b.0}`, `{0}`, `{{`/`}}` (brak klucza → wyjątek). `lines, words, isBlank, capitalize, title, snake, kebab, camel, slug,
 length` (znaki Unicode), `truncate, wrap, indent, dedent, center, countOf, commonPrefix, levenshtein, reverseText`.
 Uwaga: `substr` działa na bajtach, więc moduł iteruje po `chars()`, gdy tekst może zawierać znaki spoza ASCII.
+
+
+## Std.Gzip
+`compress($bajty, $poziom = 6)` → tablica bajtów (gzip; poziom 0 = stored), `decompress`, `decompressText`, `deflate/inflate/inflateText` (surowy deflate), `zlibCompress/zlibDecompress/zlibDecompressText`, `isGzip`, `compressFile/decompressFile`. Kompresja: LZ77 + stałe kody Huffmana (bez dynamicznych); dekompresja obsługuje wszystkie typy bloków i wieloczłonowe gzip. Wymaga `File.readBytes/writeBytes` dla plików. Dane binarne = tablice bajtów (`System.fromBytes` jest UTF-8 z utratą).
+
+## Std.Unicode
+`codepoints`, `fromCodepoints`, `length`, `reverse`, `charAt`, `upper/lower/swapcase/title/capitalize/fold/equalsFold`, `upperCp/lowerCp`, `isLetter/isUpper/isLower/isDigit/isSpace/isPunct/isAlnum/isMark`, `category`, `width`, `padLeft/padRight`. Proste mapowania 1:1 (łacina, greka, cyrylica, ormiański, pełna szerokość); brak normalizacji NFC/NFD, reguł językowych i pełnych tablic Unicode. Wbudowane `upper/lower/ord` pozostają ASCII/bajtowe.
+
+## Std.Sh — obserwacja plików
+`snapshot($ścieżki)`, `changed($stara, $nowa)`, `watch($ścieżki, $fn, $okresMs = 500, $maxRuns = 0)`: polling czasu modyfikacji i rozmiaru (rozdzielczość mtime 1 s); `$fn($zmienione)` zwracające `false` kończy obserwację.
