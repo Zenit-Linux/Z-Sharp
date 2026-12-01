@@ -1,0 +1,75 @@
+namespace traitlit;
+
+import Workspace.parser;
+
+##
+ * Trait-y (kompozycja poziomu składni): `trait Nazwa { właściwości, stałe, metody, use Inny; }` oraz `class A { use T1, T2; ... }`.
+ * Desugaring na połączonym AST (po imporcie modułów): członkowie traita są kopiowani do klasy używającej, a deklaracje trait znikają.
+ * Reguły: członek zdefiniowany w klasie (lub odziedziczony z wcześniejszego `use`) wygrywa; dwa różne trait-y dostarczające tę samą
+ * metodę do klasy, która jej nie definiuje, to błąd E0141; nieznany trait to E0140; trait nie może używać samego siebie (E0142).
+ * Węzeł klasy ma opcjonalny 10. element — lista nazw z `use` (parser dodaje go tylko, gdy `use` wystąpiło).
+##
+class TraitPass {
+    public $traits = [];
+    public $errors = [];
+    public $done = [];
+
+    func methodName($m) { return $m[2][2]; }
+
+    # rozwija `use` w klasie/traicie $c (węzeł :Class); $stack chroni przed cyklem
+    func expand($c, $stack) {
+        if (count($c) < 11) { return $c; }
+        $uses = $c[10];
+        $props = $c[7];
+        $consts = $c[8];
+        $methods = $c[9];
+        $line = $c[1];
+        $have = [];
+        foreach ($methods as $m) { $have[$this->methodName($m)] = ["", ""]; }
+        $hp = [];
+        foreach ($props as $p) { $hp[$p[2]] = true; }
+        $hc = [];
+        foreach ($consts as $k) { $hc[$k[2]] = true; }
+        foreach ($uses as $u) {
+            if (!has_key($this->traits, $u)) { $this->errors[] = [$line, "E0140", "nieznany trait `" . $u . "` (klasa " . $c[2] . ")"]; continue; }
+            if (in_array($u, $stack)) { $this->errors[] = [$line, "E0142", "trait `" . $u . "` używa samego siebie (cykl)"]; continue; }
+            $st = $stack;
+            $st[] = $u;
+            $t = $this->expand($this->traits[$u], $st);
+            foreach ($t[7] as $p) { if (!has_key($hp, $p[2])) { $props[] = $p; $hp[$p[2]] = true; } }
+            foreach ($t[8] as $k) { if (!has_key($hc, $k[2])) { $consts[] = $k; $hc[$k[2]] = true; } }
+            foreach ($t[9] as $m) {
+                $n = $this->methodName($m);
+                $sig = parser.dump($m);
+                if (has_key($have, $n)) {
+                    # ta sama metoda dotarta dwiema drogami (np. wspólny trait w układzie rombowym) nie jest konfliktem
+                    if ($have[$n][0] !== "" && $have[$n][1] !== $sig) { $this->errors[] = [$line, "E0141", "konflikt metody `" . $n . "`: trait-y `" . $have[$n][0] . "` i `" . $u . "` w klasie " . $c[2] . " (zdefiniuj ją w klasie)"]; }
+                    continue;
+                }
+                $have[$n] = [$u, $sig];
+                $methods[] = $m;
+            }
+        }
+        $c[7] = $props;
+        $c[8] = $consts;
+        $c[9] = $methods;
+        return array_slice($c, 0, 10);
+    }
+}
+
+##
+ * @return ["ast" => ..., "errors" => [[linia, kod, tekst]...]]
+##
+func desugar($ast) {
+    $tp = new TraitPass();
+    foreach ($ast as $s) {
+        if ($s[0] === ":TraitStmt") { $tp->traits[$s[2][2]] = $s[2]; }
+    }
+    $out = [];
+    foreach ($ast as $s) {
+        if ($s[0] === ":TraitStmt") { continue; }
+        if ($s[0] === ":ClassStmt") { $s[2] = $tp->expand($s[2], []); }
+        $out[] = $s;
+    }
+    return ["ast" => $out, "errors" => $tp->errors];
+}
