@@ -1,0 +1,346 @@
+namespace interp_rt;
+
+##
+ * WYGENEROWANE przez scripts/gen-interp-rt.py z lib/ir.zsharp — nie edytuj ręcznie.
+ * Dyspozytory wbudowanych funkcji i modułów dla interpretera drzewa (lib/interp.zsharp): nazwa + tablica argumentów -> wynik.
+##
+
+func builtin($name, $a) {
+    $n = count($a);
+    if ($name === "count") {
+        if ($n === 1) { return count($a[0]); }
+    }
+    if ($name === "strlen") {
+        if ($n === 1) { return strlen($a[0]); }
+    }
+    if ($name === "is_int") {
+        if ($n === 1) { return is_int($a[0]); }
+    }
+    if ($name === "is_float") {
+        if ($n === 1) { return is_float($a[0]); }
+    }
+    if ($name === "is_string") {
+        if ($n === 1) { return is_string($a[0]); }
+    }
+    if ($name === "is_bool") {
+        if ($n === 1) { return is_bool($a[0]); }
+    }
+    if ($name === "is_array") {
+        if ($n === 1) { return is_array($a[0]); }
+    }
+    if ($name === "is_null") {
+        if ($n === 1) { return is_null($a[0]); }
+    }
+    if ($name === "strval") {
+        if ($n === 1) { return strval($a[0]); }
+    }
+    if ($name === "boolval") {
+        if ($n === 1) { return boolval($a[0]); }
+    }
+    if ($name === "intval") {
+        if ($n === 1) { return intval($a[0]); }
+    }
+    if ($name === "floatval") {
+        if ($n === 1) { return floatval($a[0]); }
+    }
+    if ($name === "ord") {
+        if ($n === 1) { return ord($a[0]); }
+    }
+    if ($name === "chr") {
+        if ($n === 1) { return chr($a[0]); }
+    }
+    if ($name === "contains") {
+        if ($n === 2) { return contains($a[0], $a[1]); }
+    }
+    if ($name === "starts_with") {
+        if ($n === 2) { return starts_with($a[0], $a[1]); }
+    }
+    if ($name === "ends_with") {
+        if ($n === 2) { return ends_with($a[0], $a[1]); }
+    }
+    if ($name === "index_of") {
+        if ($n === 2) { return index_of($a[0], $a[1]); }
+    }
+    if ($name === "repeat") {
+        if ($n === 2) { return repeat($a[0], $a[1]); }
+    }
+    if ($name === "substr") {
+        if ($n === 2) { return substr($a[0], $a[1]); }
+        if ($n === 3) { return substr($a[0], $a[1], $a[2]); }
+    }
+    if ($name === "trim") {
+        if ($n === 1) { return trim($a[0]); }
+    }
+    if ($name === "join") {
+        if ($n === 2) { return join($a[0], $a[1]); }
+    }
+    if ($name === "in_array") {
+        if ($n === 2) { return in_array($a[0], $a[1]); }
+    }
+    if ($name === "range") {
+        if ($n === 2) { return range($a[0], $a[1]); }
+    }
+    if ($name === "keys") {
+        if ($n === 1) { return keys($a[0]); }
+    }
+    if ($name === "values") {
+        if ($n === 1) { return values($a[0]); }
+    }
+    if ($name === "has_key") {
+        if ($n === 2) { return has_key($a[0], $a[1]); }
+    }
+    if ($name === "upper") {
+        if ($n === 1) { return upper($a[0]); }
+    }
+    if ($name === "lower") {
+        if ($n === 1) { return lower($a[0]); }
+    }
+    if ($name === "replace") {
+        if ($n === 3) { return replace($a[0], $a[1], $a[2]); }
+    }
+    if ($name === "split") {
+        if ($n === 2) { return split($a[0], $a[1]); }
+    }
+    if ($name === "chars") {
+        if ($n === 1) { return chars($a[0]); }
+    }
+    if ($name === "pad_left") {
+        if ($n === 2) { return pad_left($a[0], $a[1]); }
+        if ($n === 3) { return pad_left($a[0], $a[1], $a[2]); }
+    }
+    if ($name === "pad_right") {
+        if ($n === 2) { return pad_right($a[0], $a[1]); }
+        if ($n === 3) { return pad_right($a[0], $a[1], $a[2]); }
+    }
+    if ($name === "to_hex") {
+        if ($n === 1) { return to_hex($a[0]); }
+    }
+    if ($name === "is_digit") {
+        if ($n === 1) { return is_digit($a[0]); }
+    }
+    if ($name === "is_alpha") {
+        if ($n === 1) { return is_alpha($a[0]); }
+    }
+    if ($name === "is_alnum") {
+        if ($n === 1) { return is_alnum($a[0]); }
+    }
+    if ($name === "is_space") {
+        if ($n === 1) { return is_space($a[0]); }
+    }
+    if ($name === "is_hex_digit") {
+        if ($n === 1) { return is_hex_digit($a[0]); }
+    }
+    if ($name === "array_slice") {
+        if ($n === 2) { return array_slice($a[0], $a[1]); }
+        if ($n === 3) { return array_slice($a[0], $a[1], $a[2]); }
+    }
+    if ($name === "reverse") {
+        if ($n === 1) { return reverse($a[0]); }
+    }
+    if ($name === "sort") {
+        if ($n === 1) { return sort($a[0]); }
+    }
+    if ($name === "read_line") {
+        if ($n === 0) { return read_line(); }
+    }
+    return null;
+}
+
+func math($f, $a) {
+    if ($f === "sqrt") { return Math.sqrt($a[0]); }
+    if ($f === "floor") { return Math.floor($a[0]); }
+    if ($f === "ceil") { return Math.ceil($a[0]); }
+    if ($f === "round") { return Math.round($a[0]); }
+    if ($f === "abs") { return Math.abs($a[0]); }
+    if ($f === "min") { return Math.min($a[0], $a[1]); }
+    if ($f === "max") { return Math.max($a[0], $a[1]); }
+    if ($f === "pow") { return Math.pow($a[0], $a[1]); }
+    return null;
+}
+
+func module($m, $f, $a) {
+    $n = count($a);
+    if ($m === "System") {
+        if ($f === "env") {
+            if ($n === 1) { return System.env($a[0]); }
+        }
+        if ($f === "os") {
+            if ($n === 0) { return System.os(); }
+        }
+        if ($f === "architecture") {
+            if ($n === 0) { return System.architecture(); }
+        }
+        if ($f === "time") {
+            if ($n === 0) { return System.time(); }
+        }
+        if ($f === "cpuCount") {
+            if ($n === 0) { return System.cpuCount(); }
+        }
+        if ($f === "dirname") {
+            if ($n === 1) { return System.dirname($a[0]); }
+        }
+        if ($f === "resolveImport") {
+            if ($n === 2) { return System.resolveImport($a[0], $a[1]); }
+        }
+        if ($f === "version") {
+            if ($n === 0) { return System.version(); }
+        }
+        if ($f === "setEnv") {
+            if ($n === 2) { return System.setEnv($a[0], $a[1]); }
+        }
+        if ($f === "unsetEnv") {
+            if ($n === 1) { return System.unsetEnv($a[0]); }
+        }
+        if ($f === "environ") {
+            if ($n === 0) { return System.environ(); }
+        }
+        if ($f === "cwd") {
+            if ($n === 0) { return System.cwd(); }
+        }
+        if ($f === "chdir") {
+            if ($n === 1) { return System.chdir($a[0]); }
+        }
+        if ($f === "pid") {
+            if ($n === 0) { return System.pid(); }
+        }
+        if ($f === "hostname") {
+            if ($n === 0) { return System.hostname(); }
+        }
+        if ($f === "bytes") {
+            if ($n === 1) { return System.bytes($a[0]); }
+        }
+        if ($f === "fromBytes") {
+            if ($n === 1) { return System.fromBytes($a[0]); }
+        }
+        if ($f === "nowNanos") {
+            if ($n === 0) { return System.nowNanos(); }
+        }
+        if ($f === "monotonic") {
+            if ($n === 0) { return System.monotonic(); }
+        }
+        if ($f === "sleep") {
+            if ($n === 1) { return System.sleep($a[0]); }
+        }
+        if ($f === "stdinRead") {
+            if ($n === 1) { return System.stdinRead($a[0]); }
+        }
+        if ($f === "localOffset") {
+            if ($n === 1) { return System.localOffset($a[0]); }
+        }
+        if ($f === "gc") {
+            if ($n === 0) { return System.gc(); }
+        }
+        if ($f === "gcStats") {
+            if ($n === 0) { return System.gcStats(); }
+        }
+    }
+    if ($m === "File") {
+        if ($f === "read") {
+            if ($n === 1) { return File.read($a[0]); }
+        }
+        if ($f === "readBytes") {
+            if ($n === 1) { return File.readBytes($a[0]); }
+        }
+        if ($f === "writeBytes") {
+            if ($n === 2) { return File.writeBytes($a[0], $a[1]); }
+        }
+        if ($f === "write") {
+            if ($n === 2) { return File.write($a[0], $a[1]); }
+        }
+        if ($f === "append") {
+            if ($n === 2) { return File.append($a[0], $a[1]); }
+        }
+        if ($f === "exists") {
+            if ($n === 1) { return File.exists($a[0]); }
+        }
+        if ($f === "delete") {
+            if ($n === 1) { return File.delete($a[0]); }
+        }
+        if ($f === "stat") {
+            if ($n === 1) { return File.stat($a[0]); }
+        }
+        if ($f === "rename") {
+            if ($n === 2) { return File.rename($a[0], $a[1]); }
+        }
+        if ($f === "realpath") {
+            if ($n === 1) { return File.realpath($a[0]); }
+        }
+        if ($f === "chmod") {
+            if ($n === 2) { return File.chmod($a[0], $a[1]); }
+        }
+        if ($f === "symlink") {
+            if ($n === 2) { return File.symlink($a[0], $a[1]); }
+        }
+        if ($f === "readlink") {
+            if ($n === 1) { return File.readlink($a[0]); }
+        }
+    }
+    if ($m === "Directory") {
+        if ($f === "create") {
+            if ($n === 1) { return Directory.create($a[0]); }
+        }
+        if ($f === "exists") {
+            if ($n === 1) { return Directory.exists($a[0]); }
+        }
+        if ($f === "list") {
+            if ($n === 1) { return Directory.list($a[0]); }
+        }
+        if ($f === "remove") {
+            if ($n === 1) { return Directory.remove($a[0]); }
+        }
+    }
+    if ($m === "Process") {
+        if ($f === "run") {
+            if ($n === 2) { return Process.run($a[0], $a[1]); }
+        }
+        if ($f === "exec") {
+            if ($n === 2) { return Process.exec($a[0], $a[1]); }
+        }
+    }
+    if ($m === "Socket") {
+        if ($f === "tcpConnect") {
+            if ($n === 3) { return Socket.tcpConnect($a[0], $a[1], $a[2]); }
+        }
+        if ($f === "tcpListen") {
+            if ($n === 2) { return Socket.tcpListen($a[0], $a[1]); }
+        }
+        if ($f === "accept") {
+            if ($n === 1) { return Socket.accept($a[0]); }
+        }
+        if ($f === "read") {
+            if ($n === 2) { return Socket.read($a[0], $a[1]); }
+        }
+        if ($f === "write") {
+            if ($n === 2) { return Socket.write($a[0], $a[1]); }
+        }
+        if ($f === "close") {
+            if ($n === 1) { return Socket.close($a[0]); }
+        }
+        if ($f === "setTimeout") {
+            if ($n === 2) { return Socket.setTimeout($a[0], $a[1]); }
+        }
+        if ($f === "udpBind") {
+            if ($n === 2) { return Socket.udpBind($a[0], $a[1]); }
+        }
+        if ($f === "sendTo") {
+            if ($n === 4) { return Socket.sendTo($a[0], $a[1], $a[2], $a[3]); }
+        }
+        if ($f === "recvFrom") {
+            if ($n === 2) { return Socket.recvFrom($a[0], $a[1]); }
+        }
+        if ($f === "resolve") {
+            if ($n === 1) { return Socket.resolve($a[0]); }
+        }
+        if ($f === "localAddr") {
+            if ($n === 1) { return Socket.localAddr($a[0]); }
+        }
+        if ($f === "peerAddr") {
+            if ($n === 1) { return Socket.peerAddr($a[0]); }
+        }
+    }
+    return null;
+}
+
+func has_builtin($name) {
+    return in_array($name, ["count", "strlen", "is_int", "is_float", "is_string", "is_bool", "is_array", "is_null", "strval", "boolval", "intval", "floatval", "ord", "chr", "contains", "starts_with", "ends_with", "index_of", "repeat", "substr", "trim", "join", "in_array", "range", "keys", "values", "has_key", "upper", "lower", "replace", "split", "chars", "pad_left", "pad_right", "to_hex", "is_digit", "is_alpha", "is_alnum", "is_space", "is_hex_digit", "array_slice", "reverse", "sort", "read_line"]);
+}
