@@ -41,7 +41,7 @@ cargo build --release         # target/release/zsc0 (stage0) + libzs_runtime.a
 - Typy parametrów/zwrotów sprawdzane w runtime (int→float koercja). Widoczność parsowana, **nie egzekwowana**.
 - `extern "lib" { func f(T $x): R; }` — składnia parsowana; linkowanie dopiero w zsc.
 - **`main` nie jest wymagane**: jeśli jest zdefiniowane i nie wywołane, uruchamia się po kodzie najwyższego poziomu (zwrócony int = kod wyjścia).
-- Rozszerzenia źródeł: `.zsharp` (kanoniczne w repozytoriach), `.zs` (zgodność ze specyfikacją) — resolver próbuje obu.
+- Rozszerzenia źródeł: `.zsharp` (jedyne rozszerzenie źródeł Z#).
 
 ## Ograniczenia (uczciwie)
 - stage0 (Rust) to nadal **ziarno**: uruchamia Z# (`zsc0`) i dostarcza `libzs_runtime.a` linkowane z natywnymi binarkami. Definicje lexera, parsera, sema, IR, backendu C, ZAMM i runtime są już w Z#, a ZAMM i runtime w Z# mają testy zgodności z odpowiednikami Rusta. Same nie są jednak jeszcze wykonywalne natywnie (backend natywny nie obsługuje klas/domknięć).
