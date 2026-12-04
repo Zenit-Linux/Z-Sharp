@@ -1,0 +1,22 @@
+import Std.Uni;
+import Std.Unicode;
+
+# wielkość liter w wbudowanych upper/lower (UTF-8)
+echo upper("żółć gęślą jaźń ÄÖÜ αβγ привет"), "|", lower("ŻÓŁĆ GĘŚLĄ JAŹŃ ÄÖÜ ΑΒΓ ПРИВЕТ");
+echo upper("straße"), "|", lower("İ"), "|", upper("ǆ"), "|", ord("ż"), ord("a"), ord("€");
+
+# normalizacja
+$nfd = Uni.nfd("żółć");
+echo strlen("żółć"), " ", strlen($nfd), " ", Uni.nfc($nfd) === "żółć" ? "NFC(NFD)=ok" : "NFC(NFD)=błąd";
+echo Uni.isNormalized("a" . chr(0x301)) ? "norm" : "nienorm", Uni.isNormalized("á") ? "norm" : "nienorm";
+echo Uni.nfc("한국어") === "한국어" ? "hangul" : "hangul!", " ", strlen(Uni.nfd("한")), " ", Uni.nfc(Uni.nfd("한국어")) === "한국어" ? "ok" : "błąd";
+echo Uni.nfc("Å"), Uni.nfd("é") === "e" . chr(0x301) ? "ok" : "zle";
+
+# kategorie, klasy łączące, fold
+echo Uni.category(0x41), Uni.category(0x142), Uni.category(0x30), Uni.category(0x301), Uni.category(0x20), " ", Uni.combining(0x301), Uni.combining(0x41), " ", Uni.fold("Straße ŁÓDŹ");
+
+# collation
+$words = ["zebra", "żaba", "ćma", "ząb", "Ala", "ala", "ąb", "abc", "łódź", "lis", "Łuk", "ule", "ósemka", "osa", "źrebak", "zyg", "3d", "_x", "a b"];
+echo join(Uni.sort($words, "pl"), " ");
+echo join(Uni.sort($words, "root"), " ");
+echo Uni.compare("a", "ą", "pl"), Uni.compare("ą", "b", "pl"), Uni.compare("ą", "b", "root"), Uni.compare("a", "A", "root"), Uni.compare("é", "e", "root"), Uni.compare("x", "x");
