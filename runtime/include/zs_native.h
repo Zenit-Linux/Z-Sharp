@@ -115,11 +115,16 @@ V m_Process_run(V, V); V m_Process_exec(V, V);
 /* rozszerzenia systemowe dla Std.Os / Std.Time / Std.Net (zgodne z stage0/zs-interp/src/sys.rs) */
 V m_System_setEnv(V, V); V m_System_unsetEnv(V); V m_System_environ(void); V m_System_cwd(void); V m_System_chdir(V); V m_System_pid(void);
 V m_System_gc(void); V m_System_gcStats(void);
+V m_Task_spawn(V, V); V m_Task_await(V); V m_Task_yield(void); V m_Task_sleep(V); V m_Task_id(void); V m_Task_done(V); V m_Task_count(void); V m_Task_cancel(V);
+V m_Ucd_upper(V); V m_Ucd_lower(V); V m_Ucd_fold(V); V m_Ucd_normalize(V, V); V m_Ucd_combining(V); V m_Ucd_category(V); V m_Ucd_version(void);
+V m_Channel_make(V); V m_Channel_send(V, V); V m_Channel_recv(V); V m_Channel_tryRecv(V); V m_Channel_close(V); V m_Channel_len(V); V m_Channel_isClosed(V);
+void zs_task_register(V (*fn)(V, V));
 V m_System_bytes(V); V m_System_fromBytes(V); V m_System_hostname(void); V m_System_nowNanos(void); V m_System_monotonic(void); V m_System_sleep(V); V m_System_stdinRead(V); V m_System_localOffset(V);
 V m_File_stat(V); V m_File_rename(V, V); V m_File_realpath(V); V m_File_chmod(V, V); V m_File_symlink(V, V); V m_File_readlink(V);
 V m_Directory_remove(V);
 V m_Socket_tcpConnect(V, V, V); V m_Socket_tcpListen(V, V); V m_Socket_accept(V); V m_Socket_read(V, V); V m_Socket_write(V, V); V m_Socket_close(V);
 V m_Socket_setTimeout(V, V); V m_Socket_udpBind(V, V); V m_Socket_sendTo(V, V, V, V); V m_Socket_recvFrom(V, V); V m_Socket_resolve(V);
+V m_Socket_tlsConnect(V, V, V); V m_Socket_readBytes(V, V); V m_Socket_writeBytes(V, V);
 V m_Socket_localAddr(V); V m_Socket_peerAddr(V);
 
 /* pomocniki backendu LLVM */
