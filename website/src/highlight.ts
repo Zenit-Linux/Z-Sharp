@@ -13,7 +13,7 @@ export const KEYWORDS: ReadonlySet<string> = new Set([
 ]);
 export const CONSTANTS: ReadonlySet<string> = new Set(["true", "false", "null"]);
 export const MODULES: ReadonlySet<string> = new Set([
-  "System", "Math", "File", "Directory", "Process", "Task", "Socket", "Std", "Workspace",
+  "System", "Math", "File", "Directory", "Process", "Task", "Channel", "Socket", "Ucd", "Std", "Workspace",
 ]);
 
 const OPERATORS = [
