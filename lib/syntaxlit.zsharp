@@ -25,6 +25,7 @@ func closeClasses($ast) {
 }
 
 class Pass {
+    public $useTask = false;
     public $closers = [];
     public $hoisted = [];
     public $errors = [];
@@ -73,7 +74,10 @@ class Pass {
 
     func rw($x) {
         if (parser.isNode($x)) {
-            if ($x[0] === ":Await") { return $this->rw($x[2]); }
+            if ($x[0] === ":Await") {
+                if ($this->useTask) { return [":Call", $x[1], [":Dot", $x[1], [":Name", $x[1], "Task"], "await"], [[":Arg", 0, null, $this->rw($x[2]), false]]]; }
+                return $this->rw($x[2]);
+            }
             if ($x[0] === ":FuncStmt") {
                 $f = $x[2];
                 $f[5] = $this->stmts($f[5], true);
@@ -120,8 +124,20 @@ class Pass {
 ##
  * Zwraca ["ast" => nowa lista instrukcji, "errors" => [[linia, kod, tekst]...]].
 ##
+# czy program używa modułu Task/Channel (wtedy `await` = Task.await, inaczej tożsamość jak dotąd)
+func usesTask($x) {
+    if (parser.isNode($x)) {
+        if ($x[0] === ":Dot" && $x[2][0] === ":Name" && ($x[2][2] === "Task" || $x[2][2] === "Channel")) { return true; }
+        foreach ($x as $c) { if (is_array($c) && usesTask($c)) { return true; } }
+        return false;
+    }
+    if (is_array($x)) { foreach ($x as $c) { if (is_array($c) && usesTask($c)) { return true; } } }
+    return false;
+}
+
 func desugar($ast) {
     $p = new Pass();
+    $p->useTask = usesTask($ast);
     $p->closers = closeClasses($ast);
     foreach ($ast as $s) { if ($s[0] === ":FuncStmt") { $p->known[$s[2][2]] = true; } }
     $out = [];
