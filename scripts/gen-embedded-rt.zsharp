@@ -1,0 +1,42 @@
+#!/usr/bin/env python3
+"""Odtwarza sekcje std_source() i rt_files() w lib/embedded.zsharp ze źródeł:
+   stdlib/*.zsharp, runtime/native/zs_rt.c, runtime/include/zs_native.h.
+Użycie: python3 scripts/gen-embedded-rt.py [--check] [--nochunk]
+  --check    tylko porównaj z istniejącym plikiem (kod wyjścia 0 = zgodne)
+  --nochunk  nie dziel literałów na odcinki (format sprzed 0.4 — do weryfikacji generatora na starych źródłach)
+Cytowanie: napis w apostrofach, `\\` -> `\\\\`, `'` -> `\\'`. Literały dłuższe niż ~24 kB są dzielone na odcinki
+sklejane `.` — starsze kompilatory miały kwadratowe zużycie pamięci na długich literałach (arena bez odśmiecania)."""
+import sys, os, glob
+root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+emb = os.path.join(root, 'lib', 'embedded.zsharp')
+CHUNK = 10**12 if '--nochunk' in sys.argv else 24000
+def q1(t): return "'" + t.replace('\\', '\\\\').replace("'", "\\'") + "'"
+def q(t, size=None):
+    size = size or CHUNK
+    parts, cur = [], ''
+    for line in t.splitlines(True):
+        if len(cur) + len(line) > size and cur: parts.append(cur); cur = ''
+        cur += line
+    if cur: parts.append(cur)
+    return ' .\n        '.join(q1(x) for x in parts) if parts else "''"
+def rd(p): return open(os.path.join(root, p), encoding='utf-8').read()
+def std_section():
+    names = sorted(os.path.basename(f)[:-len('.zsharp')] for f in glob.glob(os.path.join(root, 'stdlib', '*.zsharp')))
+    out = 'func std_source($name) {\n'
+    for n in names: out += '    if ($name === "%s") { return %s; }\n' % (n, q(rd('stdlib/%s.zsharp' % n)))
+    return names, out + '    return null;\n}\n\n'
+def rt_section():
+    return ('func rt_files() {\n    return ["runtime/native/zs_rt.c" => ' + q(rd('runtime/native/zs_rt.c')) +
+            ',\n            "runtime/native/zs_unicode.inc" => ' + q(rd('runtime/native/zs_unicode.inc')) +
+            ',\n            "runtime/include/zs_native.h" => ' + q(rd('runtime/include/zs_native.h')) + '];\n}\n')
+s = open(emb, encoding='utf-8').read()
+a = s.index('func std_source($name)')
+head = s[:a]
+names, std = std_section()
+import re
+head = re.sub(r'func std_names\(\) \{ return \[.*?\]; \}', 'func std_names() { return [%s]; }' % ', '.join('"%s"' % n for n in names), head, count=1)
+new = head + std + rt_section()
+if '--check' in sys.argv:
+    print('zgodne' if new == s else 'RÓŻNICE'); sys.exit(0 if new == s else 1)
+open(emb, 'w', encoding='utf-8').write(new)
+print('zapisano', emb, '(std: %d modułów)' % len(names))
