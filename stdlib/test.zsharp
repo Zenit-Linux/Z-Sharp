@@ -1,8 +1,12 @@
 namespace Test;
 
+import Std.Os;
+
 ##
  * Std.Test — minimalny framework testowy (używa go `ztest`).
- *   Asercje rzucające Exception: eq, ne, ok, isNull, contains, throws, close
+ *   Asercje rzucające Exception: eq, ne, ok, isNull, contains, throws, close, snapshot
+ *   snapshot($nazwa, $wartość, $katalog = ".snapshots"): porównuje show($wartość) z plikiem $katalog/$nazwa.snap; brak pliku albo
+ *     ZTEST_UPDATE=1 (ustawia go `ztest --update`) zapisuje wzorzec zamiast porównywać
  *   Runner: $t = new TestRun("nazwa"); $t->test("opis", fn() => Test.eq(1, 1)); exit($t->finish());
  * Wyniki: linie "  ok    opis" / "  BŁĄD  opis: powód" i podsumowanie "N testów, M błędów"; finish() zwraca kod wyjścia (0/1).
  * Porównanie eq() jest głębokie dla tablic.
@@ -84,6 +88,22 @@ func close($a, $b, $eps = 0.000001, $msg = "") {
     $d = $a - $b;
     if ($d < 0) { $d = -$d; }
     if ($d > $eps) { fail($msg, "oczekiwano ~" . strval($b) . ", jest " . strval($a)); }
+    return true;
+}
+
+##
+ * Test migawkowy (snapshot): zapisany tekst wartości jest wzorcem; zmiana wartości powoduje błąd z obiema wersjami.
+##
+func snapshot($name, $actual, $dir = ".snapshots", $msg = "") {
+    $path = $dir . "/" . $name . ".snap";
+    $text = show($actual);
+    if (Os.env("ZTEST_UPDATE") === "1" || !Os.exists($path)) {
+        if (!Os.exists($dir)) { Os.mkdir($dir); }
+        Os.writeFile($path, $text . "\n");
+        return true;
+    }
+    $want = Os.readFile($path);
+    if ($want !== $text . "\n") { fail($msg !== "" ? $msg : "migawka " . $name, "oczekiwano " . trim($want) . ", jest " . $text); }
     return true;
 }
 
