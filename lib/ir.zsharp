@@ -36,7 +36,12 @@ class IrTables {
         "Directory" => ["create" => 1, "exists" => 1, "list" => 1, "remove" => 1],
         "Process" => ["run" => -1, "exec" => -1],
         "Socket" => ["tcpConnect" => 3, "tcpListen" => 2, "accept" => 1, "read" => 2, "write" => 2, "close" => 1, "setTimeout" => 2,
-                  "udpBind" => 2, "sendTo" => 4, "recvFrom" => 2, "resolve" => 1, "localAddr" => 1, "peerAddr" => 1]
+                  "tlsConnect" => 3, "readBytes" => 2, "writeBytes" => 2, "udpBind" => 2, "sendTo" => 4, "recvFrom" => 2, "resolve" => 1, "localAddr" => 1, "peerAddr" => 1],
+        # współbieżność kooperacyjna (zadania na własnych stosach, jeden wątek systemowy); tylko backendy natywne (zsc/zzc)
+        "Task" => ["spawn" => -1, "await" => 1, "yield" => 0, "sleep" => 1, "id" => 0, "done" => 1, "count" => 0, "cancel" => 1],
+        # tablice Unicode (UCD): proste odwzorowania 1:1, normalizacja NFC/NFD, klasy łączące, kategorie ogólne
+        "Ucd" => ["upper" => 1, "lower" => 1, "fold" => 1, "normalize" => 2, "combining" => 1, "category" => 1, "version" => 0],
+        "Channel" => ["make" => 1, "send" => 2, "recv" => 1, "tryRecv" => 1, "close" => 1, "len" => 1, "isClosed" => 1]
     ];
     const SIMPLE_TYPES = ["int", "float", "string", "bool", "array"];
 }
