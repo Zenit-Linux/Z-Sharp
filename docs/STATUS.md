@@ -1,4 +1,4 @@
-# Status Z# (po sesji „niezależność od stage0”)
+# Status Z# 0.2.0 (po sesji „współbieżność, Unicode, TLS, LLVM 21”)
 
 Legenda: ✅ działa i jest testowane · 🟡 częściowo · ❌ brak. Platforma weryfikacji: Linux x86-64, LLVM 21.1.8.
 
@@ -7,11 +7,11 @@ Legenda: ✅ działa i jest testowane · 🟡 częściowo · ❌ brak. Platforma
 | Komponent | Rola | Stan | Co działa | Znane ograniczenia | Weryfikacja |
 |---|---|---|---|---|---|
 | **zsc** | kompilator, **wyłącznie backend LLVM >= 21** | ✅ | `build/run/check/analyze/runtime/toolchain`, emisje `exe/obj/asm/bc/ll/ir/zbc`, `-O0..-Oz`, `--target`; brak ścieżki C; klasy, domknięcia, wyjątki, moduły | wbudowane spoza podzbioru natywnego → `E0103`; tylko x86-64/Linux sprawdzone | `zsc/tests/run.sh` (20 kontroli), `tests/run_conformance.sh zsc` |
-| **zst** | transpilator | ✅ | cele **js, php, c, cpp, rust** (pełny język przez linker modułów + IR), `php-src` (starszy, składniowy); `--run`, `--check`, bundle jednoplikowy | `Socket.*` tylko w c (i zsc); js: int64 przez BigInt (wolniej powyżej 2^53); rust/cpp: wolna kompilacja dużych programów | `zst/tests/run.sh`, samohosting `zsc` przez każdy cel |
+| **zst** | transpilator | ✅ | cele **js, php, cpp, rust** (cel `c` usunięty — robi to `zzc --emit-c`) (pełny język przez linker modułów + IR), `php-src` (starszy, składniowy); `--run`, `--check`, bundle jednoplikowy | `Socket.*`, `Task.*`, `Ucd.*` tylko w `zsc`/`zzc`; js: int64 przez BigInt (wolniej powyżej 2^53); rust/cpp: wolna kompilacja dużych programów | `zst/tests/run.sh`, samohosting `zsc` przez każdy cel |
 | **zzc** | frontend gcc (Z# → IR → C → gcc) | ✅ | pełny język (klasy, domknięcia, importy), cache obiektu runtime kluczowany flagami, `-O/-g/-flto/-S/-c/-fsanitize`, `run`, `--dry-run` | to sterownik gcc, nie wtyczka `cc1`; jeden plik wejściowy (reszta przez `import`) | `zzc/tests/run.sh` |
 | **zsi** | uruchamianie | ✅ | **bez stage0**: kompilacja natywna przez `zsc` + trwały cache (ciepłe uruchomienie ≈ 6 ms), `-e`, `--check`, `--compile`, `--emit-zbc`, `args[0]` jak w interpreterze | brak własnej VM; wykonanie `.zbc` tylko przez `--legacy` (stage0) | `zsi/tests/run.sh` |
-| runtime natywny (C) | wspólny dla zsc/zzc/zst c | ✅ | patrz `docs/SPEC.md` § „Zachowanie runtime natywnego” | brak zrównoleglenia | testy zgodności |
-| runtimes zst | `zs_runtime.{js,php,rs,hpp}` | ✅ | pełny zestaw wbudowanych i modułów `Math/System/File/Directory/Process` | `Socket.*` → błąd wykonania | testy zgodności |
+| runtime natywny (C) | wspólny dla zsc/zzc | ✅ | patrz `docs/SPEC.md` § „Zachowanie runtime natywnego”; **zadania kooperacyjne `Task`/`Channel`** (`docs/CONCURRENCY.md`), **TLS klienta** (libssl przez dlopen), bajtowe sockety, **Unicode** (UCD 15.0: `upper/lower/ord`, NFC/NFD) | brak wątków systemowych i wywłaszczania; wartości między zadaniami jako trwałe kopie | `tests/conc`, `tests/uni`, `tests/std` |
+| runtimes zst | `zs_runtime.{js,php,rs,hpp}` | ✅ | pełny zestaw wbudowanych i modułów `Math/System/File/Directory/Process` | `Socket.*`, `Task.*`, `Ucd.*` → błąd; `upper/lower/ord` ASCII/bajtowe | testy zgodności |
 | stage0 (Rust) | **ziarno legacy** | 🟡 | nadal buduje się i działa | niepotrzebny do bootstrapu | `SEED=rust` |
 | **z#** (wrapper) | jedno polecenie | ✅ | buduje się natywnie kompilatorem stage4 | nie zmieniany w tej sesji | — |
 
@@ -22,21 +22,25 @@ zbudowane natywnie, test zgodności tylko narzędziami natywnymi. **Stage0 nie j
 
 ## Testy
 
-`tests/conformance/*.zsharp` (7 programów: arytmetyka/int64, napisy UTF-8, tablice/COW, sterowanie, klasy/domknięcia, wyjątki, system/pliki/procesy)
-z zapisanymi wynikami `.out`/`.rc`. Uruchamiane drogami: `zsc`, `zzc`, `zsi`, `zst-{js,php,c,cpp,rust}` (`tests/run_conformance.sh`).
+`tests/conformance/*.zsharp` (7 programów: arytmetyka/int64, napisy UTF-8, tablice/COW, sterowanie, klasy/domknięcia, wyjątki, system/pliki/procesy), `tests/m3`, `tests/std`,
+`tests/conc` (zadania, kanały, współbieżny serwer HTTP) i `tests/uni` (Unicode) z zapisanymi wynikami `.out`/`.rc`. Uruchamiane drogami `zsc`, `zzc`, `zsi`, `zst-{js,php,cpp,rust}` (`tests/run_conformance.sh <tryb> [filtr]`);
+`conc` i `uni` tylko w `zsc`/`zzc`, `std/net_client` ręcznie (wymaga serwera).
 Uwaga: odwołania do `zsc/tests/native/run_diff.sh` w starszych dokumentach dotyczą skryptu, którego nie ma w archiwum; zastępuje go powyższy zestaw.
 
 ## Różnice względem interpretera stage0 (świadome decyzje)
 
 Zachowanie natywne jest definicją odniesienia (patrz SPEC):
-`upper/lower` tylko ASCII; `replace` z pustym wzorcem zwraca tekst bez zmian; nieznana funkcja to błąd kompilacji (nie wykonania);
+`upper/lower/ord` w backendach natywnych są UTF-8 (cele `zst`: ASCII/bajty); `replace` z pustym wzorcem zwraca tekst bez zmian; nieznana funkcja to błąd kompilacji (nie wykonania);
 `Process.run` nieistniejącego polecenia daje status 127; argumenty `echo` są obliczane przed wypisaniem; odczyt niezdefiniowanej zmiennej to błąd wykonania.
 
 ## Czego nie ma / nie zweryfikowano
 
-- Platformy inne niż Linux x86-64, kompilacja skrośna, LLVM inny niż 21.1.8.
+- Platformy inne niż Linux x86-64, kompilacja skrośna, aarch64/macOS/Windows: macierz CI (`.github/workflows/ci.yml`) jest przygotowana, **nie była uruchomiona**.
+- Cele `zst-php` i `zst-rust` nie były uruchamiane w tej sesji (brak `php`/`rustc` w środowisku); `zst-js` i `zst-cpp` — tak.
 - Python/Go jako cele `zst`.
-- `Socket.*` w celach js/php/rust/cpp.
+- Wątki systemowe, wywłaszczanie, `Task`/`Channel` w `zst` i w interpreterze `zsi`.
+- TLS po stronie serwera, certyfikaty klienta; NFKC/NFKD i pełna tablica collation (DUCET); odwzorowania wieloznakowe wielkości liter (`ß` → `SS`).
+- Statyczna analiza typów, widoczność stałych klas, narzędzia (`zls`: nawigacja między modułami, rename; `ztest`: pokrycie; menedżer pakietów z lockfile) — bez zmian w tej sesji.
 - Prawdziwy frontend `cc1` dla gcc (zzc jest sterownikiem).
 
 ## Bootstrap
@@ -56,7 +60,7 @@ Zachowanie natywne jest definicją odniesienia (patrz SPEC):
 
 | # | Kamień milowy | Odblokowuje |
 |---|---|---|
-| M1 | ✅ `lib/link.zsharp` linkuje moduły (funkcje, klasy) dla C, LLVM, zst c/js; brak: kod top-level w module | podział na pliki, biblioteki funkcji |
+| M1 | ✅ `lib/link.zsharp` linkuje moduły (funkcje, klasy) dla C, LLVM, zst js/php/cpp/rust; brak: kod top-level w module | podział na pliki, biblioteki funkcji |
 | M2 | ✅ klasy (`lib/classes.zsharp`: lowering do funkcji + obiekty w runtime) i wyjątki-klasy; brak: statyczne pola, `abstract` egzekwowane, widoczność private/protected egzekwowana przez `lib/visibility.zsharp` (E0150/E0151) | kompilatory/duże narzędzia natywnie, **stage3 ✅** |
 | M3 | ✅ operatory bitowe, variadic, domknięcia, funkcje strzałkowe, named args (funkcje i metody), spread (wywołania **i literały tablic `[...$a]`** — `lib/spreadlit.zsharp`), pola statyczne, `map/filter/reduce/…`; brak: domknięcia w zst js (brak runtime JS w archiwum) | idiomatyczny kod, callbacki |
 | M4 | ✅ **ZAMM**: chained arenas per ramka, promocja ucieczek, bariera zapisu, regiony pętli (`docs/MEMORY.md`, `ZS_MEM_STATS`, testy `tests/m4/`); bez GC, zgodnie ze SPEC | długo żyjące procesy, serwery |
