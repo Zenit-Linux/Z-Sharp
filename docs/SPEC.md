@@ -643,37 +643,19 @@ Nie należy deklarować „braku pauz” w ogóle: system operacyjny, stronicowa
 
 ## 13. Współbieżność i asynchroniczność
 
-Z# ma docelowo wspierać:
-- wątki;
-- zadania;
-- asynchroniczność;
-- synchronizację;
-- bezpieczne przekazywanie danych między wątkami.
-
-Przykładowa, proponowana składnia:
+**Zaimplementowane (0.2.0, backendy natywne `zsc`/`zzc`):** zadania kooperacyjne `Task` i kanały `Channel` na jednym wątku systemowym,
+`await`, `Task.sleep`, czekanie na gniazda bez blokowania procesu, wykrywanie zakleszczeń. Pełny opis i ograniczenia:
+[CONCURRENCY.md](CONCURRENCY.md).
 
 ```php
-$task1 = Task.run(func() {
-    return 100 + 200;
-});
-
-$task2 = Task.run(func() {
-    return 300 + 400;
-});
-
-$result1 = await $task1;
-$result2 = await $task2;
-
-echo $result1 + $result2;
+$t1 = Task.spawn(fn() => 100 + 200, []);
+$t2 = Task.spawn(fn() => 300 + 400, []);
+echo (await $t1) + (await $t2);   # 1000
 ```
 
-`Task`, `await` i model współbieżności są propozycją API i konstrukcji językowych, a nie zatwierdzoną implementacją.
-
-ZAMM musi określić, czy zadanie:
-- otrzymuje własną arenę;
-- dziedziczy kontekst pamięci;
-- może przejąć własność danych;
-- może współdzielić dane wyłącznie przez bezpieczne uchwyty.
+**Nadal propozycja:** wątki systemowe i wywłaszczanie, synchronizacja między wątkami, współdzielenie obiektów (§22.4).
+Model pamięci zadań: każde zadanie ma własny stos aren ZAMM; wartości przechodzą między zadaniami wyłącznie jako trwałe kopie
+(argumenty, wynik, elementy kanału) — zadanie nie przejmuje własności cudzych danych i nie współdzieli ich „na żywo”.
 
 ---
 
@@ -1112,6 +1094,8 @@ Czy obiekty można swobodnie współdzielić między wątkami, czy transfer musi
 
 **Rekomendacja:** domyślnie dane lokalne dla wątku; współdzielenie przez jawne bezpieczne uchwyty lub przeniesienie własności.
 
+*Stan (0.2.0):* zadania kooperacyjne rozwiązują to przez kopiowanie wartości do areny trwałej; pytanie dotyczy nadal wątków systemowych.
+
 ## 22.5. Obsługa wartości `null`
 
 Czy Z# ma zachowywać luźne zachowanie PHP, czy wprowadzić bardziej rygorystyczne reguły?
@@ -1183,7 +1167,7 @@ Od sesji „niezależność od stage0” definicją zachowania jest runtime naty
 Szczegóły, które różniły się od dawnego interpretera:
 
 - **`echo`/`necho`/`eecho`**: wszystkie argumenty są obliczane przed wypisaniem pierwszego.
-- **`upper`, `lower`**: tylko litery ASCII; pozostałe bajty bez zmian.
+- **`upper`, `lower`, `ord`** (backendy natywne): UTF-8 — proste odwzorowania wielkości liter 1:1 z UCD (`ß` i inne odwzorowania wieloznakowe bez zmian), `ord` zwraca punkt kodowy; nieprawidłowe bajty bez zmian. Cele `zst` zachowują semantykę ASCII/bajtową.
 - **`replace($s, "", $x)`**: zwraca `$s` bez zmian.
 - **Nieznana funkcja**: błąd kompilacji `E0103` w `zsc/zzc/zst`.
 - **Odczyt niezdefiniowanej zmiennej**: błąd wykonania `niezdefiniowana zmienna $x`.
@@ -1191,4 +1175,4 @@ Szczegóły, które różniły się od dawnego interpretera:
 - **Liczby całkowite**: int64, przepełnienie `+ - * ** unary -` to wyjątek `przepełnienie liczby całkowitej`; `/` daje int tylko gdy dzielenie jest dokładne.
 - **Napisy**: bajty UTF-8; `strlen`/`substr`/`index_of`/indeksowanie po bajtach, wynik `substr` jest poprawiany do poprawnego UTF-8 (jak `from_utf8_lossy`).
 - **`Process.run`** nieistniejącego polecenia: `status` 127 i komunikat w `stderr`.
-- **`Socket.*`**: dostępne w celu c i w `zsc`; w pozostałych celach `zst` → błąd wykonania.
+- **`Socket.*`, `Task.*`, `Channel.*`, `Ucd.*`**: dostępne w `zsc`/`zzc` (i w `zsi --native/--jit`); w celach `zst` → błąd kompilacji/wykonania. `Socket.tlsConnect` wymaga `libssl` (OpenSSL 3) w systemie.
