@@ -13,10 +13,19 @@ export const MILESTONES: readonly Milestone[] = [
   { id: "M4", title: "Zwalnianie pamięci", health: "done", unlocks: "długo żyjące procesy, serwery",
     done: ["ZAMM: areny per ramka (chained arenas), bez GC", "promocja ucieczek: return, bariera zapisu, statyki, wyjątki", "regiony pętli z analizą żywotności", "ZS_MEM_STATS, testy obciążeniowe"],
     todo: ["kompaktowanie dużych aren", "analiza ucieczki w SSA (mniej kopiowania)"] },
-  { id: "M5", title: "Biblioteka standardowa", health: "partial", unlocks: "narzędzia „na serio”",
-    done: ["json, toml, regex, time, path, os, net", "prymitywy System/File/Socket w stage0 i runtime C", "import Std.* wbudowany w stage0"],
-    todo: ["HTTPS natywnie (TLS)", "regex: pełny Unicode"] },
-  { id: "M6", title: "VM bajtkodowa i JIT", health: "partial", unlocks: "wydajny REPL i skrypty", done: ["bytecode VM w stage0 (leniwa, z fallbackiem)", "zsi --jit: kompilacja natywna z cache"], todo: ["szybsza reprezentacja wartości w VM", "JIT in-process"] },
+  { id: "M5", title: "Biblioteka standardowa", health: "done", unlocks: "narzędzia „na serio”",
+    done: ["20 modułów Std.*: json, toml, regex, time, path, os, net, base64, hash, csv, random, text, gzip, unicode, uni, args, log, sh, suse, test", "prymitywy System/File/Socket w runtime C", "HTTPS (klient TLS, weryfikacja certyfikatu) i bajtowe sockety", "Std.Gzip z dynamicznym Huffmanem"],
+    todo: ["TLS po stronie serwera", "regex: pełny Unicode"] },
+  { id: "M6", title: "VM bajtkodowa i JIT", health: "partial", unlocks: "wydajny REPL i skrypty", done: ["zsi: kompilacja natywna z cache (ciepłe uruchomienie ≈ 6 ms)", "zsi --jit: ORC JIT przez LLVM"], todo: ["szybsza reprezentacja wartości w VM", "JIT in-process"] },
+  { id: "M7", title: "Współbieżność kooperacyjna", health: "done", unlocks: "serwery obsługujące wielu klientów naraz",
+    done: ["Task.spawn/await/yield/sleep/cancel, await na zadaniach", "Channel: bufor i rendezvous, zamykanie, tryRecv", "własne stosy C i stosy aren ZAMM, wspólna arena trwała", "planista z poll dla gniazd i timerów, wykrywanie zakleszczeń", "Net.serveConcurrent"],
+    todo: ["wątki systemowe i wywłaszczanie", "select na wielu kanałach", "Task w zst i w interpreterze zsi"] },
+  { id: "M8", title: "Unicode", health: "partial", unlocks: "poprawne polskie znaki w wbudowanych funkcjach",
+    done: ["upper/lower/ord w UTF-8 (UCD 15.0)", "Std.Uni: NFC/NFD, fold, kategorie, klasy łączące", "collation z dostrojeniem pl (a < ą < b)"],
+    todo: ["NFKC/NFKD", "pełna tablica collation (DUCET)", "odwzorowania wieloznakowe (ß → SS)", "parytet w celach zst"] },
+  { id: "M9", title: "Platformy i weryfikacja", health: "partial", unlocks: "wiarygodność łańcucha narzędzi",
+    done: ["bootstrap zweryfikowany na LLVM 21.1.8 (punkt stały)", "SEED=zzc, odtwarzalne embedded.zsharp", "macierz CI przygotowana (Linux x86-64/aarch64, macOS, WSL)"],
+    todo: ["uruchomienie CI na aarch64, macOS i Windows", "zst: cele Python i Go"] },
 ];
 
 export interface StdModule { name: string; file: string; summary: string; functions: readonly string[]; }
@@ -28,7 +37,20 @@ export const STDLIB: readonly StdModule[] = [
   { name: "Std.Time", file: "stdlib/time.zsharp", summary: "zegar, kalendarz, ISO 8601, strftime", functions: ["nowSeconds", "nowMillis", "nowNanos", "monotonic", "sleep", "localOffset", "make", "fromUnix", "toUnix", "local", "weekday", "yearDay", "isLeap", "daysInMonth", "add", "addDays", "addMonths", "diff", "compare", "startOfDay", "toIso", "parseIso", "format", "parse", "formatDuration", "parseDuration"] },
   { name: "Std.Path", file: "stdlib/path.zsharp", summary: "ścieżki POSIX", functions: ["isAbs", "parts", "normalize", "join", "dirname", "basename", "ext", "stem", "withExt", "split", "relative", "absolute", "isSubpath", "expandHome"] },
   { name: "Std.Os", file: "stdlib/os.zsharp", summary: "środowisko, pliki, procesy", functions: ["platform", "arch", "cpus", "hostname", "pid", "args", "env", "setEnv", "unsetEnv", "environ", "cwd", "chdir", "home", "tempDir", "exit", "stat", "isFile", "isDir", "exists", "size", "readFile", "readLines", "writeFile", "appendFile", "mkdir", "remove", "removeAll", "rename", "copy", "list", "walk", "realpath", "chmod", "symlink", "readlink", "mkdtemp", "run", "exec", "shell", "which"] },
-  { name: "Std.Net", file: "stdlib/net.zsharp", summary: "TCP/UDP/DNS, URL, klient i serwer HTTP/1.1", functions: ["connect", "listen", "accept", "read", "readAll", "write", "close", "setTimeout", "localAddr", "peerAddr", "udpBind", "sendTo", "recvFrom", "resolve", "parseUrl", "urlEncode", "urlDecode", "buildQuery", "parseQuery", "request", "get", "post", "put", "delete", "serve", "readRequest", "response"] },
+  { name: "Std.Net", file: "stdlib/net.zsharp", summary: "TCP/UDP/DNS, URL, klient HTTP/HTTPS (TLS), serwer HTTP (też współbieżny), bajtowe sockety", functions: ["connect", "connectTls", "listen", "accept", "read", "readAll", "readBytes", "readAllBytes", "write", "writeBytes", "close", "setTimeout", "localAddr", "peerAddr", "udpBind", "sendTo", "recvFrom", "resolve", "parseUrl", "urlEncode", "urlDecode", "buildQuery", "parseQuery", "request", "get", "post", "put", "delete", "serve", "serveConcurrent", "readRequest", "response"] },
+  { name: "Std.Base64", file: "stdlib/base64.zsharp", summary: "Base64 (standardowy i URL-safe), bajty, hex", functions: ["encode", "decode", "encodeUrl", "decodeUrl", "encodeBytes", "decodeBytes", "valid", "hexEncode", "hexDecode"] },
+  { name: "Std.Hash", file: "stdlib/hash.zsharp", summary: "SHA-256, SHA-1, MD5, HMAC-SHA256, CRC-32, Adler-32, FNV-1a", functions: ["sha256", "sha1", "md5", "hmacSha256", "crc32", "adler32", "fnv1a", "sha256Bytes", "sha1Bytes", "md5Bytes", "hmacSha256Bytes"] },
+  { name: "Std.Csv", file: "stdlib/csv.zsharp", summary: "CSV (RFC 4180)", functions: ["parse", "parseHeader", "encode", "encodeHeader"] },
+  { name: "Std.Random", file: "stdlib/random.zsharp", summary: "deterministyczny generator Rng (xorshift128), uuid4, shuffle, sample", functions: ["uuid4", "shuffle", "sample"] },
+  { name: "Std.Text", file: "stdlib/text.zsharp", summary: "format, wielkość liter, slug, wrap, truncate, levenshtein", functions: ["format", "lines", "words", "isBlank", "capitalize", "title", "implode", "snake", "kebab", "camel", "slug", "truncate", "wrap", "indent", "dedent", "center", "countOf", "commonPrefix", "levenshtein"] },
+  { name: "Std.Gzip", file: "stdlib/gzip.zsharp", summary: "DEFLATE/gzip/zlib; kompresja z dynamicznym Huffmanem", functions: ["compress", "decompress", "decompressText", "deflate", "inflate", "inflateText", "zlibCompress", "zlibDecompress", "zlibDecompressText", "isGzip", "compressFile", "decompressFile"] },
+  { name: "Std.Unicode", file: "stdlib/unicode.zsharp", summary: "punkty kodowe, wielkość liter, kategorie, szerokość kolumn (czysty Z#)", functions: ["codepoints", "fromCodepoints", "length", "reverse", "charAt", "upper", "lower", "swapcase", "title", "capitalize", "fold", "equalsFold", "isLetter", "isUpper", "isLower", "isDigit", "isSpace", "isPunct", "isAlnum", "isMark", "category", "width", "padLeft", "padRight"] },
+  { name: "Std.Uni", file: "stdlib/uni.zsharp", summary: "pełny Unicode (UCD 15.0): NFC/NFD, fold, kategorie, collation z dostrojeniem pl (backendy natywne)", functions: ["normalize", "nfc", "nfd", "isNormalized", "upper", "lower", "fold", "category", "combining", "version", "sortKey", "compare", "sort"] },
+  { name: "Std.Args", file: "stdlib/args.zsharp", summary: "parser argumentów wiersza poleceń", functions: ["parse", "usage"] },
+  { name: "Std.Log", file: "stdlib/log.zsharp", summary: "prosty logger (poziomy, plik, JSON)", functions: ["setLevel", "setFile", "debug", "info", "warn", "error"] },
+  { name: "Std.Sh", file: "stdlib/sh.zsharp", summary: "skrypty powłokowe w Z#, obserwacja plików (watch)", functions: ["quote", "cmdline", "run", "sh", "check", "snapshot", "changed", "watch"] },
+  { name: "Std.Suse", file: "stdlib/suse.zsharp", summary: "skrypty dla openSUSE (zypper, os-release)", functions: ["osRelease", "exec", "dryRun"] },
+  { name: "Std.Test", file: "stdlib/test.zsharp", summary: "minimalny framework testowy (używa go ztest)", functions: ["eq", "ne", "ok", "isNull", "contains", "throws", "fail", "same"] },
 ];
 
 export interface Example { id: string; title: string; description: string; code: string; }
@@ -72,6 +94,38 @@ import Std.Time;
 $doc = Json.decode("{\\"name\\": \\"Z#\\", \\"tags\\": [1, 2]}");
 echo $doc["name"], count($doc["tags"]);
 echo Time.toIso(Time.fromUnix(0));` },
+  { id: "tasks", title: "Zadania i kanały", description: "Współbieżność kooperacyjna (M7): Task.spawn, await, kanały; zsc/zzc.",
+    code: `func worker($name, $n) {
+    $out = [];
+    for ($i = 0; $i < $n; $i++) { $out[] = $name . $i; Task.yield(); }
+    return $out;
+}
+
+$a = Task.spawn("worker", ["a", 3]);
+$sq = Task.spawn(fn($x) => $x * $x, [12]);
+echo join(await $a, ","), await $sq;
+
+$c = Channel.make(0);   # rendezvous
+Task.spawn(function($c) { for ($i = 1; $i <= 3; $i++) { Channel.send($c, $i * $i); } Channel.close($c); }, [$c]);
+while (($v = Channel.recv($c)) !== null) { echo $v; }` },
+  { id: "unicode", title: "Unicode i polskie znaki", description: "upper/lower w UTF-8, normalizacja i sortowanie po polsku (Std.Uni, M8).",
+    code: `import Std.Uni;
+
+echo upper("żółć gęślą"), lower("JAŹŃ");
+$nfd = Uni.nfd("żółć");
+echo strlen($nfd), Uni.nfc($nfd) === "żółć";
+echo join(Uni.sort(["zebra", "żaba", "ćma", "ząb", "ala", "ąb"], "pl"), " ");` },
+  { id: "https", title: "HTTPS i serwer współbieżny", description: "Klient TLS z weryfikacją certyfikatu oraz serwer obsługujący wielu klientów naraz.",
+    code: `import Std.Net;
+
+$r = Net.get("https://api.github.com/zen", ["headers" => ["User-Agent" => "z-sharp"]]);
+echo $r["status"], $r["body"];
+
+# serwer: zadanie na połączenie
+Net.serveConcurrent("127.0.0.1", 8080, function($req) {
+    Task.sleep(100);
+    return "witaj " . $req["path"];
+}, 10);` },
   { id: "memory", title: "Pamięć (M4)", description: "Długo żyjący proces nie rośnie — areny ZAMM zwalniają pamięć z ramką i iteracją pętli, bez GC.",
     code: `for ($i = 0; $i < 1000000; $i++) {
     $tmp = [$i, "item-" . $i];   # śmieci
@@ -83,11 +137,12 @@ export interface Doc { id: string; title: string; file: string; summary: string;
 
 export const DOCS: readonly Doc[] = [
   { id: "spec", title: "Specyfikacja języka", file: "SPEC.md", summary: "składnia, typy, moduły, pamięć" },
-  { id: "stdlib", title: "Biblioteka standardowa", file: "STDLIB.md", summary: "Std.* i prymitywy systemowe (M5)" },
+  { id: "stdlib", title: "Biblioteka standardowa", file: "STDLIB.md", summary: "20 modułów Std.*, HTTPS, Unicode, prymitywy (M5, M8)" },
   { id: "status", title: "Status i mapa drogowa", file: "STATUS.md", summary: "narzędzia, bootstrap, kamienie milowe" },
+  { id: "concurrency", title: "Współbieżność: Task i Channel", file: "CONCURRENCY.md", summary: "zadania kooperacyjne, kanały, serwer współbieżny (M7)" },
   { id: "memory", title: "Zarządzanie pamięcią", file: "MEMORY.md", summary: "ZAMM — chained arenas (M4)" },
   { id: "vm", title: "VM i JIT", file: "VM.md", summary: "bajtkod, zsi --jit (M6)" },
-  { id: "bootstrap", title: "Bootstrap", file: "BOOTSTRAP.md", summary: "od ziarna Rust do stage3" },
+  { id: "bootstrap", title: "Bootstrap", file: "BOOTSTRAP.md", summary: "od ziarna do punktu stałego (stage4), SEED=zzc, LLVM 21" },
   { id: "ast", title: "Format AST", file: "AST.md", summary: "kanoniczny zapis drzewa" },
   { id: "changelog", title: "Historia zmian", file: "CHANGELOG.md", summary: "co się zmieniło" },
 ];
