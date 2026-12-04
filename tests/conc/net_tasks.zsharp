@@ -1,0 +1,24 @@
+import Std.Net;
+
+# serwer współbieżny: handler "pracuje" 200 ms; trzy żądania naraz powinny zająć ~200 ms, nie ~600 ms
+$t0 = System.monotonic();
+$srv = Task.spawn(function() {
+    return Net.serveConcurrent("127.0.0.1", 18231, function($req) {
+        Task.sleep(200);
+        return "witaj " . $req["params"]["id"] . " ż";
+    }, 3);
+}, []);
+Task.sleep(100);
+$clients = [];
+foreach ([1, 2, 3] as $i) {
+    $clients[] = Task.spawn(function($i) {
+        $r = Net.get("http://127.0.0.1:18231/x?id=" . $i);
+        return $r["status"] . ":" . $r["body"];
+    }, [$i]);
+}
+$out = [];
+foreach ($clients as $c) { $out[] = await $c; }
+echo join($out, " | ");
+echo "przyjęto=" . (await $srv);
+$ms = (System.monotonic() - $t0) / 1000000;
+echo $ms < 550 ? "współbieżnie" : "szeregowo";
