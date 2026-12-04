@@ -1,0 +1,75 @@
+#!/usr/bin/env python3
+"""Generuje runtime/native/zs_unicode.inc (tablice Unicode dla zs_rt.c) z modułu `unicodedata` Pythona.
+Użycie: python3 scripts/gen-unicode-tables.py        (wersja Unicode = unicodedata.unidata_version)
+Zawartość: proste (1:1) odwzorowania wielka/mała/fold, rozkłady kanoniczne, pary kompozycji (NFC), klasy łączące (ccc),
+kategorie ogólne. Odwzorowania wieloznakowe (np. ß -> SS) są pomijane — obowiązują zasady „pojedynczy punkt kodowy”."""
+import unicodedata, os, sys
+root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+out = os.path.join(root, 'runtime', 'native', 'zs_unicode.inc')
+MAXCP = 0x110000
+
+def simple_map(fn, overrides=None):
+    m = {}
+    for cp in range(MAXCP):
+        if 0xD800 <= cp < 0xE000: continue
+        c = chr(cp); r = fn(c)
+        if len(r) == 1 and r != c: m[cp] = ord(r)
+    if overrides: m.update(overrides)
+    return m
+
+def ranges(m):
+    """zamienia {cp: out} na listę [lo, hi, delta, stride] (stride 1 lub 2)"""
+    keys = sorted(m); res = []; i = 0
+    while i < len(keys):
+        lo = keys[i]; d = m[lo] - lo; j = i
+        stride = 1
+        if i + 1 < len(keys) and keys[i + 1] - keys[i] == 2 and m[keys[i + 1]] - keys[i + 1] == d: stride = 2
+        elif i + 1 < len(keys) and keys[i + 1] - keys[i] != 1: stride = 1
+        while j + 1 < len(keys) and keys[j + 1] - keys[j] == stride and m[keys[j + 1]] - keys[j + 1] == d: j += 1
+        res.append([lo, keys[j], d, stride]); i = j + 1
+    return res
+
+upper = simple_map(lambda c: c.upper())
+lower = simple_map(lambda c: c.lower(), {0x130: 0x69})
+fold = simple_map(lambda c: c.casefold(), {0x130: 0x130})
+for cp in list(fold):             # fold: tylko jednoznakowe; U+00DF itd. pomijamy
+    pass
+decomp = {}
+for cp in range(MAXCP):
+    if 0xAC00 <= cp <= 0xD7A3 or 0xD800 <= cp < 0xE000: continue
+    d = unicodedata.decomposition(chr(cp))
+    if d and not d.startswith('<'): decomp[cp] = [int(x, 16) for x in d.split()]
+comp = []
+for cp, d in decomp.items():
+    if len(d) == 2 and unicodedata.normalize('NFC', chr(d[0]) + chr(d[1])) == chr(cp): comp.append((d[0], d[1], cp))
+comp.sort()
+ccc = []
+prev = None
+for cp in range(MAXCP):
+    c = unicodedata.combining(chr(cp)) if not 0xD800 <= cp < 0xE000 else 0
+    if c and prev and prev[2] == c and prev[1] == cp - 1: prev[1] = cp
+    elif c: prev = [cp, cp, c]; ccc.append(prev)
+    else: prev = None
+cats = []; names = []; last = None
+for cp in range(MAXCP):
+    cat = unicodedata.category(chr(cp)) if not 0xD800 <= cp < 0xE000 else 'Cs'
+    if cat != last:
+        if cat not in names: names.append(cat)
+        cats.append((cp, names.index(cat))); last = cat
+
+def arr4(name, rows):
+    return 'static const uint32_t %s[][4] = {\n' % name + ',\n'.join('{0x%X,0x%X,%d,%d}' % tuple(r) if False else '{0x%X,0x%X,%du,%du}' % (r[0], r[1], r[2] & 0xFFFFFFFF, r[3]) for r in rows) + '\n};\nstatic const int %s_N = %d;\n' % (name, len(rows))
+lines = ['/* GENEROWANE przez scripts/gen-unicode-tables.py (Unicode %s) — nie edytuj ręcznie. */' % unicodedata.unidata_version,
+         '#define UC_VERSION "%s"' % unicodedata.unidata_version]
+lines.append(arr4('UC_UPPER', ranges(upper))); lines.append(arr4('UC_LOWER', ranges(lower))); lines.append(arr4('UC_FOLD', ranges(fold)))
+idx = []; data = []
+for cp in sorted(decomp):
+    idx.append((cp, len(data), len(decomp[cp]))); data.extend(decomp[cp])
+lines.append('static const uint32_t UC_DECOMP_IDX[][3] = {\n' + ',\n'.join('{0x%X,%d,%d}' % t for t in idx) + '\n};\nstatic const int UC_DECOMP_N = %d;' % len(idx))
+lines.append('static const uint32_t UC_DECOMP_DATA[] = {\n' + ','.join('0x%X' % v for v in data) + '\n};')
+lines.append('static const uint32_t UC_COMP[][3] = {\n' + ',\n'.join('{0x%X,0x%X,0x%X}' % t for t in comp) + '\n};\nstatic const int UC_COMP_N = %d;' % len(comp))
+lines.append('static const uint32_t UC_CCC[][3] = {\n' + ',\n'.join('{0x%X,0x%X,%d}' % tuple(r) for r in ccc) + '\n};\nstatic const int UC_CCC_N = %d;' % len(ccc))
+lines.append('static const char *const UC_CATNAMES[] = {' + ','.join('"%s"' % n for n in names) + '};')
+lines.append('static const uint32_t UC_CAT[][2] = {\n' + ',\n'.join('{0x%X,%d}' % t for t in cats) + '\n};\nstatic const int UC_CAT_N = %d;' % len(cats))
+open(out, 'w', encoding='utf-8').write('\n'.join(lines) + '\n')
+print('zapisano', out, 'upper=%d lower=%d fold=%d decomp=%d comp=%d ccc=%d cat=%d' % (len(ranges(upper)), len(ranges(lower)), len(ranges(fold)), len(idx), len(comp), len(ccc), len(cats)))
