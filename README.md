@@ -1,8 +1,11 @@
-# Z-Sharp 0.0.1 (stage0 seed + rdzeń w Z#: lib + ZAMM + runtime)
+# Z-Sharp 0.2.0 (rdzeń w Z#: lib + ZAMM + runtime natywny; kompilatory zsc/zzc/zst/zsi)
 
 > **Szybki start (bez Rusta):** w katalogu z podkatalogami `Z-Sharp`, `zsc`, `zst`, `zzc`, `zsi` uruchom `sh Z-Sharp/bootstrap/bootstrap.sh`
 > (wymaga kompilatora C11 i LLVM >= 21). Szczegóły: `docs/BOOTSTRAP.md`, stan: `docs/STATUS.md`.
 
+
+**Nowości 0.2.0** (szczegóły: `CHANGELOG.md`): współbieżność kooperacyjna `Task`/`Channel` (`docs/CONCURRENCY.md`), Unicode (`upper/lower/ord`, `Std.Uni`: NFC/NFD, collation `pl`),
+klient HTTPS/TLS i bajtowe sockety w `Std.Net`, dynamiczny Huffman w `Std.Gzip`, bootstrap zweryfikowany na LLVM 21.1.8 (`SEED=zzc`), usunięty cel `c` z `zst`.
 
 Rdzeń bootstrapu Z#. Repozytoria `zsc`, `zsi`, `zst`, `zzc` dołączają to repo jako `Z-Sharp/` i importują je przez `import Workspace.<człon>;`.
 
@@ -30,7 +33,7 @@ cargo build --release         # target/release/zsc0 (stage0) + libzs_runtime.a
 | `wrapper/` | źródło binarki `z#` (wrapper nad zsc/zsi/zst/zzc) |
 | `runtime/native/`, `runtime/include/` | natywny runtime w C (`zs_rt.c`, `zs_native.h`) dla backendów C i LLVM |
 | `tests/` | `basics`, `nomain`, sema, `zamm_test`, `runtime_test`, parytet leksera/parsera (`scripts/tests/*_parity.zsharp`), `bad/`, `m3/`, `std/`, `scripts/tests/run_all.zsharp` |
-| `stdlib/` | biblioteka standardowa `Std.*` (json, toml, regex, time, path, os, net, base64, hash, csv, random, text) — `docs/STDLIB.md` |
+| `stdlib/` | biblioteka standardowa `Std.*` (20 modułów: json, toml, regex, time, path, os, net, base64, hash, csv, random, text, gzip, unicode, uni, args, log, sh, suse, test) — `docs/STDLIB.md` |
 | `scripts/` | skrypty w Z# (`bootstrap`, `fixpoint`, `stage3`, `core_status`, `lib`, `tests/`) oraz `Linux-Distributions/{install,remove}.sh` |
 | `docs/` | `SPEC.md` (0.4), `AST.md`, `BOOTSTRAP.md`, `STDLIB.md` |
 
