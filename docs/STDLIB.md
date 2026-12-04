@@ -1,6 +1,6 @@
 # Biblioteka standardowa Z# (`Std.*`) — M5
 
-Minimalistyczna: tylko to, czego potrzebują narzędzia i skrypty. Dwanaście modułów, zero zależności zewnętrznych.
+Minimalistyczna: tylko to, czego potrzebują narzędzia i skrypty. Dwadzieścia modułów, zero zależności zewnętrznych (HTTPS wymaga `libssl` w systemie).
 Import: `import Std.Json;` — nazwa modułu w kodzie to ostatni segment (`Json.decode(...)`).
 
 | Moduł | Plik | Zakres |
@@ -11,11 +11,12 @@ Import: `import Std.Json;` — nazwa modułu w kodzie to ostatni segment (`Json.
 | `Std.Time` | `stdlib/time.zsharp` | zegar, kalendarz, ISO 8601, `strftime`/`strptime`, czasy trwania |
 | `Std.Path` | `stdlib/path.zsharp` | ścieżki POSIX (czysty tekst) |
 | `Std.Os` | `stdlib/os.zsharp` | system: środowisko, pliki, procesy, `which` |
-| `Std.Net` | `stdlib/net.zsharp` | TCP/UDP/DNS, URL, klient i serwer HTTP/1.1 (HTTPS przez `curl`) |
+| `Std.Net` | `stdlib/net.zsharp` | TCP/UDP/DNS, URL, klient HTTP/1.1 i **HTTPS (TLS)**, serwer HTTP (jedno- i współbieżny), bajtowe sockety |
 | `Std.Base64` | `stdlib/base64.zsharp` | Base64 (standardowy i URL-safe), bajty, hex |
 | `Std.Hash` | `stdlib/hash.zsharp` | SHA-256, SHA-1, MD5, HMAC-SHA256, CRC-32, Adler-32, FNV-1a |
 | `Std.Csv` | `stdlib/csv.zsharp` | CSV (RFC 4180): `parse`, `parseHeader`, `encode`, `encodeHeader` |
 | `Std.Random` | `stdlib/random.zsharp` | deterministyczny generator `Rng` (xorshift128), `uuid4`, `shuffle`, `sample` |
+| `Std.Uni` | `stdlib/uni.zsharp` | pełny Unicode (UCD 15.0): NFC/NFD, fold, kategorie, collation z dostrojeniem `pl` (backendy natywne) |
 | `Std.Text` | `stdlib/text.zsharp` | `format` (interpolacja `{klucz}`), wielkość liter, `slug`, `wrap`, `truncate`, `levenshtein` … |
 
 Gdzie leży kod: stage0 (Rust) wkompilowuje `stdlib/*.zsharp` w binarkę i przy imporcie rozpakowuje je do `~/.cache/z-sharp/`;
@@ -25,8 +26,9 @@ i w kodzie natywnym — sprawdza to `scripts/tests/run_all.zsharp --native`.
 ## Prymitywy systemowe (wbudowane moduły)
 Std.* stoi na małym zestawie prymitywów obecnych w interpreterze **i** w runtime C (`runtime/native/zs_rt.c`):
 `System.{setEnv,unsetEnv,environ,cwd,chdir,pid,hostname,nowNanos,monotonic,sleep,localOffset,bytes,fromBytes}`,
-`File.{stat,rename,realpath,chmod,symlink,readlink}`, `Directory.remove`, oraz moduł `Socket`
-(`tcpConnect, tcpListen, accept, read, write, close, setTimeout, udpBind, sendTo, recvFrom, resolve, localAddr, peerAddr`).
+`File.{stat,rename,realpath,chmod,symlink,readlink}`, `Directory.remove`, moduł `Socket`
+(`tcpConnect, tlsConnect, tcpListen, accept, read, readBytes, write, writeBytes, close, setTimeout, udpBind, sendTo, recvFrom, resolve, localAddr, peerAddr`),
+moduły współbieżności `Task` i `Channel` (`docs/CONCURRENCY.md`) oraz `Ucd` (tablice Unicode; używa go `Std.Uni`).
 Moduł `Socket` jest surowy; zwykły kod używa `Std.Net`.
 
 ## Std.Json
@@ -64,15 +66,18 @@ run, exec, shell, which`. `run` zbiera `["status","stdout","stderr"]`, `exec` dz
 ## Std.Net
 TCP: `connect, listen, accept, read, readAll, write, close, setTimeout, localAddr, peerAddr`; UDP: `udpBind, sendTo, recvFrom`; DNS: `resolve`.
 URL: `parseUrl, urlEncode, urlDecode, buildQuery, parseQuery`.
-HTTP: `request($metoda, $url, $opcje)`, `get`, `post`, `put`, `delete` → `["status","reason","headers","body","url"]`
-(przekierowania, `Content-Length`, `chunked`, `json => wartość`, nagłówki z kluczami małymi literami).
-Serwer: `serve($host, $port, $handler, $maxŻądań = 0)`, `readRequest`, `response($status, $nagłówki, $treść)`; `$handler($req)` zwraca tekst albo `response(...)`.
+HTTP/HTTPS: `request($metoda, $url, $opcje)`, `get`, `post`, `put`, `delete` → `["status","reason","headers","body","url","binary"]`
+(przekierowania, `Content-Length`, `chunked`, `json => wartość`, `"binary" => true` — ciało jako tablica bajtów, nagłówki z kluczami małymi literami).
+TLS: `connectTls($host, $port = 443, $ms)` albo `https://` w `request`; bajty: `readBytes($h, $max)`, `writeBytes($h, $bajty)`, `readAllBytes($h)`.
+Serwer: `serve($host, $port, $handler, $maxŻądań = 0)` (jedno połączenie naraz) i **`serveConcurrent`** (zadanie na połączenie, wymaga `Task`), `readRequest`, `response($status, $nagłówki, $treść)`; `$handler($req)` zwraca tekst albo `response(...)`.
 
 ### Ograniczenia sieci (świadome)
-* **HTTPS przez zewnętrzne `curl`** (musi być w PATH; weryfikacja certyfikatu i proxy ze środowiska; treść żądania ≤ 100 kB). Własnego TLS brak.
-* Dane są tekstem UTF-8; treści binarne nie są bezpieczne (nieprawidłowe sekwencje zamieniane na U+FFFD). `Socket.read` dobiera brakujące bajty
-  niepełnego znaku na końcu porcji, więc wielobajtowe znaki nie są uszkadzane na granicy odczytu.
-* Serwer jest jednowątkowy i obsługuje jedno żądanie na połączenie (`Connection: close`).
+* **TLS tylko po stronie klienta**: `libssl` ładowany przez `dlopen` (OpenSSL 3, `libssl.so.3`), weryfikacja łańcucha certyfikatów z systemowego magazynu i nazwy hosta, SNI;
+  brak wyłączania weryfikacji, brak certyfikatów klienta i ALPN. Serwer (`serve`, `serveConcurrent`) działa bez TLS.
+* `Socket.read`/`write`/`readAll` operują na tekście UTF-8 (nieprawidłowe sekwencje zamieniane na U+FFFD; brakujące bajty niepełnego znaku na końcu porcji są dobierane).
+  Dane binarne: `readBytes/writeBytes/readAllBytes` albo `"binary" => true` w `request`.
+* `serve` jest jednowątkowy i obsługuje jedno żądanie na połączenie (`Connection: close`); `serveConcurrent` obsługuje wiele połączeń naraz (zadania kooperacyjne).
+* Sockety (`Socket.*`) działają w `zsc`/`zzc`; cele `zst` ich nie mają.
 
 ## Testy
 `tests/std/*.zsharp` + `*.out` (złote wyniki z interpretera, powtarzane na backendzie C: `scripts/tests/run_all.zsharp --native --filter=tests/std/`),
@@ -107,10 +112,15 @@ Uwaga: `substr` działa na bajtach, więc moduł iteruje po `chars()`, gdy tekst
 
 
 ## Std.Gzip
-`compress($bajty, $poziom = 6)` → tablica bajtów (gzip; poziom 0 = stored), `decompress`, `decompressText`, `deflate/inflate/inflateText` (surowy deflate), `zlibCompress/zlibDecompress/zlibDecompressText`, `isGzip`, `compressFile/decompressFile`. Kompresja: LZ77 + stałe kody Huffmana (bez dynamicznych); dekompresja obsługuje wszystkie typy bloków i wieloczłonowe gzip. Wymaga `File.readBytes/writeBytes` dla plików. Dane binarne = tablice bajtów (`System.fromBytes` jest UTF-8 z utratą).
+`compress($bajty, $poziom = 6)` → tablica bajtów (gzip; poziom 0 = stored), `decompress`, `decompressText`, `deflate/inflate/inflateText` (surowy deflate), `zlibCompress/zlibDecompress/zlibDecompressText`, `isGzip`, `compressFile/decompressFile`. Kompresja: LZ77 + Huffman — dla każdego wejścia wybierany jest najmniejszy z bloków dynamicznego (kody ≤ 15 bitów), stałego i stored (zgodne z zlib); dekompresja obsługuje wszystkie typy bloków i wieloczłonowe gzip. Wymaga `File.readBytes/writeBytes` dla plików. Dane binarne = tablice bajtów (`System.fromBytes` jest UTF-8 z utratą).
 
 ## Std.Unicode
-`codepoints`, `fromCodepoints`, `length`, `reverse`, `charAt`, `upper/lower/swapcase/title/capitalize/fold/equalsFold`, `upperCp/lowerCp`, `isLetter/isUpper/isLower/isDigit/isSpace/isPunct/isAlnum/isMark`, `category`, `width`, `padLeft/padRight`. Proste mapowania 1:1 (łacina, greka, cyrylica, ormiański, pełna szerokość); brak normalizacji NFC/NFD, reguł językowych i pełnych tablic Unicode. Wbudowane `upper/lower/ord` pozostają ASCII/bajtowe.
+`codepoints`, `fromCodepoints`, `length`, `reverse`, `charAt`, `upper/lower/swapcase/title/capitalize/fold/equalsFold`, `upperCp/lowerCp`, `isLetter/isUpper/isLower/isDigit/isSpace/isPunct/isAlnum/isMark`, `category`, `width`, `padLeft/padRight`. Proste mapowania 1:1 (łacina, greka, cyrylica, ormiański, pełna szerokość); brak normalizacji NFC/NFD, reguł językowych i pełnych tablic Unicode. Czysty Z# (każdy backend). Wbudowane `upper/lower/ord` w backendach natywnych są UTF-8 (proste odwzorowania 1:1); pełna normalizacja i collation: `Std.Uni`.
+
+## Std.Uni (backendy natywne)
+Tablice UCD 15.0 w runtime (`scripts/gen-unicode-tables.py`). `normalize($s, "NFC"|"NFD")` / `nfc` / `nfd` / `isNormalized` (z hangulem), `upper/lower/fold` (proste 1:1; `fold("ß")` → `ss`),
+`category($cp)` (np. `"Lu"`, `"Mn"`), `combining($cp)`, `version()`. Collation (uproszczone UCA, 3 poziomy: litery bazowe → akcenty → wielkość): `sortKey`, `compare($a, $b, $locale = "root")`, `sort($lista, $locale)`;
+`"pl"`: ą ć ę ł ń ó ś ź ż są osobnymi literami po swoich odpowiednikach (a < ą < b). Bez pełnej tablicy DUCET: inne języki zachowują się jak `root`; NFKC/NFKD nie są dostępne.
 
 ## Std.Sh — obserwacja plików
 `snapshot($ścieżki)`, `changed($stara, $nowa)`, `watch($ścieżki, $fn, $okresMs = 500, $maxRuns = 0)`: polling czasu modyfikacji i rozmiaru (rozdzielczość mtime 1 s); `$fn($zmienione)` zwracające `false` kończy obserwację.
