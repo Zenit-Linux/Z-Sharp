@@ -216,9 +216,15 @@ class Lexer {
         $this->bump();
         $buf = "";
         $parts = [];
+        $run = -1;   # początek odcinka zwykłych znaków (doklejany hurtem — doklejanie znak po znaku było kwadratowe pamięciowo)
         while (true) {
             if ($this->pos >= $this->n) { $this->fail("niezamknięty literał tekstowy", $line, $col); }
             $c = $this->bump();
+            if ($c !== $q && $c !== "\\" && !($c === "{" && $q === "\"" && $this->pos < $this->n && substr($this->src, $this->pos, 1) === "$")) {
+                if ($run < 0) { $run = $this->pos - strlen($c); }
+                continue;
+            }
+            if ($run >= 0) { $buf .= substr($this->src, $run, $this->pos - 1 - $run); $run = -1; }
             if ($c === $q) { break; }
             if ($c === "{" && $q === "\"" && $this->pos < $this->n && substr($this->src, $this->pos, 1) === "$") {
                 if ($buf !== "") { $parts[] = $buf; $buf = ""; }
