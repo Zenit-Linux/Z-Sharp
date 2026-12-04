@@ -12,7 +12,8 @@ import Std.Hash;
  *   zlibCompress($data) / zlibDecompress($z) / zlibDecompressText($z)
  *   isGzip($data)                    — czy zaczyna się od sygnatury 1f 8b
  *   compressFile($in, $out = null)   — zapisuje $in.gz (File.readBytes/File.writeBytes); decompressFile($in, $out = null)
- * Kompresja: LZ77 (okno 32 KiB, kandydat z tablicy skrótów 3-bajtowych) + stałe kody Huffmana (BTYPE=01);
+ * Kompresja: LZ77 (okno 32 KiB, kandydat z tablicy skrótów 3-bajtowych) + Huffman: dla każdego wejścia wybierany jest
+ * najmniejszy z bloków dynamicznego (BTYPE=10, kody ograniczone do 15 bitów), stałego (01) i stored (00);
  * dekompresja obsługuje wszystkie typy bloków (stored, stałe, dynamiczne), więc czyta też pliki z gzip/zlib.
  * $level: 0 = bloki stored (bez kompresji), >= 1 = LZ77 + Huffman.
  * Błędy (uszkodzone dane, zła suma) zgłaszają Exception z komunikatem po polsku.
@@ -90,18 +91,147 @@ func storedBlocks($b) {
     return $w->out;
 }
 
+# ── kody Huffmana o ograniczonej długości (metoda: Huffman + naprawa nierówności Krafta) ──
+# Zwraca tablicę długości kodów (0 = symbol nieużyty). Kod jest ZAWSZE zupełny (suma Krafta = 1): przy 0 lub 1 użytym
+# symbolu dopełnia go sztucznymi kodami długości 1, bo część dekoderów odrzuca kody niezupełne.
+func huffLengths($freq, $maxBits) {
+    $n = count($freq);
+    $lens = [];
+    for ($i = 0; $i < $n; $i++) { $lens[] = 0; }
+    $syms = [];
+    for ($i = 0; $i < $n; $i++) { if ($freq[$i] > 0) { $syms[] = $i; } }
+    $m = count($syms);
+    if ($m <= 1) {
+        $first = $m === 1 ? $syms[0] : 0;
+        $lens[$first] = 1;
+        $other = $first === 0 ? 1 : 0;
+        $lens[$other] = 1;
+        return $lens;
+    }
+    $w = [];
+    $par = [];
+    $active = [];
+    for ($i = 0; $i < $m; $i++) { $w[] = $freq[$syms[$i]]; $par[] = -1; $active[] = $i; }
+    while (count($active) > 1) {
+        $ia = 0;
+        for ($i = 1; $i < count($active); $i++) { if ($w[$active[$i]] < $w[$active[$ia]]) { $ia = $i; } }
+        $ib = $ia === 0 ? 1 : 0;
+        for ($i = 0; $i < count($active); $i++) { if ($i !== $ia && $w[$active[$i]] < $w[$active[$ib]]) { $ib = $i; } }
+        $x = $active[$ia];
+        $y = $active[$ib];
+        $w[] = $w[$x] + $w[$y];
+        $par[] = -1;
+        $id = count($w) - 1;
+        $par[$x] = $id;
+        $par[$y] = $id;
+        $rest = [];
+        for ($i = 0; $i < count($active); $i++) { if ($i !== $ia && $i !== $ib) { $rest[] = $active[$i]; } }
+        $rest[] = $id;
+        $active = $rest;
+    }
+    $dep = [];
+    $maxd = 0;
+    for ($k = 0; $k < $m; $k++) {
+        $d = 0;
+        $c = $k;
+        while ($par[$c] >= 0) { $c = $par[$c]; $d++; }
+        $dep[] = $d;
+        if ($d > $maxd) { $maxd = $d; }
+    }
+    if ($maxd > $maxBits) {
+        $limit = 1 << $maxBits;
+        $kraft = 0;
+        for ($k = 0; $k < $m; $k++) {
+            if ($dep[$k] > $maxBits) { $dep[$k] = $maxBits; }
+            $kraft += 1 << ($maxBits - $dep[$k]);
+        }
+        while ($kraft > $limit) {                       # nadmiar: wydłuż kod najrzadszego symbolu, który jeszcze może urosnąć
+            $best = -1;
+            for ($k = 0; $k < $m; $k++) {
+                if ($dep[$k] >= $maxBits) { continue; }
+                if ($best < 0 || $w[$k] < $w[$best] || ($w[$k] === $w[$best] && $dep[$k] > $dep[$best])) { $best = $k; }
+            }
+            if ($best < 0) { return null; }
+            $kraft -= 1 << ($maxBits - $dep[$best] - 1);
+            $dep[$best]++;
+        }
+        while ($kraft < $limit) {                       # luz: skróć kod najczęstszego symbolu, jeśli mieści się w limicie
+            $best = -1;
+            for ($k = 0; $k < $m; $k++) {
+                if ($dep[$k] <= 1) { continue; }
+                $gain = 1 << ($maxBits - $dep[$k]);
+                if ($kraft + $gain > $limit) { continue; }
+                if ($best < 0 || $w[$k] > $w[$best]) { $best = $k; }
+            }
+            if ($best < 0) { break; }
+            $kraft += 1 << ($maxBits - $dep[$best]);
+            $dep[$best]--;
+        }
+        if ($kraft !== $limit) { return null; }
+    }
+    for ($k = 0; $k < $m; $k++) { $lens[$syms[$k]] = $dep[$k]; }
+    return $lens;
+}
+
+# kanoniczne kody z długości (RFC 1951 §3.2.2)
+func canonCodes($lens) {
+    $maxL = 0;
+    foreach ($lens as $l) { if ($l > $maxL) { $maxL = $l; } }
+    $cnt = [];
+    for ($i = 0; $i <= $maxL; $i++) { $cnt[] = 0; }
+    foreach ($lens as $l) { if ($l > 0) { $cnt[$l]++; } }
+    $next = [0];
+    $code = 0;
+    for ($b = 1; $b <= $maxL; $b++) { $code = ($code + $cnt[$b - 1]) << 1; $next[] = $code; }
+    $codes = [];
+    foreach ($lens as $l) {
+        if ($l > 0) { $codes[] = $next[$l]; $next[$l]++; } else { $codes[] = 0; }
+    }
+    return $codes;
+}
+
+# lista symboli długości kodów w kodowaniu RLE (16/17/18): [symbol, bity dodatkowe, wartość dodatkowa]
+func rleLengths($seq) {
+    $o = [];
+    $n = count($seq);
+    $i = 0;
+    while ($i < $n) {
+        $v = $seq[$i];
+        $run = 1;
+        while ($i + $run < $n && $seq[$i + $run] === $v) { $run++; }
+        if ($v === 0 && $run >= 3) {
+            if ($run >= 11) { $r = $run > 138 ? 138 : $run; $o[] = [18, 7, $r - 11]; $i += $r; }
+            else { $o[] = [17, 3, $run - 3]; $i += $run; }
+            continue;
+        }
+        $o[] = [$v, 0, 0];
+        $i++;
+        $k = 0;
+        while ($i + $k < $n && $seq[$i + $k] === $v) { $k++; }
+        while ($k >= 3) { $r = $k > 6 ? 6 : $k; $o[] = [16, 2, $r - 3]; $i += $r; $k -= $r; }
+    }
+    return $o;
+}
+
+func fixedLitLen($sym) { return $sym < 144 ? 8 : ($sym < 256 ? 9 : ($sym < 280 ? 7 : 8)); }
+
 ##
  * Surowy DEFLATE: tablica bajtów wejściowych -> tablica bajtów skompresowanych.
+ * Poziom >= 1: LZ77 -> tokeny; blok jest wybierany z trzech wariantów jako najmniejszy: dynamiczny Huffman (BTYPE=10),
+ * stały (BTYPE=01) albo stored (BTYPE=00). Całe wejście to jeden blok.
 ##
 func deflateBytes($b, $level = 6) {
     if ($level <= 0) { return storedBlocks($b); }
-    $w = new BitWriter();
     $n = count($b);
-    $w->put(1, 1);
-    $w->put(1, 2);
+    # 1. LZ77 -> tokeny (tl = długość dopasowania albo 0 dla literału, tv = bajt albo odległość)
+    $tl = [];
+    $tv = [];
+    $lf = [];
+    for ($i = 0; $i < 286; $i++) { $lf[] = 0; }
+    $df = [];
+    for ($i = 0; $i < 30; $i++) { $df[] = 0; }
     $head = [];
     $i = 0;
-    $maxChain = $level >= 6 ? 1 : 0;
     while ($i < $n) {
         $bestLen = 0;
         $bestDist = 0;
@@ -120,13 +250,12 @@ func deflateBytes($b, $level = 6) {
         if ($bestLen >= 3) {
             $lc = 28;
             while (Tbl.LBASE[$lc] > $bestLen) { $lc--; }
-            putLit($w, 257 + $lc);
-            if (Tbl.LEXT[$lc] > 0) { $w->put($bestLen - Tbl.LBASE[$lc], Tbl.LEXT[$lc]); }
             $dc = 29;
             while (Tbl.DBASE[$dc] > $bestDist) { $dc--; }
-            $w->code($dc, 5);
-            if (Tbl.DEXT[$dc] > 0) { $w->put($bestDist - Tbl.DBASE[$dc], Tbl.DEXT[$dc]); }
-            # zaindeksuj pominięte pozycje (lepsze trafienia w kolejnych krokach)
+            $lf[257 + $lc]++;
+            $df[$dc]++;
+            $tl[] = $bestLen;
+            $tv[] = $bestDist;
             $j = $i + 1;
             $end = $i + $bestLen;
             while ($j < $end && $j + 2 < $n) {
@@ -135,9 +264,96 @@ func deflateBytes($b, $level = 6) {
             }
             $i = $end;
         } else {
-            putLit($w, $b[$i]);
+            $lf[$b[$i]]++;
+            $tl[] = 0;
+            $tv[] = $b[$i];
             $i++;
         }
+    }
+    $lf[256] = 1;
+    $nt = count($tl);
+    # 2. koszty: stały vs dynamiczny (w bitach)
+    $extra = 0;
+    for ($k = 0; $k < $nt; $k++) {
+        if ($tl[$k] > 0) {
+            $lc = 28; while (Tbl.LBASE[$lc] > $tl[$k]) { $lc--; }
+            $dc = 29; while (Tbl.DBASE[$dc] > $tv[$k]) { $dc--; }
+            $extra += Tbl.LEXT[$lc] + Tbl.DEXT[$dc];
+        }
+    }
+    $costFixed = 3 + $extra;
+    for ($s = 0; $s < 286; $s++) { if ($lf[$s] > 0) { $costFixed += $lf[$s] * fixedLitLen($s); } }
+    for ($s = 0; $s < 30; $s++) { $costFixed += $df[$s] * 5; }
+    $ll = huffLengths($lf, 15);
+    $dl = huffLengths($df, 15);
+    $costDyn = -1;
+    if ($ll !== null && $dl !== null) {
+        $hlit = 286;
+        while ($hlit > 257 && $ll[$hlit - 1] === 0) { $hlit--; }
+        $hdist = 30;
+        while ($hdist > 1 && $dl[$hdist - 1] === 0) { $hdist--; }
+        $seq = [];
+        for ($s = 0; $s < $hlit; $s++) { $seq[] = $ll[$s]; }
+        for ($s = 0; $s < $hdist; $s++) { $seq[] = $dl[$s]; }
+        $rle = rleLengths($seq);
+        $cf = [];
+        for ($s = 0; $s < 19; $s++) { $cf[] = 0; }
+        foreach ($rle as $r) { $cf[$r[0]]++; }
+        $cl = huffLengths($cf, 7);
+        if ($cl !== null) {
+            $hclen = 19;
+            while ($hclen > 4 && $cl[Tbl.CLORDER[$hclen - 1]] === 0) { $hclen--; }
+            $costDyn = 3 + 14 + 3 * $hclen + $extra;
+            foreach ($rle as $r) { $costDyn += $cl[$r[0]] + $r[1]; }
+            for ($s = 0; $s < 286; $s++) { $costDyn += $lf[$s] * $ll[$s]; }
+            for ($s = 0; $s < 30; $s++) { $costDyn += $df[$s] * $dl[$s]; }
+        }
+    }
+    $blocks = 1;
+    $rem = $n;
+    while ($rem > 65535) { $rem -= 65535; $blocks++; }
+    $costStored = 8 * ($n + 5 * $blocks);
+    $w = new BitWriter();
+    if ($costStored <= $costFixed && ($costDyn < 0 || $costStored <= $costDyn)) { return storedBlocks($b); }
+    if ($costDyn >= 0 && $costDyn < $costFixed) {
+        # 3a. blok dynamiczny
+        $lcodes = canonCodes($ll);
+        $dcodes = canonCodes($dl);
+        $ccodes = canonCodes($cl);
+        $w->put(1, 1);
+        $w->put(2, 2);
+        $w->put($hlit - 257, 5);
+        $w->put($hdist - 1, 5);
+        $w->put($hclen - 4, 4);
+        for ($s = 0; $s < $hclen; $s++) { $w->put($cl[Tbl.CLORDER[$s]], 3); }
+        foreach ($rle as $r) {
+            $w->code($ccodes[$r[0]], $cl[$r[0]]);
+            if ($r[1] > 0) { $w->put($r[2], $r[1]); }
+        }
+        for ($k = 0; $k < $nt; $k++) {
+            if ($tl[$k] === 0) { $w->code($lcodes[$tv[$k]], $ll[$tv[$k]]); continue; }
+            $lc = 28; while (Tbl.LBASE[$lc] > $tl[$k]) { $lc--; }
+            $dc = 29; while (Tbl.DBASE[$dc] > $tv[$k]) { $dc--; }
+            $w->code($lcodes[257 + $lc], $ll[257 + $lc]);
+            if (Tbl.LEXT[$lc] > 0) { $w->put($tl[$k] - Tbl.LBASE[$lc], Tbl.LEXT[$lc]); }
+            $w->code($dcodes[$dc], $dl[$dc]);
+            if (Tbl.DEXT[$dc] > 0) { $w->put($tv[$k] - Tbl.DBASE[$dc], Tbl.DEXT[$dc]); }
+        }
+        $w->code($lcodes[256], $ll[256]);
+        $w->flush();
+        return $w->out;
+    }
+    # 3b. blok o stałych kodach
+    $w->put(1, 1);
+    $w->put(1, 2);
+    for ($k = 0; $k < $nt; $k++) {
+        if ($tl[$k] === 0) { putLit($w, $tv[$k]); continue; }
+        $lc = 28; while (Tbl.LBASE[$lc] > $tl[$k]) { $lc--; }
+        $dc = 29; while (Tbl.DBASE[$dc] > $tv[$k]) { $dc--; }
+        putLit($w, 257 + $lc);
+        if (Tbl.LEXT[$lc] > 0) { $w->put($tl[$k] - Tbl.LBASE[$lc], Tbl.LEXT[$lc]); }
+        $w->code($dc, 5);
+        if (Tbl.DEXT[$dc] > 0) { $w->put($tv[$k] - Tbl.DBASE[$dc], Tbl.DEXT[$dc]); }
     }
     putLit($w, 256);
     $w->flush();
