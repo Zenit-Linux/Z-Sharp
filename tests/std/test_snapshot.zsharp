@@ -1,0 +1,13 @@
+import Std.Test;
+import Std.Os;
+
+$dir = Os.mkdtemp("zs-snap-");
+echo Test.snapshot("a", ["x" => 1, "y" => [1, 2]], $dir);          # tworzy wzorzec
+echo Test.snapshot("a", ["x" => 1, "y" => [1, 2]], $dir);          # zgodny
+$m = Test.throws(fn() => Test.snapshot("a", ["x" => 2], $dir), "migawka a");
+echo strlen($m) > 0 ? "różnica wykryta" : "?";
+Os.setEnv("ZTEST_UPDATE", "1");
+echo Test.snapshot("a", ["x" => 2], $dir);                         # aktualizacja
+Os.setEnv("ZTEST_UPDATE", "0");
+echo Test.snapshot("a", ["x" => 2], $dir);
+Os.removeAll($dir);
