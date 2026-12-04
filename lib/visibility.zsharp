@@ -118,12 +118,16 @@ func check($ast) {
         foreach ($c[7] as $p) {
             $vis = count($p) > 5 ? $p[5] : "public";
             $members[$p[2]] = $vis;
-            $vp->byName[$p[2]][] = [$c[2], $vis];
+            $bn = $vp->byName[$p[2]] ?? [];
+            $bn[] = [$c[2], $vis];
+            $vp->byName[$p[2]] = $bn;
         }
         foreach ($c[9] as $m) {
             $vis = count($m) > 5 ? $m[5] : "public";
             $members[$m[2][2]] = $vis;
-            $vp->byName[$m[2][2]][] = [$c[2], $vis];
+            $bn = $vp->byName[$m[2][2]] ?? [];
+            $bn[] = [$c[2], $vis];
+            $vp->byName[$m[2][2]] = $bn;
         }
         $vp->classes[$c[2]] = ["parent" => $c[3], "members" => $members];
     }
