@@ -45,9 +45,13 @@ typedef struct { char *cur, *end; ZmChunk *chunks; ZmLarge *large; uint32_t next
 static char *zm_base, *zm_lim; static uint32_t *zm_pgl; static size_t zm_npages, zm_top;
 static ZmChunk *zm_freel[ZM_MAXRUN + 1]; static size_t zm_free_pages;
 static ZmArena *zm_ar; static uint32_t zm_cap;
+static ZmArena zm_a0;   /* arena poziomu 0 (trwała) — wspólna dla wszystkich zadań (każde zadanie ma własny stos aren 1..n) */
+#define ZM_AR(l) ((l) == 0 ? &zm_a0 : &zm_ar[(l)])
 uint32_t zs_depth; static uint32_t zm_tgt;
 static int zm_inited, zm_stats_on;
 static uint64_t zm_n_alloc, zm_b_alloc, zm_b_prom, zm_n_prom, zm_b_rel, zm_n_frames, zm_live, zm_peak, zm_n_unwind;
+static void zs_task_wait_fd(int fd, short events);
+struct NetHfwd;
 static void zm_oom(void) { fputs("zs: brak pamięci\n", stderr); exit(1); }
 static void zm_init(void) {
     if (zm_inited) return; zm_inited = 1;
@@ -97,7 +101,7 @@ static void *zm_slow(ZmArena *A, uint32_t level, size_t n) {
 static inline void *zm_alloc_at(uint32_t level, size_t n, int zero) {
     if (!zm_inited) zm_init();
     n = (n + 15) & ~(size_t)15; if (!n) n = 16;
-    ZmArena *A = &zm_ar[level]; void *p;
+    ZmArena *A = ZM_AR(level); void *p;
     zm_n_alloc++; zm_b_alloc += n; A->used += n; zm_live += n; if (zm_live > zm_peak) zm_peak = zm_live;
     if (n <= ZM_LARGE && (uintptr_t)A->cur + n <= (uintptr_t)A->end) { p = A->cur; A->cur += n; } else p = zm_slow(A, level, n);
     if (zero) memset(p, 0, n);
@@ -106,7 +110,7 @@ static inline void *zm_alloc_at(uint32_t level, size_t n, int zero) {
 static inline void *zm_alloc(size_t n, int atomic) { return zm_alloc_at(zm_tgt, n, !atomic); }
 static void zm_free(void *p) {                      /* jawne zwolnienie dużego bufora (małe żyją do końca areny) */
     if (!p || zm_in(p)) return;
-    ZmLarge *L = (ZmLarge *)p - 1; ZmArena *A = &zm_ar[L->level];
+    ZmLarge *L = (ZmLarge *)p - 1; ZmArena *A = ZM_AR(L->level);
     if (L->prev) L->prev->next = L->next; else A->large = L->next;
     if (L->next) L->next->prev = L->prev;
     A->used -= L->size; zm_live -= L->size; free(L);
@@ -134,7 +138,7 @@ static void zm_wpush(V *s) {
 static ZStr *zm_str_to(ZStr *s, uint32_t L) {
     uint32_t lv = zm_level(s); if (lv <= L) return s;
     if (!zm_in(s)) {                                  /* duży napis: zmiana właściciela zamiast kopiowania */
-        ZmLarge *h = (ZmLarge *)s - 1; ZmArena *A = &zm_ar[lv], *B = &zm_ar[L];
+        ZmLarge *h = (ZmLarge *)s - 1; ZmArena *A = ZM_AR(lv), *B = ZM_AR(L);
         if (h->prev) h->prev->next = h->next; else A->large = h->next;
         if (h->next) h->next->prev = h->prev;
         A->used -= h->size; zm_live -= h->size; B->used += h->size; zm_live += h->size;
@@ -701,7 +705,6 @@ V b_floatval(V v) {
     if (v.tag == ZS_STR) { int64_t n; const char *p = trimmed(v.u.s, &n); char *t = xmalloc((size_t)n + 1); memcpy(t, p, (size_t)n); t[n] = 0; char *e; double f = strtod(t, &e); int ok = n > 0 && *e == 0; free(t); return zv_float(ok ? f : 0.0); }
     return zv_float(0.0);
 }
-V b_ord(V v) { ZStr *s = need_s(v, "ord", 1); if (!s->len) zs_die("ord: pusty tekst"); return zv_int((unsigned char)s->d[0]); }
 static void utf8_put(Buf *b, uint32_t c) {
     char t[4]; int n;
     if (c < 0x80) { t[0] = (char)c; n = 1; } else if (c < 0x800) { t[0] = (char)(0xC0 | c >> 6); t[1] = (char)(0x80 | (c & 63)); n = 2; }
@@ -709,6 +712,139 @@ static void utf8_put(Buf *b, uint32_t c) {
     else { t[0] = (char)(0xF0 | c >> 18); t[1] = (char)(0x80 | ((c >> 12) & 63)); t[2] = (char)(0x80 | ((c >> 6) & 63)); t[3] = (char)(0x80 | (c & 63)); n = 4; }
     bput(b, t, (size_t)n);
 }
+/* ───────── Unicode: wielkość liter (1:1), normalizacja NFC/NFD, klasy łączące, kategorie ─────────
+ * Tablice: zs_unicode.inc (generowane z Unicode Character Database, scripts/gen-unicode-tables.py).
+ * Odwzorowania wieloznakowe (np. ß -> SS) są pomijane: upper/lower zmieniają tylko znaki o prostym odpowiedniku 1:1.
+ * Nieprawidłowy UTF-8 jest kopiowany bez zmian. */
+#include "zs_unicode.inc"
+static int uc_dec(const unsigned char *s, int64_t n, int64_t i, uint32_t *cp) {   /* zwraca długość sekwencji lub 0 gdy błędna */
+    unsigned c = s[i];
+    if (c < 0x80) { *cp = c; return 1; }
+    int l = c >= 0xF0 && c < 0xF5 ? 4 : c >= 0xE0 ? 3 : c >= 0xC2 && c < 0xE0 ? 2 : 0;
+    if (c >= 0xF5 || !l || i + l > n) return 0;
+    uint32_t v = c & (0xFF >> (l + 1));
+    for (int k = 1; k < l; k++) { if ((s[i + k] & 0xC0) != 0x80) return 0; v = (v << 6) | (s[i + k] & 0x3F); }
+    if ((l == 3 && v < 0x800) || (l == 4 && (v < 0x10000 || v > 0x10FFFF)) || (v >= 0xD800 && v < 0xE000)) return 0;
+    *cp = v; return l;
+}
+static uint32_t uc_map(const uint32_t (*t)[4], int n, uint32_t cp) {
+    int lo = 0, hi = n - 1;
+    while (lo <= hi) {
+        int m = (lo + hi) / 2;
+        if (cp < t[m][0]) hi = m - 1; else if (cp > t[m][1]) lo = m + 1;
+        else return ((cp - t[m][0]) % t[m][3] == 0) ? (uint32_t)(cp + t[m][2]) : cp;
+    }
+    return cp;
+}
+static V uc_case(V v, const uint32_t (*t)[4], int n, const char *fn) {
+    ZStr *s = need_s(v, fn, 1); const unsigned char *d = (const unsigned char *)s->d; Buf b = {0};
+    for (int64_t i = 0; i < s->len;) {
+        uint32_t cp; int l = uc_dec(d, s->len, i, &cp);
+        if (!l) { char ch = (char)d[i++]; bput(&b, &ch, 1); continue; }
+        if (l == 1) { if (t == UC_UPPER ? (cp >= 'a' && cp <= 'z') : (cp >= 'A' && cp <= 'Z')) cp ^= 0x20; utf8_put(&b, cp); i++; continue; }
+        utf8_put(&b, uc_map(t, n, cp)); i += l;
+    }
+    return bval(&b);
+}
+V b_upper(V v) { return uc_case(v, UC_UPPER, UC_UPPER_N, "upper"); }
+V b_lower(V v) { return uc_case(v, UC_LOWER, UC_LOWER_N, "lower"); }
+V b_ord(V v) { ZStr *s = need_s(v, "ord", 1); if (!s->len) zs_die("ord: pusty tekst"); uint32_t cp; if (uc_dec((const unsigned char *)s->d, s->len, 0, &cp)) return zv_int(cp); return zv_int((unsigned char)s->d[0]); }
+V m_Ucd_upper(V v) { return uc_case(v, UC_UPPER, UC_UPPER_N, "Ucd.upper"); }
+V m_Ucd_lower(V v) { return uc_case(v, UC_LOWER, UC_LOWER_N, "Ucd.lower"); }
+V m_Ucd_fold(V v) {
+    ZStr *s = need_s(v, "Ucd.fold", 1); const unsigned char *d = (const unsigned char *)s->d; Buf b = {0};
+    for (int64_t i = 0; i < s->len;) {
+        uint32_t cp; int l = uc_dec(d, s->len, i, &cp);
+        if (!l) { char ch = (char)d[i++]; bput(&b, &ch, 1); continue; }
+        if (cp == 0xDF) { bput(&b, "ss", 2); i += l; continue; }
+        utf8_put(&b, l == 1 ? (cp >= 'A' && cp <= 'Z' ? cp + 32 : cp) : uc_map(UC_FOLD, UC_FOLD_N, cp)); i += l;
+    }
+    return bval(&b);
+}
+static int uc_ccc(uint32_t cp) {
+    if (cp < 0x300) return 0;
+    int lo = 0, hi = UC_CCC_N - 1;
+    while (lo <= hi) { int m = (lo + hi) / 2; if (cp < UC_CCC[m][0]) hi = m - 1; else if (cp > UC_CCC[m][1]) lo = m + 1; else return (int)UC_CCC[m][2]; }
+    return 0;
+}
+static int uc_decomp_find(uint32_t cp) {
+    int lo = 0, hi = UC_DECOMP_N - 1;
+    while (lo <= hi) { int m = (lo + hi) / 2; if (cp < UC_DECOMP_IDX[m][0]) hi = m - 1; else if (cp > UC_DECOMP_IDX[m][0]) lo = m + 1; else return m; }
+    return -1;
+}
+typedef struct { uint32_t *a; size_t n, cap; } CpV;
+static void cpv_push(CpV *v, uint32_t c) { if (v->n == v->cap) { v->cap = v->cap ? v->cap * 2 : 64; v->a = xrealloc(v->a, v->cap * sizeof *v->a); } v->a[v->n++] = c; }
+#define UC_SB 0xAC00u
+#define UC_LB 0x1100u
+#define UC_VB 0x1161u
+#define UC_TB 0x11A7u
+static void uc_decomp_cp(CpV *o, uint32_t cp) {
+    if (cp >= UC_SB && cp < UC_SB + 11172) {
+        uint32_t si = cp - UC_SB; cpv_push(o, UC_LB + si / 588); cpv_push(o, UC_VB + (si % 588) / 28); if (si % 28) cpv_push(o, UC_TB + si % 28); return;
+    }
+    int i = cp < 0xC0 ? -1 : uc_decomp_find(cp);
+    if (i < 0) { cpv_push(o, cp); return; }
+    for (uint32_t k = 0; k < UC_DECOMP_IDX[i][2]; k++) uc_decomp_cp(o, UC_DECOMP_DATA[UC_DECOMP_IDX[i][1] + k]);
+}
+static uint32_t uc_comp_pair(uint32_t a, uint32_t b) {
+    if (a >= UC_LB && a < UC_LB + 19 && b >= UC_VB && b < UC_VB + 21) return UC_SB + ((a - UC_LB) * 21 + (b - UC_VB)) * 28;
+    if (a >= UC_SB && a < UC_SB + 11172 && (a - UC_SB) % 28 == 0 && b > UC_TB && b < UC_TB + 28) return a + (b - UC_TB);
+    int lo = 0, hi = UC_COMP_N - 1;
+    while (lo <= hi) {
+        int m = (lo + hi) / 2;
+        if (a < UC_COMP[m][0] || (a == UC_COMP[m][0] && b < UC_COMP[m][1])) hi = m - 1;
+        else if (a > UC_COMP[m][0] || b > UC_COMP[m][1]) lo = m + 1;
+        else return UC_COMP[m][2];
+    }
+    return 0;
+}
+V m_Ucd_normalize(V v, V form) {
+    ZStr *s = need_s(v, "Ucd.normalize", 1), *f = need_s(form, "Ucd.normalize", 2);
+    int comp;
+    if (!strcmp(f->d, "NFC")) comp = 1; else if (!strcmp(f->d, "NFD")) comp = 0;
+    else zs_die("Ucd.normalize: forma %s nieobsługiwana (dostępne: NFC, NFD)", f->d);
+    const unsigned char *d = (const unsigned char *)s->d; CpV o = {0}; Buf b = {0};
+    /* ASCII: szybka ścieżka */
+    int ascii = 1; for (int64_t i = 0; i < s->len; i++) if (d[i] >= 0x80) { ascii = 0; break; }
+    if (ascii) return zv_strn(s->d, s->len);
+    for (int64_t i = 0; i < s->len;) {
+        uint32_t cp; int l = uc_dec(d, s->len, i, &cp);
+        if (!l) { cpv_push(&o, 0x80000000u | d[i]); i++; continue; }          /* bajt spoza UTF-8: znacznik */
+        uc_decomp_cp(&o, cp); i += l;
+    }
+    for (size_t i = 1; i < o.n; i++) {                                           /* porządek kanoniczny (stabilny wstawiany) */
+        if (o.a[i] & 0x80000000u) continue;
+        int c = uc_ccc(o.a[i]); if (!c) continue;
+        size_t j = i;
+        while (j > 0 && !(o.a[j - 1] & 0x80000000u) && uc_ccc(o.a[j - 1]) > c) { uint32_t t = o.a[j]; o.a[j] = o.a[j - 1]; o.a[j - 1] = t; j--; }
+    }
+    if (comp && o.n) {
+        size_t w = 0, st = (size_t)-1; int lastc = 0;
+        for (size_t i = 0; i < o.n; i++) {
+            uint32_t c = o.a[i];
+            if (c & 0x80000000u) { o.a[w++] = c; st = (size_t)-1; lastc = 0; continue; }
+            int cc = uc_ccc(c);
+            if (st != (size_t)-1) {
+                uint32_t p = uc_comp_pair(o.a[st], c);
+                if (p && (lastc < cc || (lastc == 0 && w - 1 == st))) { o.a[st] = p; continue; }
+            }
+            if (cc == 0) { st = w; lastc = 0; } else lastc = cc;
+            o.a[w++] = c;
+        }
+        o.n = w;
+    }
+    for (size_t i = 0; i < o.n; i++) { if (o.a[i] & 0x80000000u) { char ch = (char)(o.a[i] & 0xFF); bput(&b, &ch, 1); } else utf8_put(&b, o.a[i]); }
+    free(o.a);
+    return bval(&b);
+}
+V m_Ucd_combining(V cp) { return zv_int(uc_ccc((uint32_t)need_i(cp, "Ucd.combining", 1))); }
+V m_Ucd_category(V cp) {
+    int64_t c = need_i(cp, "Ucd.category", 1); if (c < 0 || c > 0x10FFFF) return zv_str("Cn");
+    int lo = 0, hi = UC_CAT_N - 1, r = 0;
+    while (lo <= hi) { int m = (lo + hi) / 2; if ((uint32_t)c >= UC_CAT[m][0]) { r = m; lo = m + 1; } else hi = m - 1; }
+    return zv_str(UC_CATNAMES[UC_CAT[r][1]]);
+}
+V m_Ucd_version(void) { return zv_str(UC_VERSION); }
 V b_chr(V v) { int64_t n = need_i(v, "chr", 1); Buf b = {0}; if (n >= 0 && n < 0x110000 && !(n >= 0xD800 && n < 0xE000)) utf8_put(&b, (uint32_t)n); return bval(&b); }
 V b_trim(V v) { int64_t n; const char *p = trimmed(need_s(v, "trim", 1), &n); return zv_strn(p, n); }
 static const char *memfind(const char *h, int64_t hn, const char *n, int64_t nn) {
@@ -741,8 +877,6 @@ V b_range(V a, V b) {
 V b_keys(V a) { ZArr *x = need_a(a, "keys", 1); V r = zv_arr_new(x->n); for (int64_t i = 0; i < x->n; i++) zv_append(r, x->keys[i]); return r; }
 V b_values(V a) { ZArr *x = need_a(a, "values", 1); V r = zv_arr_new(x->n); for (int64_t i = 0; i < x->n; i++) zv_append(r, zv_dup(x->vals[i])); return r; }
 V b_has_key(V a, V k) { ZArr *x = need_a(a, "has_key", 1); return zv_bool(arr_find(x, norm_key(k)) >= 0); }
-V b_upper(V v) { ZStr *s = need_s(v, "upper", 1); V r = zv_strn(s->d, s->len); for (int64_t i = 0; i < s->len; i++) if (r.u.s->d[i] >= 'a' && r.u.s->d[i] <= 'z') r.u.s->d[i] -= 32; return r; }
-V b_lower(V v) { ZStr *s = need_s(v, "lower", 1); V r = zv_strn(s->d, s->len); for (int64_t i = 0; i < s->len; i++) if (r.u.s->d[i] >= 'A' && r.u.s->d[i] <= 'Z') r.u.s->d[i] += 32; return r; }
 V b_replace(V a, V f, V t) {
     ZStr *s = need_s(a, "replace", 1), *x = need_s(f, "replace", 2), *y = need_s(t, "replace", 3); Buf b = {0};
     if (x->len == 0) { bput(&b, s->d, (size_t)s->len); return bval(&b); }
@@ -1029,8 +1163,10 @@ V m_System_stdinRead(V n) {
     ssize_t r; do { r = read(0, buf, (size_t)m); } while (r < 0 && errno == EINTR);
     V s = zv_strn(buf, r > 0 ? (size_t)r : 0); free(buf); return s;
 }
+static int ts_try_sleep(int64_t ms);
 V m_System_sleep(V ms) {
     int64_t m = need_i(ms, "System.sleep", 1); fflush(stdout);
+    if (ts_try_sleep(m)) return zv_null();
     if (m > 0) { struct timespec t = { (time_t)(m / 1000), (long)(m % 1000) * 1000000L }; while (nanosleep(&t, &t) && errno == EINTR) {} }
     return zv_null();
 }
@@ -1049,11 +1185,13 @@ V m_File_readlink(V p) { ZStr *s = need_s(p, "File.readlink", 1); char b[4096]; 
 V m_Directory_remove(V p) { ZStr *s = need_s(p, "Directory.remove", 1); if (rmdir(s->d)) io_die(s->d, errno); return zv_null(); }
 
 /* ── sieć: uchwyty = kolejne liczby całkowite → deskryptory ── */
-typedef struct { int fd; int kind; /* 1 tcp, 2 listener, 3 udp */ } NetH;
+typedef struct { int fd; int kind; /* 1 tcp, 2 listener, 3 udp */ void *ssl; /* TLS (libssl przez dlopen) albo NULL */ } NetH;
 static NetH *g_nh; static int64_t g_nn, g_ncap;
+static ssize_t net_recv(NetH *x, void *buf, size_t n); static ssize_t net_recv_all(NetH *x, char *buf, size_t n);
+static ssize_t net_send(NetH *x, const void *buf, size_t n); static int net_pending(NetH *x); static void tls_close(void *ssl);
 static int64_t net_add(int fd, int kind) {
     if (g_nn == g_ncap) { g_ncap = g_ncap ? g_ncap * 2 : 16; g_nh = xrealloc(g_nh, sizeof(NetH) * (size_t)g_ncap); }
-    g_nh[g_nn].fd = fd; g_nh[g_nn].kind = kind; g_nn++; return g_nn;   /* uchwyt = indeks + 1 */
+    g_nh[g_nn].fd = fd; g_nh[g_nn].kind = kind; g_nh[g_nn].ssl = NULL; g_nn++; return g_nn;   /* uchwyt = indeks + 1 */
 }
 static NetH *net_get(V h, const char *f) {
     int64_t i = need_i(h, f, 1);
@@ -1105,6 +1243,7 @@ V m_Socket_tcpListen(V h, V p) {
 V m_Socket_accept(V h) {
     NetH *l = net_get(h, "Socket.accept"); if (l->kind != 2) zs_die("Socket.accept: to nie jest gniazdo nasłuchujące");
     struct sockaddr_storage sa; socklen_t sl = sizeof sa; int fd;
+    zs_task_wait_fd(l->fd, POLLIN);
     do { fd = accept(l->fd, (struct sockaddr *)&sa, &sl); } while (fd < 0 && errno == EINTR);
     if (fd < 0) zs_die("Socket.accept: %s", strerror(errno));
     int one = 1; setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one);
@@ -1115,14 +1254,15 @@ V m_Socket_read(V h, V m) {
     NetH *x = net_get(h, "Socket.read"); int64_t max = need_i(m, "Socket.read", 2); if (max < 1) max = 1; if (max > (1 << 24)) max = 1 << 24;
     if (x->kind != 1) zs_die("Socket.read: to nie jest połączenie TCP");
     char *buf = xmalloc((size_t)max + 4); ssize_t n;
-    do { n = recv(x->fd, buf, (size_t)max, 0); } while (n < 0 && errno == EINTR);
+    if (!net_pending(x)) zs_task_wait_fd(x->fd, POLLIN);
+    do { n = net_recv(x, buf, (size_t)max); } while (n < 0 && errno == EINTR);
     if (n < 0) { int e = errno; free(buf); if (e == EAGAIN || e == EWOULDBLOCK) return zv_null(); zs_die("Socket.read: %s", strerror(e)); }
     /* niepełna sekwencja UTF-8 na końcu porcji: dobierz brakujące bajty, żeby znak nie został uszkodzony */
     for (int back = 1; back <= 3 && back <= n; back++) {
         unsigned char c = (unsigned char)buf[n - back];
         if ((c & 0xC0) == 0x80) continue;
         int need = c >= 0xF0 ? 4 : c >= 0xE0 ? 3 : c >= 0xC0 ? 2 : 1;
-        if (need > back) { ssize_t got = recv(x->fd, buf + n, (size_t)(need - back), MSG_WAITALL); if (got > 0) n += got; }
+        if (need > back) { ssize_t got = net_recv_all(x, buf + n, (size_t)(need - back)); if (got > 0) n += got; }
         break;
     }
     V r = utf8_lossy(buf, n); free(buf); return r;
@@ -1130,7 +1270,7 @@ V m_Socket_read(V h, V m) {
 V m_Socket_write(V h, V d) {
     NetH *x = net_get(h, "Socket.write"); V t = to_text(d); if (x->kind != 1) zs_die("Socket.write: to nie jest połączenie TCP");
     int64_t off = 0; while (off < t.u.s->len) {
-        ssize_t n = send(x->fd, t.u.s->d + off, (size_t)(t.u.s->len - off), MSG_NOSIGNAL);
+        ssize_t n = net_send(x, t.u.s->d + off, (size_t)(t.u.s->len - off));
         if (n < 0) { if (errno == EINTR) continue; zs_die("Socket.write: %s", strerror(errno)); }
         off += n;
     }
@@ -1138,6 +1278,7 @@ V m_Socket_write(V h, V d) {
 }
 V m_Socket_close(V h) {
     int64_t i = need_i(h, "Socket.close", 1); if (i < 1 || i > g_nn || g_nh[i - 1].fd < 0) return zv_null();
+    if (g_nh[i - 1].ssl) { tls_close(g_nh[i - 1].ssl); g_nh[i - 1].ssl = NULL; }
     if (g_nh[i - 1].kind == 1) shutdown(g_nh[i - 1].fd, SHUT_RDWR);
     close(g_nh[i - 1].fd); g_nh[i - 1].fd = -1; return zv_null();
 }
@@ -1223,3 +1364,301 @@ const char *zs_llvm_triple(void) { return zl_h ? zl_triple() : 0; }
 const char *zs_llvm_error(void) { return zl_h ? zl_error() : "libzsllvm nie jest załadowana"; }
 const char *zs_llvm_emit(const char *ll, const char *triple, int64_t level, int64_t kind, const char *out) { return zl_h ? zl_emit(ll, triple, level, kind, out) : "libzsllvm nie jest załadowana"; }
 int64_t zs_llvm_jit(const char *ll, const char *rtobj, const char *args) { return zl_h ? zl_jit(ll, rtobj, args) : -100; }
+
+/* ───────── Zadania i kanały: współbieżność kooperacyjna (jeden wątek systemowy) ─────────
+ * Zadanie = własny stos C (ucontext) + własny stos aren ZAMM (poziomy 1..n); arena poziomu 0 (trwała) jest wspólna.
+ * Wartości przechodzą między zadaniami wyłącznie jako trwałe (poziom 0): argumenty/wynik zadania i elementy kanałów
+ * są kopiowane głęboko do areny 0 (nie są zwalniane przed końcem programu). Przełączenie następuje tylko w
+ * Task.await/yield/sleep, Channel.send/recv oraz przy czekaniu na gniazdo (Socket.accept/read) — nigdy w środku
+ * zwykłego kodu, więc nie ma wyścigów danych. Task.* obsługuje tylko backend natywny (zsc/zzc). */
+#include <ucontext.h>
+enum { TS_FREE, TS_RUN, TS_WAIT, TS_DONE, TS_FAIL };
+enum { WK_NONE, WK_TIMER, WK_FD, WK_TASK, WK_RECV, WK_SEND, WK_SENDACK };
+typedef struct ZChan { V *q; int64_t head, n, cap, taken, sent; int closed; } ZChan;
+typedef struct ZTask {
+    int64_t id; int st; ucontext_t ctx; char *stk; size_t stk_sz;
+    ZmArena *ar; uint32_t cap, depth, tgt; ZsHandler *h; V cur_exc; int64_t line;
+    V fn, args, result, exc;
+    int wk, wfd, wready, dead, cancel; short wev; int64_t wake_ns, wid, wticket; ZChan *wch;
+} ZTask;
+#define TS_TASK_TAG ((int64_t)1 << 40)
+#define TS_CHAN_TAG ((int64_t)1 << 41)
+#define TS_STACK ((size_t)1 << 20)
+static ZTask **g_tk; static int64_t g_ntk, g_tkcap; static ZTask g_main_t, *g_cur_t;
+static ZChan **g_ch; static int64_t g_nch, g_chcap;
+static V (*g_callfn)(V, V); static int64_t g_tlive;
+void zs_task_register(V (*fn)(V, V)) { g_callfn = fn; }
+static int64_t ts_now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (int64_t)t.tv_sec * 1000000000LL + t.tv_nsec; }
+static void ts_init(void) {
+    if (g_cur_t) return;
+    if (!zm_inited) zm_init();
+    g_tkcap = 16; g_tk = calloc((size_t)g_tkcap, sizeof *g_tk); if (!g_tk) zm_oom();
+    g_main_t.id = 0; g_main_t.st = TS_RUN; g_tk[0] = &g_main_t; g_ntk = 1; g_cur_t = &g_main_t;
+}
+static V ts_persist(V v) {
+    if (v.tag >= ZS_STR) { if (v.tag == ZS_OBJ) v.u.p = obj_canon(v.u.p); if (zm_level(v.u.p) > 0) v = zm_prom(v, 0); }
+    return v;
+}
+static void ts_save(ZTask *t) { t->ar = zm_ar; t->cap = zm_cap; t->depth = zs_depth; t->tgt = zm_tgt; t->h = zs_h; t->cur_exc = zs_cur_exc; t->line = zs_line; }
+static void ts_load(ZTask *t) { zm_ar = t->ar; zm_cap = t->cap; zs_depth = t->depth; zm_tgt = t->tgt; zs_h = t->h; zs_cur_exc = t->cur_exc; zs_line = t->line; }
+static void ts_switch(ZTask *to) {
+    ZTask *from = g_cur_t; if (to == from) return;
+    ts_save(from); g_cur_t = to; ts_load(to);
+    swapcontext(&from->ctx, &to->ctx);
+}
+static void ts_reap(void) {
+    for (int64_t i = 1; i < g_ntk; i++) {
+        ZTask *t = g_tk[i];
+        if (t && (t->st == TS_DONE || t->st == TS_FAIL) && t != g_cur_t && t->stk) {
+            for (uint32_t d = 1; d < t->cap; d++) if (t->ar[d].chunks || t->ar[d].large) zm_release(&t->ar[d]);
+            munmap(t->stk, t->stk_sz); t->stk = NULL; free(t->ar); t->ar = NULL;
+        }
+    }
+}
+static int ts_ready(ZTask *t, int64_t now) {
+    if (t->st == TS_RUN) return 1;
+    if (t->st != TS_WAIT) return 0;
+    if (t->dead || t->cancel) return 1;
+    switch (t->wk) {
+        case WK_TIMER: return now >= t->wake_ns;
+        case WK_FD: return t->wready || (t->wake_ns && now >= t->wake_ns);
+        case WK_TASK: { ZTask *o = g_tk[t->wid]; return o->st == TS_DONE || o->st == TS_FAIL; }
+        case WK_RECV: return t->wch->n > 0 || t->wch->closed;
+        case WK_SEND: return t->wch->closed || (t->wch->cap > 0 ? t->wch->n < t->wch->cap : t->wch->n == 0);
+        case WK_SENDACK: return t->wch->taken >= t->wticket || t->wch->closed;
+        default: return 1;
+    }
+}
+/* bieżące zadanie już ustawiło st (TS_RUN dla yield, TS_WAIT + wk dla czekania); wybiera następne gotowe i przełącza;
+ * wraca, gdy bieżące zadanie jest znów gotowe */
+static void ts_block(void) {
+    ZTask *me = g_cur_t;
+    for (;;) {
+        ts_reap();
+        int64_t now = ts_now();
+        for (int64_t k = 1; k <= g_ntk; k++) {
+            ZTask *t = g_tk[(me->id + k) % g_ntk];
+            if (t && ts_ready(t, now)) { t->st = TS_RUN; t->wk = WK_NONE; t->wready = 0; if (t != me) ts_switch(t); return; }
+        }
+        struct pollfd *pf = malloc(sizeof *pf * (size_t)(g_ntk + 1)); ZTask **who = malloc(sizeof *who * (size_t)(g_ntk + 1)); int np = 0; int64_t next = 0;
+        for (int64_t i = 0; i < g_ntk; i++) {
+            ZTask *t = g_tk[i]; if (!t || t->st != TS_WAIT) continue;
+            if (t->wk == WK_FD) { pf[np].fd = t->wfd; pf[np].events = t->wev; pf[np].revents = 0; who[np++] = t; }
+            if ((t->wk == WK_TIMER || t->wk == WK_FD) && t->wake_ns && (next == 0 || t->wake_ns < next)) next = t->wake_ns;
+        }
+        if (np == 0 && next == 0) {                      /* zakleszczenie: nikt nie może się obudzić */
+            free(pf); free(who);
+            if (g_main_t.st == TS_WAIT) { g_main_t.dead = 1; continue; }
+            fputs("zs: zakleszczenie zadań\n", stderr); exit(1);
+        }
+        int to = next ? (int)((next - now + 999999) / 1000000) : -1; if (next && next <= now) to = 0;
+        int r = poll(pf, (nfds_t)np, to);
+        if (r > 0) for (int i = 0; i < np; i++) if (pf[i].revents) who[i]->wready = 1;
+        free(pf); free(who);
+    }
+}
+static void ts_check(void) {         /* po powrocie z ts_block: martwy punkt / anulowanie */
+    ZTask *me = g_cur_t;
+    if (me->dead) { me->dead = 0; zs_die("Task: zakleszczenie — wszystkie zadania czekają"); }
+    if (me->cancel) { me->cancel = 0; V e = zv_exc_new(0, zv_str("Task: anulowano")); zs_reraise(e); }
+}
+static void ts_wait(int wk) { g_cur_t->st = TS_WAIT; g_cur_t->wk = wk; ts_block(); ts_check(); }
+static void ts_entry(void) {
+    ZTask *t = g_cur_t; ZsHandler h; volatile int ok = 0;
+    zs_try_push(&h);
+    if (setjmp(h.jb) == 0) {
+        if (t->cancel) { t->cancel = 0; V e = zv_exc_new(0, zv_str("Task: anulowano")); zs_reraise(e); }
+        V r = g_callfn(t->fn, t->args); t->result = ts_persist(r); ok = 1; zs_h = h.prev;
+    } else { t->exc = ts_persist(zs_cur_exc); ok = 0; }
+    t->st = ok ? TS_DONE : TS_FAIL; g_tlive--;
+    ts_block(); abort();
+}
+static int is_task_h(V h) { return h.tag == ZS_INT && (h.u.i & TS_TASK_TAG) && (h.u.i & ~TS_TASK_TAG) < g_ntk; }
+static ZTask *task_of(V h, const char *f) {
+    if (!is_task_h(h)) zs_die("%s: to nie jest uchwyt zadania", f);
+    return g_tk[h.u.i & ~TS_TASK_TAG];
+}
+V m_Task_spawn(V fn, V args) {
+    ts_init();
+    if (fn.tag != ZS_FN && fn.tag != ZS_STR) zs_die("Task.spawn: pierwszy argument ma być funkcją lub nazwą funkcji, jest %s", zv_tn(fn));
+    if (!g_callfn) zs_die("Task.spawn: brak dyspozytora wywołań (program nie używa wartości wywoływalnych)");
+    if (args.tag == ZS_NULL) args = zv_arr_new(0); else if (args.tag != ZS_ARRAY) zs_die("Task.spawn: argumenty mają być tablicą");
+    ZTask *t = calloc(1, sizeof *t); if (!t) zm_oom();
+    if (g_ntk == g_tkcap) { g_tkcap *= 2; g_tk = realloc(g_tk, (size_t)g_tkcap * sizeof *g_tk); if (!g_tk) zm_oom(); }
+    t->id = g_ntk; g_tk[g_ntk++] = t;
+    t->fn = ts_persist(fn); t->args = ts_persist(args);
+    t->stk_sz = TS_STACK; t->stk = mmap(NULL, t->stk_sz, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_STACK, -1, 0);
+    if (t->stk == MAP_FAILED) zs_die("Task.spawn: brak pamięci na stos zadania");
+    t->cap = 64; t->ar = calloc(t->cap, sizeof *t->ar); if (!t->ar) zm_oom();
+    getcontext(&t->ctx); t->ctx.uc_stack.ss_sp = t->stk; t->ctx.uc_stack.ss_size = t->stk_sz; t->ctx.uc_link = NULL;
+    makecontext(&t->ctx, ts_entry, 0);
+    t->st = TS_RUN; g_tlive++;
+    return zv_int(TS_TASK_TAG | t->id);
+}
+V m_Task_await(V h) {
+    if (!is_task_h(h)) return h;                 /* await na zwykłej wartości = tożsamość (zgodność z dotychczasowym `await`) */
+    ZTask *t = task_of(h, "Task.await");
+    while (t->st != TS_DONE && t->st != TS_FAIL) { g_cur_t->wid = t->id; ts_wait(WK_TASK); }
+    if (t->st == TS_FAIL) zs_reraise(t->exc);
+    return zv_dup(t->result);
+}
+V m_Task_yield(void) { ts_init(); if (g_tlive > 0 || g_cur_t != &g_main_t) { g_cur_t->st = TS_RUN; ts_block(); ts_check(); } return zv_null(); }
+static int ts_try_sleep(int64_t ms) {
+    if (!g_cur_t || (g_tlive == 0 && g_cur_t == &g_main_t)) return 0;
+    if (ms < 0) ms = 0; g_cur_t->wake_ns = ts_now() + ms * 1000000LL; ts_wait(WK_TIMER); g_cur_t->wake_ns = 0; return 1;
+}
+V m_Task_sleep(V ms) {
+    ts_init(); int64_t m = need_i(ms, "Task.sleep", 1);
+    if (!ts_try_sleep(m)) { fflush(stdout); if (m > 0) { struct timespec t = { (time_t)(m / 1000), (long)(m % 1000) * 1000000L }; while (nanosleep(&t, &t) && errno == EINTR) {} } }
+    return zv_null();
+}
+V m_Task_id(void) { ts_init(); return zv_int(g_cur_t->id); }
+V m_Task_done(V h) { ts_init(); ZTask *t = task_of(h, "Task.done"); return zv_bool(t->st == TS_DONE || t->st == TS_FAIL); }
+V m_Task_count(void) { return zv_int(g_tlive); }
+V m_Task_cancel(V h) { ts_init(); ZTask *t = task_of(h, "Task.cancel"); if (t->st == TS_DONE || t->st == TS_FAIL) return zv_bool(0); t->cancel = 1; return zv_bool(1); }
+/* oczekiwanie na gotowość deskryptora (wołane przed blokującym accept/recv): bez innych zadań — bez zmian (blokuje jak dotąd) */
+static void zs_task_wait_fd(int fd, short events) {
+    if (!g_cur_t || (g_tlive == 0 && g_cur_t == &g_main_t)) return;
+    struct pollfd pf = { fd, events, 0 }; if (poll(&pf, 1, 0) > 0) return;
+    struct timeval tv; socklen_t tl = sizeof tv; int64_t tmo = 0;
+    if (getsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, &tl) == 0) tmo = (int64_t)tv.tv_sec * 1000 + tv.tv_usec / 1000;
+    ZTask *me = g_cur_t; me->wfd = fd; me->wev = events; me->wready = 0; me->wake_ns = tmo > 0 ? ts_now() + tmo * 1000000LL : 0;
+    ts_wait(WK_FD); me->wake_ns = 0;
+}
+static ZChan *chan_of(V h, const char *f) {
+    if (h.tag != ZS_INT || !(h.u.i & TS_CHAN_TAG) || (h.u.i & ~TS_CHAN_TAG) >= g_nch) zs_die("%s: to nie jest uchwyt kanału", f);
+    return g_ch[h.u.i & ~TS_CHAN_TAG];
+}
+V m_Channel_make(V cap) {
+    ts_init(); int64_t c = need_i(cap, "Channel.make", 1); if (c < 0) c = 0; if (c > (1 << 24)) zs_die("Channel.make: pojemność zbyt duża");
+    ZChan *q = calloc(1, sizeof *q); if (!q) zm_oom();
+    q->cap = c; q->q = calloc((size_t)(c > 0 ? c : 1), sizeof(V)); if (!q->q) zm_oom();
+    if (g_nch == g_chcap) { g_chcap = g_chcap ? g_chcap * 2 : 16; g_ch = realloc(g_ch, (size_t)g_chcap * sizeof *g_ch); if (!g_ch) zm_oom(); }
+    g_ch[g_nch] = q; return zv_int(TS_CHAN_TAG | g_nch++);
+}
+static void chan_push(ZChan *c, V v) {
+    int64_t room = c->cap > 0 ? c->cap : 1;
+    c->q[(c->head + c->n) % room] = ts_persist(v); c->n++; c->sent++;
+}
+V m_Channel_send(V h, V v) {
+    ts_init(); ZChan *c = chan_of(h, "Channel.send");
+    for (;;) {
+        if (c->closed) zs_die("Channel.send: kanał jest zamknięty");
+        if (c->cap > 0 ? c->n < c->cap : c->n == 0) break;
+        g_cur_t->wch = c; ts_wait(WK_SEND);
+    }
+    chan_push(c, v);
+    if (c->cap == 0) { g_cur_t->wch = c; g_cur_t->wticket = c->sent; while (c->taken < c->sent && !c->closed) ts_wait(WK_SENDACK); }
+    return zv_null();
+}
+static V chan_pop(ZChan *c) {
+    int64_t room = c->cap > 0 ? c->cap : 1; V v = c->q[c->head]; c->head = (c->head + 1) % room; c->n--; c->taken++; return v;
+}
+V m_Channel_recv(V h) {
+    ts_init(); ZChan *c = chan_of(h, "Channel.recv");
+    while (c->n == 0) { if (c->closed) return zv_null(); g_cur_t->wch = c; ts_wait(WK_RECV); }
+    return zv_dup(chan_pop(c));
+}
+V m_Channel_tryRecv(V h) {
+    ts_init(); ZChan *c = chan_of(h, "Channel.tryRecv");
+    V r = zv_arr_new(2);
+    if (c->n == 0) { arr_put(r.u.a, zv_int(0), zv_bool(0)); arr_put(r.u.a, zv_int(1), zv_null()); return r; }
+    arr_put(r.u.a, zv_int(0), zv_bool(1)); arr_put(r.u.a, zv_int(1), zv_dup(chan_pop(c))); return r;
+}
+V m_Channel_close(V h) { ts_init(); chan_of(h, "Channel.close")->closed = 1; return zv_null(); }
+V m_Channel_len(V h) { ts_init(); return zv_int(chan_of(h, "Channel.len")->n); }
+V m_Channel_isClosed(V h) { ts_init(); return zv_bool(chan_of(h, "Channel.isClosed")->closed); }
+
+/* ───────── TLS (klient): libssl ładowane przez dlopen (bez nagłówków OpenSSL), weryfikacja łańcucha i nazwy hosta ───────── */
+#include <dlfcn.h>
+static struct {
+    int tried; void *h;
+    void *(*TLS_client_method)(void); void *(*SSL_CTX_new)(void *); void (*SSL_CTX_free)(void *); int (*SSL_CTX_set_default_verify_paths)(void *);
+    void (*SSL_CTX_set_verify)(void *, int, void *); void *(*SSL_new)(void *); void (*SSL_free)(void *); int (*SSL_set_fd)(void *, int);
+    int (*SSL_connect)(void *); int (*SSL_read)(void *, void *, int); int (*SSL_write)(void *, const void *, int); int (*SSL_shutdown)(void *);
+    long (*SSL_ctrl)(void *, int, long, void *); int (*SSL_set1_host)(void *, const char *); int (*SSL_get_error)(void *, int); int (*SSL_pending)(const void *);
+    long (*SSL_get_verify_result)(const void *); unsigned long (*ERR_get_error)(void); void (*ERR_error_string_n)(unsigned long, char *, size_t);
+    void *ctx;
+} g_tls;
+static int tls_load(void) {
+    if (g_tls.tried) return g_tls.h != NULL;
+    g_tls.tried = 1;
+    const char *names[] = { "libssl.so.3", "libssl.so", "libssl.so.1.1", NULL };
+    for (int i = 0; names[i] && !g_tls.h; i++) g_tls.h = dlopen(names[i], RTLD_NOW | RTLD_GLOBAL);
+    if (!g_tls.h) return 0;
+#define LS(n) *(void **)&g_tls.n = dlsym(g_tls.h, #n); if (!g_tls.n) { g_tls.h = NULL; return 0; }
+    LS(TLS_client_method) LS(SSL_CTX_new) LS(SSL_CTX_free) LS(SSL_CTX_set_default_verify_paths) LS(SSL_CTX_set_verify) LS(SSL_new) LS(SSL_free) LS(SSL_set_fd)
+    LS(SSL_connect) LS(SSL_read) LS(SSL_write) LS(SSL_shutdown) LS(SSL_ctrl) LS(SSL_set1_host) LS(SSL_get_error) LS(SSL_pending) LS(SSL_get_verify_result)
+#undef LS
+    void *ec = dlopen("libcrypto.so.3", RTLD_NOW | RTLD_GLOBAL); if (!ec) ec = dlopen("libcrypto.so", RTLD_NOW | RTLD_GLOBAL);
+    if (ec) { *(void **)&g_tls.ERR_get_error = dlsym(ec, "ERR_get_error"); *(void **)&g_tls.ERR_error_string_n = dlsym(ec, "ERR_error_string_n"); }
+    g_tls.ctx = g_tls.SSL_CTX_new(g_tls.TLS_client_method());
+    if (!g_tls.ctx) { g_tls.h = NULL; return 0; }
+    g_tls.SSL_CTX_set_default_verify_paths(g_tls.ctx);
+    g_tls.SSL_CTX_set_verify(g_tls.ctx, 1 /* SSL_VERIFY_PEER */, NULL);
+    return 1;
+}
+static void tls_close(void *ssl) { g_tls.SSL_shutdown(ssl); g_tls.SSL_free(ssl); }
+static int net_pending(NetH *x) { return x->ssl && g_tls.SSL_pending(x->ssl) > 0; }
+static ssize_t net_recv(NetH *x, void *buf, size_t n) {
+    if (!x->ssl) return recv(x->fd, buf, n, 0);
+    int r = g_tls.SSL_read(x->ssl, buf, (int)(n > 0x40000000 ? 0x40000000 : n));
+    if (r > 0) return r;
+    int e = g_tls.SSL_get_error(x->ssl, r);
+    if (e == 6 /* SSL_ERROR_ZERO_RETURN */) return 0;
+    if (e == 2 || e == 3) { errno = EAGAIN; return -1; }                         /* timeout (SO_RCVTIMEO) */
+    if (e == 5 /* SSL_ERROR_SYSCALL */ && errno == 0) return 0;                  /* zamknięcie bez close_notify */
+    if (errno == EINTR) return -1;
+    if (errno == 0) errno = EIO;
+    return -1;
+}
+static ssize_t net_recv_all(NetH *x, char *buf, size_t n) { size_t got = 0; while (got < n) { ssize_t r = net_recv(x, buf + got, n - got); if (r <= 0) break; got += (size_t)r; } return (ssize_t)got; }
+static ssize_t net_send(NetH *x, const void *buf, size_t n) {
+    if (!x->ssl) return send(x->fd, buf, n, MSG_NOSIGNAL);
+    int r = g_tls.SSL_write(x->ssl, buf, (int)(n > 0x40000000 ? 0x40000000 : n));
+    if (r > 0) return r;
+    errno = errno ? errno : EIO; return -1;
+}
+V m_Socket_tlsConnect(V h, V p, V ms) {
+    ZStr *host = need_s(h, "Socket.tlsConnect", 1);
+    if (!tls_load()) zs_die("Socket.tlsConnect: brak biblioteki libssl (zainstaluj OpenSSL 3: libssl.so.3)");
+    V th = m_Socket_tcpConnect(h, p, ms); NetH *x = net_get(th, "Socket.tlsConnect");
+    void *ssl = g_tls.SSL_new(g_tls.ctx);
+    if (!ssl) { m_Socket_close(th); zs_die("Socket.tlsConnect: SSL_new nie powiodło się"); }
+    g_tls.SSL_set_fd(ssl, x->fd);
+    g_tls.SSL_ctrl(ssl, 55 /* SSL_CTRL_SET_TLSEXT_HOSTNAME */, 0 /* host_name */, (void *)host->d);
+    g_tls.SSL_set1_host(ssl, host->d);
+    int64_t tmo = need_i(ms, "Socket.tlsConnect", 3);
+    if (tmo > 0) set_tmo(x->fd, tmo);
+    errno = 0; int r = g_tls.SSL_connect(ssl);
+    if (r != 1) {
+        char msg[256] = "uzgodnienie TLS nie powiodło się"; int e = g_tls.SSL_get_error(ssl, r);
+        long vr = g_tls.SSL_get_verify_result(ssl);
+        if (g_tls.ERR_get_error && g_tls.ERR_error_string_n) { unsigned long ue = g_tls.ERR_get_error(); if (ue) g_tls.ERR_error_string_n(ue, msg, sizeof msg); }
+        g_tls.SSL_free(ssl); m_Socket_close(th);
+        zs_die("Socket.tlsConnect %s:%lld: %s (SSL_get_error=%d, verify=%ld)", host->d, (long long)need_i(p, "Socket.tlsConnect", 2), msg, e, vr);
+    }
+    x->ssl = ssl; return th;
+}
+V m_Socket_readBytes(V h, V m) {
+    NetH *x = net_get(h, "Socket.readBytes"); int64_t max = need_i(m, "Socket.readBytes", 2); if (max < 1) max = 1; if (max > (1 << 24)) max = 1 << 24;
+    if (x->kind != 1) zs_die("Socket.readBytes: to nie jest połączenie TCP");
+    unsigned char *buf = xmalloc((size_t)max); ssize_t n;
+    if (!net_pending(x)) zs_task_wait_fd(x->fd, POLLIN);
+    do { n = net_recv(x, buf, (size_t)max); } while (n < 0 && errno == EINTR);
+    if (n < 0) { int e = errno; free(buf); if (e == EAGAIN || e == EWOULDBLOCK) return zv_null(); zs_die("Socket.readBytes: %s", strerror(e)); }
+    V r = zv_arr_new(n); for (ssize_t i = 0; i < n; i++) zv_append(r, zv_int(buf[i]));
+    free(buf); return r;
+}
+V m_Socket_writeBytes(V h, V d) {
+    NetH *x = net_get(h, "Socket.writeBytes"); if (x->kind != 1) zs_die("Socket.writeBytes: to nie jest połączenie TCP");
+    if (d.tag != ZS_ARRAY) zs_die("Socket.writeBytes: drugi argument ma być tablicą bajtów, jest %s", zv_tn(d));
+    ZArr *a = d.u.a; unsigned char *buf = xmalloc((size_t)(a->n ? a->n : 1));
+    for (int64_t i = 0; i < a->n; i++) { V e = a->vals[i]; if (e.tag != ZS_INT || e.u.i < 0 || e.u.i > 255) { free(buf); zs_die("Socket.writeBytes: element %lld nie jest bajtem (0..255)", (long long)i); } buf[i] = (unsigned char)e.u.i; }
+    int64_t off = 0; while (off < a->n) {
+        ssize_t n = net_send(x, buf + off, (size_t)(a->n - off));
+        if (n < 0) { if (errno == EINTR) continue; int e = errno; free(buf); zs_die("Socket.writeBytes: %s", strerror(e)); }
+        off += n;
+    }
+    free(buf); return zv_null();
+}
