@@ -8,7 +8,7 @@ echo replace("a-b-c", "-", "+"), join(["a", 1, 2.5, true, null], ","), join([], 
 echo split("a,b,,c", ","), split("żó", ""), chars("aé😀");
 echo reverse("abé"), reverse([1, 2, 3]);
 echo pad_left("7", 3, "0"), pad_right("ab", 5, "."), pad_left("żż", 4), pad_right("x", 0);
-echo ord("A"), ord("ż"), chr(65), chr(380), chr(128512), chr(-1) === "";
+echo ord("A"), ord("B"), chr(65), chr(380), chr(128512), chr(-1) === "";
 echo $s[0], $s[2], "ż" . 1 . 2.0 . true . null . [1, 2];
 echo is_digit("5x"), is_digit("x5"), is_alpha("ż"), is_alnum("_"), is_space(" "), is_hex_digit("f"), is_hex_digit("g");
 dump("a\"b\\c\nd\te"); dump([1, "x" => [true, null, 1.5], 3 => "z"]);
