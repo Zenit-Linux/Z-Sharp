@@ -86,14 +86,49 @@ class Lifter {
         return $r;
     }
 
-    # zmienne wolne funkcji: użyte w ciele i domyślnych wartościach, bez parametrów
+    # zmienne lokalne ciała: pierwsze wystąpienie (w kolejności wykonania) jest zapisem — przypisaniem, zmienną foreach/catch;
+    # takie zmienne nie są przechwytywane z otaczającego zasięgu (wcześniej przeciekały jako „wolne” i dawały błąd
+    # „niezdefiniowana zmienna” przy tworzeniu domknięcia, gdy zewnętrznego odpowiednika nie było)
+    func firstWrites($x, $st) {
+        if (!is_array($x)) { return $st; }
+        if (parser.isNode($x)) {
+            $k = $x[0];
+            if ($k === ":Var") { $st["seen"][$x[2]] = true; return $st; }
+            if ($k === ":Closure") { foreach ($this->freeOf($x[2]) as $n) { $st["seen"][$n] = true; } return $st; }
+            if ($k === ":Assign") {
+                $st = $this->firstWrites($x[3], $st);
+                if ($x[2][0] === ":Var") {
+                    $n = $x[2][2];
+                    if (!has_key($st["seen"], $n)) { $st["seen"][$n] = true; $st["loc"][$n] = true; }
+                    return $st;
+                }
+                return $this->firstWrites($x[2], $st);
+            }
+            if ($k === ":Foreach") {
+                $st = $this->firstWrites($x[2], $st);
+                foreach ([$x[3], $x[4]] as $n) {
+                    if ($n !== null && !has_key($st["seen"], $n)) { $st["seen"][$n] = true; $st["loc"][$n] = true; }
+                }
+                return $this->firstWrites($x[5], $st);
+            }
+            if ($k === ":Catch") {
+                if ($x[3] !== null && !has_key($st["seen"], $x[3])) { $st["seen"][$x[3]] = true; $st["loc"][$x[3]] = true; }
+                return $this->firstWrites($x[4], $st);
+            }
+        }
+        foreach ($x as $v) { $st = $this->firstWrites($v, $st); }
+        return $st;
+    }
+
+    # zmienne wolne funkcji: użyte w ciele i domyślnych wartościach, bez parametrów i bez zmiennych lokalnych
     func freeOf($f) {
         $r = $this->names($f[5]);
         foreach ($this->names($f[3]) as $n => $t) { $r[$n] = true; }
         $pn = [];
         foreach ($f[3] as $p) { $pn[$p[2]] = true; }
+        $st = $this->firstWrites($f[5], ["seen" => [], "loc" => []]);
         $out = [];
-        foreach ($r as $n => $t) { if (!has_key($pn, $n)) { $out[] = $n; } }
+        foreach ($r as $n => $t) { if (!has_key($pn, $n) && !has_key($st["loc"], $n)) { $out[] = $n; } }
         return $out;
     }
 
@@ -191,6 +226,11 @@ class Lifter {
         }
         if ($kind === ":Dot" || $kind === ":Prop") {
             if ($spread || $namedArg) { $this->err($line, "argumenty nazwane i rozwinięcie ... niedostępne dla wywołań modułów wbudowanych"); }
+            if ($kind === ":Dot" && $callee[2][0] === ":Name" && $callee[2][2] === "Task" && $callee[3] === "spawn") {
+                # Task.spawn("nazwa", [...]) / Task.spawn($domknięcie): runtime woła dyspozytor zs_call
+                $this->dyn = true;
+                if (count($args) > 0 && $args[0][3][0] === ":Str" && has_key($this->fnp, $args[0][3][2])) { $this->named[$args[0][3][2]] = true; }
+            }
             return $this->plain($x, $vis);
         }
         # wywołanie wartości
