@@ -21,7 +21,7 @@ export function homePage(root: HTMLElement): void {
   root.append(
     h("section", { class: "hero" },
       h("h1", {}, "Z#"),
-      h("p", { class: "lead" }, "Dynamicznie typowany język ogólnego przeznaczenia o składni znajomej z PHP — z własnym interpreterem, kompilatorem natywnym (C/LLVM) i biblioteką standardową."),
+      h("p", { class: "lead" }, "Dynamicznie typowany język ogólnego przeznaczenia o składni znajomej z PHP — z własnym kompilatorem natywnym (LLVM >= 21 i gcc), interpreterem i biblioteką standardową. Wersja 0.2.0."),
       h("div", { class: "cta" },
         h("a", { class: "btn primary", href: href({ page: "docs", doc: "spec", anchor: null }) }, "Specyfikacja"),
         h("a", { class: "btn", href: href({ page: "playground", example: "hello" }) }, "Przykłady"),
@@ -29,10 +29,11 @@ export function homePage(root: HTMLElement): void {
     ),
     h("section", { class: "grid" },
       ...[
-        ["Interpreter i kompilator", "zsi uruchamia kod, zsc kompiluje do natywnego C lub LLVM; zsc skompilowany natywnie kompiluje samego siebie (stage3)."],
+        ["Interpreter i kompilator", "zsc (LLVM >= 21) i zzc (gcc) kompilują do kodu natywnego, zsi uruchamia kod z cache, zst transpiluje do JS/PHP/C++/Rust; zsc kompiluje samego siebie (punkt stały, zweryfikowany na LLVM 21.1.8)."],
         ["Pamięć bez wycieków", "Runtime natywny zwalnia nieosiągalne wartości (M4): programy długo żyjące nie rosną w nieskończoność."],
         ["Idiomatyczny kod", "Domknięcia, funkcje strzałkowe, argumenty nazwane, spread w wywołaniach i literałach tablic, klasy i wyjątki."],
-        ["Biblioteka standardowa", "Json, Toml, Regex, Time, Path, Os i Net (TCP/UDP/HTTP) — jednakowe w interpreterze i w kodzie natywnym."],
+        ["Biblioteka standardowa", "20 modułów: Json, Toml, Regex, Time, Os, Net (TCP/UDP, HTTP i HTTPS z TLS), Gzip, Unicode i Uni (NFC/NFD, sortowanie po polsku) i inne."],
+        ["Współbieżność", "Zadania i kanały (Task, Channel): kooperacyjne przełączanie, serwer HTTP obsługujący wielu klientów naraz, wykrywanie zakleszczeń (zsc/zzc)."],
       ].map(([t, d]) => h("article", { class: "card" }, h("h3", {}, t as string), h("p", {}, d as string))),
     ),
     h("section", {}, h("h2", {}, "Szybki start"), codeBlock(EXAMPLES[0]?.code ?? "")),
