@@ -14,7 +14,9 @@ import Std.Json;
  *   HTTP : request($metoda,$url,$opcje), get, post, put, delete  -> ["status","reason","headers","body","url"]
  *          opcje: ["headers"=>[..], "body"=>tekst, "timeout"=>ms (10000), "redirects"=>max (5), "json"=>wartość (ustawia body + Content-Type)]
  *          serve($host,$port,$handler,$maxZadan=0), readRequest($h), response($status,$headers,$body)
- * Ograniczenia: brak HTTPS/TLS (https:// => wyjątek); dane to tekst UTF-8 (treści binarne nie są bezpieczne);
+ * TLS: connectTls($host,$port,$timeoutMs) / https:// w request (klient; weryfikacja certyfikatu); bajty: readBytes($h,$max), writeBytes($h,$bajty),
+ *      readAllBytes($h); opcja "binary" => true w request daje ciało jako tablicę bajtów. read/write/readAll dalej operują na tekście UTF-8;
+ *      serve/serveConcurrent: tylko HTTP (bez TLS po stronie serwera);
  * klient wysyła `Connection: close`, nagłówki odpowiedzi mają klucze małymi literami.
 ##
 
@@ -22,6 +24,65 @@ func fail($msg) { throw new Exception("Net: " . $msg); }
 
 # ── TCP / UDP / DNS ──
 func connect($host, $port, $timeoutMs = 10000) { return Socket.tcpConnect($host, $port, $timeoutMs); }
+func connectTls($host, $port = 443, $timeoutMs = 10000) { return Socket.tlsConnect($host, $port, $timeoutMs); }
+func readBytes($h, $max = 65536) { return Socket.readBytes($h, $max); }
+func writeBytes($h, $bytes) { return Socket.writeBytes($h, $bytes); }
+
+# czyta bajty do końca połączenia (timeout => wyjątek)
+func readAllBytes($h) {
+    $out = [];
+    while (true) {
+        $c = Socket.readBytes($h, 65536);
+        if ($c === null) { fail("przekroczono czas oczekiwania na dane"); }
+        if (count($c) === 0) { break; }
+        foreach ($c as $b) { $out[] = $b; }
+    }
+    return $out;
+}
+
+# pozycja pierwszego wystąpienia ciągu bajtów $pat w $a albo -1
+func findBytes($a, $pat, $from = 0) {
+    $n = count($a);
+    $m = count($pat);
+    for ($i = $from; $i + $m <= $n; $i++) {
+        if ($a[$i] !== $pat[0]) { continue; }
+        $ok = true;
+        for ($j = 1; $j < $m; $j++) { if ($a[$i + $j] !== $pat[$j]) { $ok = false; break; } }
+        if ($ok) { return $i; }
+    }
+    return -1;
+}
+
+# Transfer-Encoding: chunked na bajtach
+func decodeChunkedBytes($b) {
+    $out = [];
+    $pos = 0;
+    $n = count($b);
+    while ($pos < $n) {
+        $e = findBytes($b, [13, 10], $pos);
+        if ($e < 0) { break; }
+        $line = System.fromBytes(array_slice($b, $pos, $e - $pos));
+        $semi = index_of($line, ";");
+        if ($semi >= 0) { $line = substr($line, 0, $semi); }
+        $size = hexToInt(trim($line));
+        $pos = $e + 2;
+        if ($size === 0) { break; }
+        for ($k = 0; $k < $size && $pos + $k < $n; $k++) { $out[] = $b[$pos + $k]; }
+        $pos += $size + 2;
+    }
+    return $out;
+}
+
+func hexToInt($h) {
+    $v = 0;
+    $h = lower($h);
+    for ($i = 0; $i < strlen($h); $i++) {
+        $c = ord(substr($h, $i, 1));
+        $d = $c >= 97 ? $c - 87 : $c - 48;
+        $v = $v * 16 + $d;
+    }
+    return $v;
+}
 func listen($host, $port) { return Socket.tcpListen($host, $port); }
 func accept($listener) { return Socket.accept($listener); }
 func read($h, $max = 65536) { return Socket.read($h, $max); }
@@ -197,7 +258,8 @@ func decodeChunked($body) {
 
 # ── klient HTTP ──
 ##
- * Wykonuje żądanie HTTP (bez TLS). Zwraca ["status","reason","headers","body","url"]; podąża za przekierowaniami (opcje.redirects).
+ * Wykonuje żądanie HTTP/HTTPS (TLS: libssl przez dlopen, z weryfikacją certyfikatu i nazwy hosta). Zwraca ["status","reason","headers","body","url","binary"];
+ * z opcją "binary" => true ciało odpowiedzi jest tablicą bajtów (0..255), a nie tekstem; podąża za przekierowaniami (opcje.redirects).
 ##
 func request($method, $url, $opts = []) {
     $redirects = has_key($opts, "redirects") ? $opts["redirects"] : 5;
@@ -208,43 +270,63 @@ func request($method, $url, $opts = []) {
         $body = Json.encode($opts["json"]);
         if (!hasHeader($headers, "content-type")) { $headers["Content-Type"] = "application/json"; }
     }
+    $binary = has_key($opts, "binary") && $opts["binary"];
     $method = upper($method);
     for ($hop = 0; $hop <= $redirects; $hop++) {
         $u = parseUrl($url);
-        if ($u["scheme"] === "https") { fail("HTTPS nie jest wspierany (brak TLS): " . $url); }
-        if ($u["scheme"] !== "http") { fail("nieobsługiwany schemat: " . $u["scheme"]); }
+        if ($u["scheme"] !== "http" && $u["scheme"] !== "https") { fail("nieobsługiwany schemat: " . $u["scheme"]); }
+        $tls = $u["scheme"] === "https";
+        $defPort = $tls ? 443 : 80;
         $target = $u["path"] . ($u["query"] !== "" ? "?" . $u["query"] : "");
-        $hostHdr = (index_of($u["host"], ":") >= 0 ? "[" . $u["host"] . "]" : $u["host"]) . ($u["port"] !== 80 ? ":" . $u["port"] : "");
+        $hostHdr = (index_of($u["host"], ":") >= 0 ? "[" . $u["host"] . "]" : $u["host"]) . ($u["port"] !== $defPort ? ":" . $u["port"] : "");
         $req = $method . " " . $target . " HTTP/1.1\r\nHost: " . $hostHdr . "\r\n";
         if (!hasHeader($headers, "user-agent")) { $req .= "User-Agent: Z-Sharp-Std.Net/1.0\r\n"; }
         if (!hasHeader($headers, "accept")) { $req .= "Accept: */*\r\n"; }
         $req .= "Connection: close\r\n" . headerBlock($headers);
         if ($body !== "" || $method === "POST" || $method === "PUT" || $method === "PATCH") { $req .= "Content-Length: " . strlen($body) . "\r\n"; }
         $req .= "\r\n" . $body;
-        $h = Socket.tcpConnect($u["host"], $u["port"], $timeout);
+        $h = $tls ? Socket.tlsConnect($u["host"], $u["port"], $timeout) : Socket.tcpConnect($u["host"], $u["port"], $timeout);
         Socket.setTimeout($h, $timeout);
         $raw = "";
+        $rawB = [];
         try {
             Socket.write($h, $req);
-            $raw = readAll($h);
+            if ($binary) { $rawB = readAllBytes($h); } else { $raw = readAll($h); }
         } catch (Exception $e) {
             Socket.close($h);
             throw $e;
         }
         Socket.close($h);
-        $sep = index_of($raw, "\r\n\r\n");
-        if ($sep < 0) { fail("niepełna odpowiedź HTTP od " . $url); }
-        $lines = split(substr($raw, 0, $sep), "\r\n");
+        if ($binary) {
+            $sepB = findBytes($rawB, [13, 10, 13, 10]);
+            if ($sepB < 0) { fail("niepełna odpowiedź HTTP od " . $url); }
+            $head = System.fromBytes(array_slice($rawB, 0, $sepB));
+            $restB = array_slice($rawB, $sepB + 4, count($rawB) - $sepB - 4);
+        } else {
+            $sep = index_of($raw, "\r\n\r\n");
+            if ($sep < 0) { fail("niepełna odpowiedź HTTP od " . $url); }
+            $head = substr($raw, 0, $sep);
+            $rest = substr($raw, $sep + 4, strlen($raw) - $sep - 4);
+        }
+        $lines = split($head, "\r\n");
         $status = split($lines[0], " ");
         if (count($status) < 2 || substr($status[0], 0, 5) !== "HTTP/") { fail("niepoprawna linia statusu: " . $lines[0]); }
         $code = intval($status[1]);
         $reason = count($status) > 2 ? join(array_slice($status, 2, count($status) - 2), " ") : "";
         $rh = parseHeaders($lines);
-        $rest = substr($raw, $sep + 4, strlen($raw) - $sep - 4);
-        if (has_key($rh, "transfer-encoding") && contains(lower($rh["transfer-encoding"]), "chunked")) { $rest = decodeChunked($rest); }
-        else if (has_key($rh, "content-length")) {
-            $len = intval($rh["content-length"]);
-            if (strlen($rest) > $len) { $rest = substr($rest, 0, $len); }
+        if ($binary) {
+            $rest = $restB;
+            if (has_key($rh, "transfer-encoding") && contains(lower($rh["transfer-encoding"]), "chunked")) { $rest = decodeChunkedBytes($restB); }
+            else if (has_key($rh, "content-length")) {
+                $len = intval($rh["content-length"]);
+                if (count($rest) > $len) { $rest = array_slice($rest, 0, $len); }
+            }
+        } else {
+            if (has_key($rh, "transfer-encoding") && contains(lower($rh["transfer-encoding"]), "chunked")) { $rest = decodeChunked($rest); }
+            else if (has_key($rh, "content-length")) {
+                $len = intval($rh["content-length"]);
+                if (strlen($rest) > $len) { $rest = substr($rest, 0, $len); }
+            }
         }
         if (($code === 301 || $code === 302 || $code === 303 || $code === 307 || $code === 308) && has_key($rh, "location") && $hop < $redirects) {
             $loc = $rh["location"];
@@ -259,7 +341,7 @@ func request($method, $url, $opts = []) {
             if ($code === 303 || (($code === 301 || $code === 302) && $method === "POST")) { $method = "GET"; $body = ""; }
             continue;
         }
-        return ["status" => $code, "reason" => $reason, "headers" => $rh, "body" => $rest, "url" => $url];
+        return ["status" => $code, "reason" => $reason, "headers" => $rh, "body" => $rest, "url" => $url, "binary" => $binary];
     }
     fail("zbyt wiele przekierowań");
 }
@@ -351,6 +433,50 @@ func serve($host, $port, $handler, $maxRequests = 0) {
         Socket.close($h);
         $served++;
     }
+    Socket.close($l);
+    return $served;
+}
+
+# obsługa jednego połączenia (wspólna dla serve i serveConcurrent): czyta żądanie, woła $handler, odsyła odpowiedź, zamyka gniazdo
+func handleConn($conn, $handler) {
+    $h = $conn["handle"];
+    Socket.setTimeout($h, 10000);
+    try {
+        $req = readRequest($h);
+        if ($req !== null) {
+            $req["peer"] = $conn["host"] . ":" . $conn["port"];
+            $res = null;
+            try { $res = $handler($req); }
+            catch (Exception $e) { $res = response(500, [], "Internal Server Error: " . $e->getMessage()); }
+            writeResponse($h, $res);
+        }
+    } catch (Exception $e) {
+        try { writeResponse($h, response(400, [], "Bad Request")); } catch (Exception $e2) { }
+    }
+    Socket.close($h);
+    return 1;
+}
+
+##
+ * Współbieżny serwer HTTP: każde połączenie obsługuje osobne zadanie (Task, współbieżność kooperacyjna — przełączanie przy
+ * czekaniu na gniazdo, Task.sleep i Task.yield w handlerze). Wymaga backendu natywnego (zsc/zzc).
+ * $maxRequests = 0 => działa bez końca. Zwraca liczbę przyjętych połączeń po zakończeniu wszystkich zadań.
+##
+func serveConcurrent($host, $port, $handler, $maxRequests = 0) {
+    $l = Socket.tcpListen($host, $port);
+    $tasks = [];
+    $served = 0;
+    while ($maxRequests === 0 || $served < $maxRequests) {
+        $conn = Socket.accept($l);
+        $tasks[] = Task.spawn(function($c, $hd) { return handleConn($c, $hd); }, [$conn, $handler]);
+        $served++;
+        if (count($tasks) > 256) {
+            $live = [];
+            foreach ($tasks as $t) { if (Task.done($t)) { Task.await($t); } else { $live[] = $t; } }
+            $tasks = $live;
+        }
+    }
+    foreach ($tasks as $t) { Task.await($t); }
     Socket.close($l);
     return $served;
 }
