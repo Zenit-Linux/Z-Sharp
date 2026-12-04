@@ -555,9 +555,9 @@ class Parser {
                 $this->bump();
                 $n = $this->ident();
                 $e = node("Prop", $line, $e, $n);
-            } else if ($x === "." && isNamePath($e) && $this->at(1)["kind"] === "ident") {
+            } else if ($x === "." && isNamePath($e) && ($this->at(1)["kind"] === "ident" || ($this->at(1)["kind"] === "kw" && $this->at(1)["text"] === "await"))) {
                 $this->bump();
-                $n = $this->ident();
+                if ($this->at(0)["kind"] === "kw") { $n = $this->at(0)["text"]; $this->bump(); } else { $n = $this->ident(); }   # `Task.await(...)`: nazwa metody może być słowem kluczowym await
                 $e = node("Dot", $line, $e, $n);
             } else if ($x === "++" || $x === "--") {
                 $this->bump();
