@@ -41,3 +41,9 @@ Pętle wewnątrz `try` nie dostają regionów (bezpieczeństwo rozwijania stosu)
 * Cykle referencji nie wymagają osobnej obsługi — arena zwalnia całość naraz.
 * Brak współbieżności w runtime (jeden wątek), więc areny nie mają blokad.
 * stage3 (natywny `zsc` kompilujący sam siebie) daje C identyczny z wynikiem referencyjnym.
+
+## Zadania (`Task`) a ZAMM (0.2.0)
+
+Każde zadanie ma własny stos aren (poziomy 1…n, własne `zs_depth`, uchwyty `try`, bieżący wyjątek), a arena poziomu 0 (trwała) jest wspólna dla
+wszystkich zadań. Invariant „wartość nie wskazuje na młodszą” zachowuje się, bo wartości przekraczają granicę zadania tylko jako głębokie kopie na
+poziomie 0 (argumenty, wynik, elementy kanału). Pamięć tych kopii jest zwalniana dopiero przy końcu programu. Szczegóły: `docs/CONCURRENCY.md`.
