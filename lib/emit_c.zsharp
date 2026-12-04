@@ -206,7 +206,7 @@ class Emitter {
         $f = $callee[3];
         $a = $this->args($list, false);
         if ($m === "System" && $f === "exit") { return $this->callWith("s_exit", count($a) > 0 ? $a : ["zv_int(0)"]); }
-        if ($m === "Process" && count($a) === 1) { $a[] = "zv_null()"; }
+        if ((($m === "Process") || ($m === "Task" && $f === "spawn")) && count($a) === 1) { $a[] = "zv_null()"; }
         return $this->callWith("m_" . $m . "_" . $f, $a);
     }
 
@@ -742,6 +742,7 @@ class Emitter {
         $c[] = "";
         $c[] = "int main(int argc, char **argv) {";
         $c[] = "    zs_init(argc, argv); zs_strings_init();";
+        if (has_key($ir["funcs"], "zs_call")) { $c[] = "    zs_task_register(f_zs_call);"; }
         $c[] = "    zs_enter();";
         $c[] = "    int rc = zs_top();";
         if (has_key($ir["funcs"], "main") && !$ir["calls_main"]) {
