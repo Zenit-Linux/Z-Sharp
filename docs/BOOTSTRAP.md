@@ -51,3 +51,13 @@ Dodatkowo `zsc` przetranspilowany przez `zst` do **JS, PHP, C, C++ i Rust** komp
   macOS, Windows, aarch64 i kompilacja skrośna (`--target`) nie były testowane.
 - Odrzucenie za starego LLVM jest przetestowane (`zsc/tests/run.sh`); `--allow-older-llvm` obniża próg do 17 bez gwarancji.
 - Samohosting przez cel Rust i C++ działa, ale budowa trwa dłużej (kilkadziesiąt sekund do kilkunastu minut zależnie od `-O`).
+
+## Aktualizacja 0.2.0
+
+* **`SEED=zzc`**: gdy dostarczone ziarno (`zsc-seed.c`) jest starsze niż źródła (np. odrzuca `extern` w modułach — błąd E0106), stage0 buduje istniejący
+  `zzc` (`ZZC_BOOT=/ścieżka/zzc`): `zzc -O1 zsc/src/main.zsharp -o stage0/zsc`. Reszta etapów bez zmian.
+* **Odświeżanie ziaren** (`UPDATE_SEED=1`): seed `c` powstaje z `zzc --emit-c` (cel `c` w `zst` został usunięty), `js`/`php` z `zst`.
+* Krok `z#` buduje wrapper z `wrapper/main.zsharp` albo `wrapper/src/main.zsharp`.
+* `scripts/gen-embedded-rt.py` odtwarza `lib/embedded.zsharp` (std + runtime) po zmianach w `stdlib/` i `runtime/`; po zmianie uruchom go przed bootstrapem.
+  Literały są dzielone na odcinki (~24 kB), bo starsze kompilatory zużywały pamięć kwadratowo na długich literałach.
+* Zweryfikowano na LLVM 21.1.8 (conda-forge): stage1–4, punkt stały (IR identyczny, binarki stage2 = stage3 = stage4), `z#`, `zst`, `zzc`, `zsi`.
