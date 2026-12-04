@@ -1,0 +1,72 @@
+name: ci
+
+# Macierz CI: budowa łańcucha (bootstrap stage0..4 + punkt stały) i testy zgodności na różnych platformach i wersjach LLVM.
+# LLVM >= 21 jest wymagany (zsc sprawdza wersję); wersje starsze nie są wspierane.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  linux:
+    name: linux-${{ matrix.arch }}-llvm${{ matrix.llvm }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-24.04,     arch: x86_64,  llvm: 21 }
+          - { runner: ubuntu-24.04,     arch: x86_64,  llvm: 22 }
+          - { runner: ubuntu-24.04-arm, arch: aarch64, llvm: 21 }
+    steps:
+      - uses: actions/checkout@v4
+      - name: LLVM ${{ matrix.llvm }}
+        run: |
+          wget -qO- https://apt.llvm.org/llvm.sh | sudo bash -s -- ${{ matrix.llvm }}
+          sudo apt-get install -y llvm-${{ matrix.llvm }}-dev clang-${{ matrix.llvm }} gcc make nodejs php-cli
+          echo "/usr/lib/llvm-${{ matrix.llvm }}/bin" >> "$GITHUB_PATH"
+      - name: Bootstrap (stage0 z istniejącego zzc, jeśli jest; inaczej z ziarna)
+        run: |
+          export SEED=c
+          sh bootstrap/bootstrap.sh
+      - name: Testy zgodności (zsc, zzc, zsi, zst-js)
+        run: |
+          export PATH="$PWD/build/bin:$PATH"
+          for m in zsc zzc zsi zst-js zst-php; do tests/run_conformance.sh $m; done
+      - name: Testy współbieżności i Unicode (backendy natywne)
+        run: |
+          for m in zsc zzc; do tests/run_conformance.sh $m conc; tests/run_conformance.sh $m uni; done
+
+  macos:
+    name: macos-arm64-llvm21
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - name: LLVM 21
+        run: |
+          brew install llvm@21 node php
+          echo "$(brew --prefix llvm@21)/bin" >> "$GITHUB_PATH"
+      - name: Bootstrap + testy
+        run: |
+          export SEED=c
+          sh bootstrap/bootstrap.sh
+          export PATH="$PWD/build/bin:$PATH"
+          for m in zsc zzc; do tests/run_conformance.sh $m; done
+
+  windows-wsl:
+    name: windows-wsl-llvm21
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Vampire/setup-wsl@v3
+        with: { distribution: Ubuntu-24.04 }
+      - name: Bootstrap + testy w WSL
+        shell: wsl-bash {0}
+        run: |
+          wget -qO- https://apt.llvm.org/llvm.sh | sudo bash -s -- 21
+          sudo apt-get install -y llvm-21-dev clang-21 gcc nodejs
+          export PATH=/usr/lib/llvm-21/bin:$PATH SEED=c
+          sh bootstrap/bootstrap.sh
+          export PATH="$PWD/build/bin:$PATH"
+          for m in zsc zzc; do tests/run_conformance.sh $m; done
