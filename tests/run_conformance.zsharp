@@ -1,0 +1,27 @@
+#!/bin/bash
+# Testy zgodności: tests/conformance/*.zsharp (+ m3, std) uruchamiane wybraną drogą i porównywane z zapisanymi .out/.rc.
+# Użycie: tests/run_conformance.sh <zsc|zzc|zsi|zst-js|zst-php|zst-cpp|zst-rust> [filtr]
+# Zmienne: ZSC ZZC ZSI ZST (ścieżki do narzędzi; domyślnie z PATH), ZS_HOME.
+HERE=$(cd "$(dirname "$0")" && pwd)
+mode=${1:?tryb}; filt=${2:-}
+ZSC=${ZSC:-zsc}; ZZC=${ZZC:-zzc}; ZSI=${ZSI:-zsi}; ZST=${ZST:-zst}
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+pass=0; fail=0
+for f in "$HERE"/conformance/*.zsharp "$HERE"/m3/*.zsharp "$HERE"/m4/*.zsharp "$HERE"/std/*.zsharp "$HERE"/conc/*.zsharp "$HERE"/uni/*.zsharp; do
+  [ -f "$f" ] || continue
+  n=$(basename "$f" .zsharp); exp="${f%.zsharp}.out"; [ -f "$exp" ] || continue
+  case "$n" in net_client) continue;; esac   # wymaga zewnętrznego serwera (uruchamiany ręcznie)
+  case "$f" in */conc/*|*/uni/*) case "$mode" in zsc|zzc) ;; *) continue;; esac;; esac   # Task/Channel/Std.Uni: tylko backendy natywne
+  [ -z "$filt" ] || case "$f" in *"$filt"*) ;; *) continue;; esac
+  rcf="${f%.zsharp}.rc"; erc=0; [ -f "$rcf" ] && erc=$(cat "$rcf")
+  case "$mode" in
+    zsc)      "$ZSC" build "$f" -o "$T/p" >/dev/null 2>"$T/err" && (cd "$(dirname "$f")" && timeout 120 "$T/p" >"$T/o" 2>/dev/null </dev/null); rc=$? ;;
+    zzc)      "$ZZC" "$f" -o "$T/p" >/dev/null 2>"$T/err" && (cd "$(dirname "$f")" && timeout 120 "$T/p" >"$T/o" 2>/dev/null </dev/null); rc=$? ;;
+    zsi)      (cd "$(dirname "$f")" && timeout 300 "$ZSI" "$f" >"$T/o" 2>"$T/err" </dev/null); rc=$? ;;
+    zst-*)    (cd "$(dirname "$f")" && timeout 600 "$ZST" --to "${mode#zst-}" --run "$f" >"$T/o" 2>"$T/err" </dev/null); rc=$? ;;
+    *) echo "nieznany tryb $mode"; exit 2 ;;
+  esac
+  if [ "$rc" = "$erc" ] && cmp -s "$T/o" "$exp"; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL $mode $n (rc=$rc, oczekiwano $erc)"; fi
+done
+echo "$mode: $pass ok, $fail błędów"
+[ $fail = 0 ]
