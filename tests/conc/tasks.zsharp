@@ -1,0 +1,66 @@
+func worker($name, $n) {
+    $out = [];
+    for ($i = 0; $i < $n; $i++) { $out[] = $name . $i; Task.yield(); }
+    return $out;
+}
+func boom() { Task.yield(); throw new Exception("kaboom"); }
+func fib($n) { return $n < 2 ? $n : fib($n - 1) + fib($n - 2); }
+
+# 1. zadania i await: wynik to tablica zbudowana w zadaniu
+$a = Task.spawn("worker", ["a", 3]);
+$b = Task.spawn("worker", ["b", 2]);
+echo join(await $a, ","), "|", join(await $b, ","), "\n";
+
+# 2. domknięcie z argumentami i przechwyconą wartością
+$k = 10;
+$t = Task.spawn(fn($x, $y) => $x * $y + $k, [6, 7]);
+echo await $t, "\n";
+
+# 3. kolejność przełączeń (yield) — przeplatanie
+$log = Channel.make(100);
+$p = Task.spawn(function($ch) { for ($i = 0; $i < 3; $i++) { Channel.send($ch, "p" . $i); Task.yield(); } }, [$log]);
+$q = Task.spawn(function($ch) { for ($i = 0; $i < 3; $i++) { Channel.send($ch, "q" . $i); Task.yield(); } }, [$log]);
+await $p; await $q;
+$s = [];
+while (Channel.len($log) > 0) { $s[] = Channel.recv($log); }
+echo join($s, " "), "\n";
+
+# 4. sleep porządkuje zadania po czasie
+$res = Channel.make(10);
+foreach ([30, 10, 20] as $ms) {
+    Task.spawn(function($ch, $ms) { Task.sleep($ms); Channel.send($ch, $ms); }, [$res, $ms]);
+}
+echo Channel.recv($res), Channel.recv($res), Channel.recv($res), "\n";
+
+# 5. kanał bez bufora (rendezvous) i zamknięcie
+$c = Channel.make(0);
+$prod = Task.spawn(function($c) { for ($i = 1; $i <= 4; $i++) { Channel.send($c, $i * $i); } Channel.close($c); }, [$c]);
+$sum = 0; $got = [];
+while (true) { $v = Channel.recv($c); if ($v === null) { break; } $got[] = $v; $sum += $v; }
+echo join($got, "+"), "=", $sum, " closed=", Channel.isClosed($c) ? "y" : "n", "\n";
+
+# 6. wyjątek w zadaniu wraca przy await
+$e = Task.spawn("boom", []);
+try { await $e; echo "nie dotarło\n"; } catch (Exception $ex) { echo "złapano: ", $ex->getMessage(), "\n"; }
+
+# 7. zadania liczące równolegle (kooperacyjnie) + Task.id/done/count
+$ts = [];
+foreach ([15, 16, 17] as $n) { $ts[] = Task.spawn("fib", [$n]); }
+$r = [];
+foreach ($ts as $x) { $r[] = await $x; }
+echo join($r, ","), " done=", Task.done($ts[0]) ? "y" : "n", " id0=", Task.id(), " live=", Task.count(), "\n";
+
+# 8. tryRecv na pustym kanale; await zwykłej wartości = tożsamość
+$em = Channel.make(1);
+$tr = Channel.tryRecv($em);
+echo $tr[0] ? "jest" : "pusto", " ", await 42, "\n";
+
+# 9. zakleszczenie jest wykrywane i zgłaszane jako wyjątek
+$dead = Channel.make(0);
+try { Channel.recv($dead); echo "?\n"; } catch (Error $err) { echo "deadlock: ", strlen($err->getMessage()) > 0 ? "tak" : "nie", "\n"; }
+
+# 10. anulowanie
+$cx = Task.spawn(function() { Task.sleep(5000); return 1; }, []);
+Task.yield();
+Task.cancel($cx);
+try { await $cx; echo "?\n"; } catch (Exception $ce) { echo "anulowano\n"; }
