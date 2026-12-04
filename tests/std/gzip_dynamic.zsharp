@@ -1,0 +1,18 @@
+import Std.Gzip;
+
+# dynamiczny Huffman: round-trip, wybór bloku (BTYPE w pierwszym bajcie) i rozmiary
+$text = "";
+for ($i = 0; $i < 300; $i++) { $text .= "Lorem ipsum dolor sit amet, consectetur adipiscing elit; zażółć gęślą jaźń " . $i . "\n"; }
+$x = 12345;
+$rnd = [];
+for ($i = 0; $i < 3000; $i++) { $x = ($x * 1103515245 + 12345) & 2147483647; $rnd[] = ($x >> 16) & 255; }
+$skew = [];
+for ($i = 0; $i < 5000; $i++) { $x = ($x * 1103515245 + 12345) & 2147483647; $r = ($x >> 16) & 1023; $skew[] = $r < 600 ? 65 : ($r < 800 ? 66 : ($r < 950 ? 67 : ($r & 255))); }
+foreach ([["pusty", ""], ["jeden", "a"], ["powtorzenia", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"], ["tekst", $text], ["losowe", $rnd], ["skosne", $skew]] as $c) {
+    $raw = Gzip.deflate($c[1]);
+    $orig = Gzip.bytesOf($c[1]);
+    $btype = ($raw[0] >> 1) & 3;
+    echo $c[0], count($orig), "->", count($raw), "btype=" . $btype, Gzip.inflate($raw) === $orig ? "ok" : "BŁĄD";
+}
+$gz = Gzip.compress($text);
+echo count($gz) < strlen($text) / 20 ? "silna-kompresja" : "slaba", Gzip.decompressText($gz) === $text ? "ok" : "BŁĄD";
