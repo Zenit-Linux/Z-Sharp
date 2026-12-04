@@ -1,4 +1,31 @@
-# Zmiany (wersja pozostaje 0.0.1)
+# Zmiany (wersja Z# 0.2.0)
+
+## Sesja „współbieżność, Unicode, TLS, LLVM 21” (0.2.0)
+- **Współbieżność kooperacyjna** (`docs/CONCURRENCY.md`): moduły `Task` (`spawn/await/yield/sleep/id/done/count/cancel`) i `Channel`
+  (`make/send/recv/tryRecv/close/len/isClosed`), zadania na własnych stosach C (`ucontext`) i własnych stosach aren ZAMM (wspólna arena
+  poziomu 0), planista z `poll` dla gniazd i timerów, wykrywanie zakleszczeń. `await` = `Task.await` w programach używających `Task`.
+  `Task.await` jako nazwa metody (parser akceptuje słowo kluczowe `await` po `.`). Tylko `zsc`/`zzc`. `Net.serveConcurrent` — serwer HTTP
+  z zadaniem na połączenie. Testy: `tests/conc/*`.
+- **Unicode**: wbudowane `upper/lower` obsługują UTF-8 (proste odwzorowania 1:1 z UCD 15.0: `żółć` → `ŻÓŁĆ`), `ord` zwraca punkt kodowy
+  (spójnie z `chr`). Nowy moduł `Ucd` (tablice generowane przez `scripts/gen-unicode-tables.py` z `unicodedata`) i **`Std.Uni`**:
+  NFC/NFD (z hangulem), `fold`, kategorie ogólne, klasy łączące, collation z dostrojeniem `"pl"` (a < ą < b …). Cele `zst` zachowują
+  semantykę ASCII/bajtową. Test: `tests/uni/unicode.zsharp`.
+- **Sieć**: klient **TLS** (`Socket.tlsConnect`, `Net.connectTls`, `https://` w `Net.request`; `libssl` przez `dlopen`, weryfikacja łańcucha i
+  nazwy hosta; bez curl), bajtowe `Socket.readBytes/writeBytes`, `Net.readBytes/writeBytes/readAllBytes`, opcja `"binary" => true`
+  (ciało odpowiedzi jako tablica bajtów, także `chunked`). Serwer nadal bez TLS.
+- **Std.Gzip**: kompresja z **dynamicznym Huffmanem** (kody ≤ 15 bitów) — z trzech bloków (dynamiczny/stały/stored) wybierany najmniejszy;
+  zgodne z zlib. Test: `tests/std/gzip_dynamic.zsharp`.
+- **Naprawy**: lekser doklejał literały znak po znaku (kwadratowe zużycie pamięci, literał > ~85 kB wywoływał OOM); zmienne lokalne
+  domknięcia przeciekały jako „wolne” i dawały `niezdefiniowana zmienna` przy tworzeniu domknięcia (np. `for ($i…)` w `function(){}`) —
+  zmienna, której pierwsze wystąpienie jest zapisem, jest teraz lokalna; obejście błędu `zzc` przy `$obj->prop[$k][] = …` w `visibility`.
+- **zst**: usunięto cel `c` (Z# → C robi `zzc --emit-c`); seed `c` w bootstrapie jest odświeżany przez `zzc`.
+- **Bootstrap/narzędzia**: `SEED=zzc` (stage0 budowany istniejącym `zzc`, gdy ziarno jest nieaktualne), `scripts/gen-embedded-rt.py`
+  (odtwarza `lib/embedded.zsharp` z `stdlib/` i runtime; literały dzielone na odcinki), `tests/run_conformance.sh`, macierz CI
+  (`.github/workflows/ci.yml`: Linux x86-64/aarch64, LLVM 21/22, macOS, WSL — **niezweryfikowane w tej sesji**).
+- **Weryfikacja**: LLVM 21.1.8 (conda-forge), bootstrap stage1–4 z punktem stałym (IR identyczny, binarki stage2 = stage3 = stage4),
+  testy zgodności `zsc`/`zzc` (`conformance`, `m3`, `std`, `conc`, `uni`), `zsi`, `zst-js`, `zst-cpp`.
+- **Std.Test / ztest**: `Test.snapshot($nazwa, $wartość, $katalog = ".snapshots")` (testy migawkowe); `ztest --update` ustawia `ZTEST_UPDATE=1`, więc odświeża też migawki. Test: `tests/std/test_snapshot.zsharp`.
+- **Aktualizacja strony** (`website/`): nowe kamienie milowe, pełna lista modułów `Std.*`, przykłady `Task`/Unicode/HTTPS, dokument CONCURRENCY.
 
 ## Sesja „interpreter zsi, widoczność, gzip, Unicode, watch”
 - **Rozszerzenie plików**: Z# używa wyłącznie `.zsharp` (wszędzie: kompilatory, testy, dokumentacja). **zpm usunięty**.
