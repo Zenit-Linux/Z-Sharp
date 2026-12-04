@@ -374,7 +374,7 @@ class LlEmitter {
         $f = $callee[3];
         $a = $this->argRegs($list, false);
         if ($m === "System" && $f === "exit") { return $this->doExit($a); }
-        if ($m === "Process" && count($a) === 1) { $a[] = $this->nullv(); }
+        if ((($m === "Process") || ($m === "Task" && $f === "spawn")) && count($a) === 1) { $a[] = $this->nullv(); }
         return $this->vcall("m_" . $m . "_" . $f, $a);
     }
 
@@ -1129,6 +1129,7 @@ class LlEmitter {
         $o[] = "entry:";
         $o[] = "  call void @zs_init(i32 %argc, ptr %argv)";
         $o[] = "  call void @zs_strings_init()";
+        if (has_key($ir["funcs"], "zs_call")) { $o[] = "  call void @zs_task_register(ptr @\"f_zs_call\")"; }
         $o[] = "  %top_lv = call i32 @zs_enter()";
         $o[] = "  %rc = call i32 @zs_top()";
         if (has_key($ir["funcs"], "main") && !$ir["calls_main"]) {
@@ -1206,6 +1207,7 @@ class LlEmitter {
         foreach (["b_zs_obj_set", "b_zs_obj_put", "b_replace", "b_pad_left3", "b_pad_right3", "b_array_slice3"] as $f) {
             $d[] = "declare { i64, i64 } @" . $f . "(" . $v . ", " . $v . ", " . $v . ")";
         }
+        $d[] = "declare void @zs_task_register(ptr)";
         foreach (["b_read_line"] as $f) {
             $d[] = "declare { i64, i64 } @" . $f . "()";
         }
