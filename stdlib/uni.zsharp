@@ -1,0 +1,125 @@
+namespace Uni;
+
+import Std.Unicode;
+
+##
+ * Std.Uni — pełny Unicode oparty na tablicach UCD wkompilowanych w runtime (Unicode 15.0): normalizacja, proste odwzorowania
+ * wielkości liter, kategorie ogólne i porównywanie z uwzględnieniem języka (collation). Tylko backendy natywne (zsc/zzc);
+ * czysty-Z#-owy odpowiednik częściowy to Std.Unicode.
+ *
+ *   normalize($s, $form = "NFC") / nfc($s) / nfd($s) / isNormalized($s, $form = "NFC")      formy: NFC, NFD
+ *   upper($s) / lower($s) / fold($s)       — proste odwzorowania 1:1 z UCD (ß, ŉ itp. bez rozwinięć wieloznakowych; fold: ß -> ss)
+ *   category($cp)  — dwuliterowa kategoria ogólna UCD ("Lu", "Ll", "Nd", "Mn", ...), "Cn" dla nieprzypisanych
+ *   combining($cp) — kanoniczna klasa łącząca (0 = znak podstawowy)
+ *   version()      — wersja UCD
+ *   sortKey($s, $locale = "root") / compare($a, $b, $locale = "root") -> -1|0|1 / sort($lista, $locale = "root") / sortBy
+ * Collation (uproszczone UCA, trzy poziomy): 1) litery bazowe bez wielkości i akcentów, 2) znaki łączące (akcenty),
+ * 3) wielkość liter (małe przed wielkimi). Cyfry sortują się przed literami, interpunkcja i spacje przed cyframi.
+ * Strojenie językowe: "pl" — ą ć ę ł ń ó ś ź ż są osobnymi literami po swoich odpowiednikach bazowych (a < ą < b);
+ * "root" — akcenty tylko na poziomie 2 (ą ~ a). Brak pełnej tablicy DUCET: inne języki zachowują się jak "root".
+##
+
+func normalize($s, $form = "NFC") { return Ucd.normalize(strval($s), $form); }
+func nfc($s) { return Ucd.normalize(strval($s), "NFC"); }
+func nfd($s) { return Ucd.normalize(strval($s), "NFD"); }
+func isNormalized($s, $form = "NFC") { return Ucd.normalize(strval($s), $form) === strval($s); }
+func upper($s) { return Ucd.upper(strval($s)); }
+func lower($s) { return Ucd.lower(strval($s)); }
+func fold($s) { return Ucd.fold(strval($s)); }
+func category($cp) { return Ucd.category($cp); }
+func combining($cp) { return Ucd.combining($cp); }
+func version() { return Ucd.version(); }
+
+class RootTbl {
+    # litery bez rozkładu kanonicznego, traktowane w "root" jak odmiany liter bazowych (poziom 2): małe litery -> [baza, znacznik]
+    const MAP = [0x142 => [0x6C, 0x335], 0xF8 => [0x6F, 0x338], 0x111 => [0x64, 0x335], 0x127 => [0x68, 0x335], 0x167 => [0x74, 0x335]];
+}
+
+class PlTbl {
+    # litery polskie: podstawa -> [znak łączący, ...] oraz ł
+    const MARKS = [0x61 => 0x328, 0x63 => 0x301, 0x65 => 0x328, 0x6E => 0x301, 0x6F => 0x301, 0x73 => 0x301];
+}
+
+# czy $cp jest literą (prosta heurystyka na podstawie kategorii UCD)
+func isLetterCp($cp) { return Ucd.category($cp)[0] === "L"; }
+
+##
+ * Klucz sortowania: ["p" => [...], "s" => [...], "t" => [...]] — porównuj tablice leksykograficznie poziom po poziomie.
+##
+func sortKey($s, $locale = "root") {
+    $cps = Unicode.codepoints(Ucd.normalize(strval($s), "NFD"));
+    $n = count($cps);
+    $p = [];
+    $sec = [];
+    $ter = [];
+    $pl = $locale === "pl" || starts_with($locale, "pl-") || starts_with($locale, "pl_");
+    $i = 0;
+    while ($i < $n) {
+        $c = $cps[$i];
+        $i++;
+        $marks = [];
+        while ($i < $n && Ucd.combining($cps[$i]) > 0) { $marks[] = $cps[$i]; $i++; }
+        $cs = Unicode.fromCodepoints([$c]);
+        $low = Ucd.lower($cs);
+        $lc = Unicode.codepoints($low)[0];
+        $isUp = $low !== $cs;
+        $extra = 0;
+        if ($pl) {
+            if ($lc === 0x142) { $lc = 0x6C; $extra = 4; }                       # ł po l
+            else if (has_key(PlTbl.MARKS, $lc) && count($marks) > 0 && $marks[0] === PlTbl.MARKS[$lc]) {
+                $extra = 4; $marks = shiftFirst($marks);
+            } else if ($lc === 0x7A && count($marks) > 0 && $marks[0] === 0x307) { $extra = 6; $marks = shiftFirst($marks); }  # ż po ź
+            else if ($lc === 0x7A && count($marks) > 0 && $marks[0] === 0x301) { $extra = 4; $marks = shiftFirst($marks); }    # ź
+        }
+        if (!$pl && has_key(RootTbl.MAP, $lc)) { $m = RootTbl.MAP[$lc]; $lc = $m[0]; $marks = array_merge_cp([$m[1]], $marks); }
+        $class = 0;
+        if (isLetterCp($lc)) { $class = 100000; } else if (Ucd.category($lc) === "Nd") { $class = 50000; }
+        $p[] = $class + $lc * 8 + $extra;
+        $sec[] = count($marks) > 0 ? $marks[0] : 0;
+        for ($k = 1; $k < count($marks); $k++) { $sec[] = $marks[$k]; $p[] = 0; $ter[] = 0; }
+        $ter[] = $isUp ? 1 : 0;
+    }
+    return ["p" => $p, "s" => $sec, "t" => $ter];
+}
+
+func array_merge_cp($a, $b) { foreach ($b as $x) { $a[] = $x; } return $a; }
+
+func shiftFirst($a) { $o = []; for ($i = 1; $i < count($a); $i++) { $o[] = $a[$i]; } return $o; }
+
+func cmpArrays($a, $b) {
+    $n = count($a) < count($b) ? count($a) : count($b);
+    for ($i = 0; $i < $n; $i++) {
+        if ($a[$i] < $b[$i]) { return -1; }
+        if ($a[$i] > $b[$i]) { return 1; }
+    }
+    if (count($a) < count($b)) { return -1; }
+    return count($a) > count($b) ? 1 : 0;
+}
+
+func compareKeys($ka, $kb) {
+    foreach (["p", "s", "t"] as $lv) {
+        $r = cmpArrays($ka[$lv], $kb[$lv]);
+        if ($r !== 0) { return $r; }
+    }
+    return 0;
+}
+
+func compare($a, $b, $locale = "root") { return compareKeys(sortKey($a, $locale), sortKey($b, $locale)); }
+
+##
+ * Sortuje listę tekstów rosnąco wg collation; zwraca nową listę (stabilnie).
+##
+func sort($list, $locale = "root") {
+    $items = [];
+    foreach ($list as $s) { $items[] = ["k" => sortKey($s, $locale), "v" => $s]; }
+    $n = count($items);
+    for ($i = 1; $i < $n; $i++) {
+        $x = $items[$i];
+        $j = $i - 1;
+        while ($j >= 0 && compareKeys($items[$j]["k"], $x["k"]) > 0) { $items[$j + 1] = $items[$j]; $j--; }
+        $items[$j + 1] = $x;
+    }
+    $out = [];
+    foreach ($items as $it) { $out[] = $it["v"]; }
+    return $out;
+}
