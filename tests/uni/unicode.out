@@ -1,0 +1,10 @@
+ŻÓŁĆ GĘŚLĄ JAŹŃ ÄÖÜ ΑΒΓ ПРИВЕТ | żółć gęślą jaźń äöü αβγ привет
+STRAßE | i | Ǆ | 380 97 8364
+8   11   NFC(NFD)=ok
+nienorm norm
+hangul   9   ok
+Å ok
+Lu Ll Nd Mn Zs   230 0   strasse łódź
+_x 3d a b abc ala Ala ąb ćma lis łódź Łuk osa ósemka ule ząb zebra zyg źrebak żaba
+_x 3d a b ąb abc ala Ala ćma lis łódź Łuk osa ósemka ule ząb żaba zebra źrebak zyg
+-1 -1 -1 -1 1 0
