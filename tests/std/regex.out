@@ -36,5 +36,5 @@ Regex: niedomknięta klasa [..] (wzorzec "[a", pozycja 2)
 Regex: brak czego powtarzać (wzorzec "*a", pozycja 0)
 Regex: zły zakres powtórzeń {n,m} (wzorzec "a{2,1}", pozycja 6)
 Regex: wzorzec kończy się na \ (wzorzec "\", pozycja 0)
-Regex: nieobsługiwana grupa (?< (lookbehind nie jest wspierany) (wzorzec "(?<=a)b", pozycja 1)
+no error
 bt
