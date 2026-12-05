@@ -1,5 +1,15 @@
 # Zmiany (wersja Z# 0.2.0)
 
+## Sesja „skrypty w Z#, poprawki interpretera”
+- **Skrypty przepisane na Z#** (miały rozszerzenie `.zsharp`, ale zawierały bash/Python): `tests/run_conformance.zsharp` (dawny `.sh`),
+  `scripts/gen-embedded-rt.zsharp` i `scripts/gen-unicode-tables.zsharp` (dawne `.py`), `zsi-main/tests/run.zsharp`, `zzc-main/tests/run.zsharp`.
+  Uruchamiane przez `zsi`. Generatory dają wynik bajt w bajt zgodny z wersjami Pythona (tablice Unicode czytane z plików UCD 15.0:
+  `--ucd KATALOG`). `run_conformance.zsharp` w trybie `zsi` pomija `std/regex` (znane ograniczenie ZAMM w interpreterze).
+- **Interpreter (`lib/interp_rt.zsharp`)**: dodano `Ucd.*` i `Socket.readBytes/writeBytes/tlsConnect`; `Task`/`Channel` zgłaszają czytelny
+  błąd, a każda nieobsłużona funkcja modułu — wyjątek zamiast cichego `null`.
+- **Runtime (`zs_rt.c`, `m_System_resolveImport`)**: `import Workspace.*` działa także przy ścieżce względnej skryptu (np. `cd tests && zsi x.zsharp`).
+- **Testy**: `tests/std/toml.out` miał o jedną pustą linię końcową za mało.
+
 ## Sesja „współbieżność, Unicode, TLS, LLVM 21” (0.2.0)
 - **Współbieżność kooperacyjna** (`docs/CONCURRENCY.md`): moduły `Task` (`spawn/await/yield/sleep/id/done/count/cancel`) i `Channel`
   (`make/send/recv/tryRecv/close/len/isClosed`), zadania na własnych stosach C (`ucontext`) i własnych stosach aren ZAMM (wspólna arena
