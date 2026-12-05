@@ -118,7 +118,7 @@ Uwaga: `substr` działa na bajtach, więc moduł iteruje po `chars()`, gdy tekst
 `codepoints`, `fromCodepoints`, `length`, `reverse`, `charAt`, `upper/lower/swapcase/title/capitalize/fold/equalsFold`, `upperCp/lowerCp`, `isLetter/isUpper/isLower/isDigit/isSpace/isPunct/isAlnum/isMark`, `category`, `width`, `padLeft/padRight`. Proste mapowania 1:1 (łacina, greka, cyrylica, ormiański, pełna szerokość); brak normalizacji NFC/NFD, reguł językowych i pełnych tablic Unicode. Czysty Z# (każdy backend). Wbudowane `upper/lower/ord` w backendach natywnych są UTF-8 (proste odwzorowania 1:1); pełna normalizacja i collation: `Std.Uni`.
 
 ## Std.Uni (backendy natywne)
-Tablice UCD 15.0 w runtime (`scripts/gen-unicode-tables.py`). `normalize($s, "NFC"|"NFD")` / `nfc` / `nfd` / `isNormalized` (z hangulem), `upper/lower/fold` (proste 1:1; `fold("ß")` → `ss`),
+Tablice UCD 15.0 w runtime (`scripts/gen-unicode-tables.zsharp`). `normalize($s, "NFC"|"NFD")` / `nfc` / `nfd` / `isNormalized` (z hangulem), `upper/lower/fold` (proste 1:1; `fold("ß")` → `ss`),
 `category($cp)` (np. `"Lu"`, `"Mn"`), `combining($cp)`, `version()`. Collation (uproszczone UCA, 3 poziomy: litery bazowe → akcenty → wielkość): `sortKey`, `compare($a, $b, $locale = "root")`, `sort($lista, $locale)`;
 `"pl"`: ą ć ę ł ń ó ś ź ż są osobnymi literami po swoich odpowiednikach (a < ą < b). Bez pełnej tablicy DUCET: inne języki zachowują się jak `root`; NFKC/NFKD nie są dostępne.
 
