@@ -1,75 +1,294 @@
-#!/usr/bin/env python3
-"""Generuje runtime/native/zs_unicode.inc (tablice Unicode dla zs_rt.c) z modułu `unicodedata` Pythona.
-Użycie: python3 scripts/gen-unicode-tables.py        (wersja Unicode = unicodedata.unidata_version)
-Zawartość: proste (1:1) odwzorowania wielka/mała/fold, rozkłady kanoniczne, pary kompozycji (NFC), klasy łączące (ccc),
-kategorie ogólne. Odwzorowania wieloznakowe (np. ß -> SS) są pomijane — obowiązują zasady „pojedynczy punkt kodowy”."""
-import unicodedata, os, sys
-root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-out = os.path.join(root, 'runtime', 'native', 'zs_unicode.inc')
-MAXCP = 0x110000
+#!/usr/bin/env zsi
+##
+ * Generuje runtime/native/zs_unicode.inc (tablice Unicode dla zs_rt.c) z plików Unicode Character Database.
+ *
+ * Użycie: zsi scripts/gen-unicode-tables.zsharp [--ucd KATALOG] [--check]
+ *   --ucd KATALOG  katalog z plikami UCD (domyślnie $UCD_DIR, potem scripts/ucd)
+ *   --check        tylko porównaj wynik z istniejącym zs_unicode.inc (kod wyjścia 0 = zgodne)
+ *
+ * Wymagane pliki UCD (ta sama wersja Unicode; wersja jest czytana z nagłówka CaseFolding.txt):
+ *   UnicodeData.txt  CaseFolding.txt  SpecialCasing.txt  DerivedNormalizationProps.txt
+ * np. z https://www.unicode.org/Public/15.0.0/ucd/ albo z drzewa ICU (icu4c/source/data/unidata/, tag release-73-1).
+ *
+ * Zawartość: proste (1:1) odwzorowania wielka/mała/fold, rozkłady kanoniczne, pary kompozycji (NFC), klasy łączące (ccc),
+ * kategorie ogólne. Odwzorowania wieloznakowe (np. ß -> SS) są pomijane — obowiązują zasady „pojedynczy punkt kodowy”.
+ *
+ * Przepisane z Pythona (dawny gen-unicode-tables.py, korzystał z modułu `unicodedata`) na Z#. Python brał dane z własnej
+ * kopii UCD; wersja w Z# czyta pliki UCD wprost, a reguły wyboru odwzorowań są takie same jak w `str.upper/lower/casefold`:
+ *   - upper/lower: odwzorowanie proste z UnicodeData, chyba że bezwarunkowy wpis SpecialCasing daje inny wynik
+ *     (wieloznakowy => pominięte); lower(U+0130) = 'i' (nadpisanie)
+ *   - fold: wyłącznie wpisy C z CaseFolding (S/F/T pomijane); U+0130 -> U+0130 (nadpisanie)
+ *   - kompozycje: rozkłady kanoniczne dwuelementowe bez Full_Composition_Exclusion
+##
+import Std.Os;
+import Std.Path;
 
-def simple_map(fn, overrides=None):
-    m = {}
-    for cp in range(MAXCP):
-        if 0xD800 <= cp < 0xE000: continue
-        c = chr(cp); r = fn(c)
-        if len(r) == 1 and r != c: m[cp] = ord(r)
-    if overrides: m.update(overrides)
-    return m
+func maxcp() { return 0x110000; }
 
-def ranges(m):
-    """zamienia {cp: out} na listę [lo, hi, delta, stride] (stride 1 lub 2)"""
-    keys = sorted(m); res = []; i = 0
-    while i < len(keys):
-        lo = keys[i]; d = m[lo] - lo; j = i
-        stride = 1
-        if i + 1 < len(keys) and keys[i + 1] - keys[i] == 2 and m[keys[i + 1]] - keys[i + 1] == d: stride = 2
-        elif i + 1 < len(keys) and keys[i + 1] - keys[i] != 1: stride = 1
-        while j + 1 < len(keys) and keys[j + 1] - keys[j] == stride and m[keys[j + 1]] - keys[j + 1] == d: j += 1
-        res.append([lo, keys[j], d, stride]); i = j + 1
-    return res
+func hexval($s) {
+    $d = "0123456789ABCDEF";
+    $v = 0;
+    $s = upper(trim($s));
+    for ($i = 0; $i < strlen($s); $i++) { $v = $v * 16 + index_of($d, substr($s, $i, 1)); }
+    return $v;
+}
 
-upper = simple_map(lambda c: c.upper())
-lower = simple_map(lambda c: c.lower(), {0x130: 0x69})
-fold = simple_map(lambda c: c.casefold(), {0x130: 0x130})
-for cp in list(fold):             # fold: tylko jednoznakowe; U+00DF itd. pomijamy
-    pass
-decomp = {}
-for cp in range(MAXCP):
-    if 0xAC00 <= cp <= 0xD7A3 or 0xD800 <= cp < 0xE000: continue
-    d = unicodedata.decomposition(chr(cp))
-    if d and not d.startswith('<'): decomp[cp] = [int(x, 16) for x in d.split()]
-comp = []
-for cp, d in decomp.items():
-    if len(d) == 2 and unicodedata.normalize('NFC', chr(d[0]) + chr(d[1])) == chr(cp): comp.append((d[0], d[1], cp))
-comp.sort()
-ccc = []
-prev = None
-for cp in range(MAXCP):
-    c = unicodedata.combining(chr(cp)) if not 0xD800 <= cp < 0xE000 else 0
-    if c and prev and prev[2] == c and prev[1] == cp - 1: prev[1] = cp
-    elif c: prev = [cp, cp, c]; ccc.append(prev)
-    else: prev = None
-cats = []; names = []; last = None
-for cp in range(MAXCP):
-    cat = unicodedata.category(chr(cp)) if not 0xD800 <= cp < 0xE000 else 'Cs'
-    if cat != last:
-        if cat not in names: names.append(cat)
-        cats.append((cp, names.index(cat))); last = cat
+func hx($n) { return upper(to_hex($n)); }
 
-def arr4(name, rows):
-    return 'static const uint32_t %s[][4] = {\n' % name + ',\n'.join('{0x%X,0x%X,%d,%d}' % tuple(r) if False else '{0x%X,0x%X,%du,%du}' % (r[0], r[1], r[2] & 0xFFFFFFFF, r[3]) for r in rows) + '\n};\nstatic const int %s_N = %d;\n' % (name, len(rows))
-lines = ['/* GENEROWANE przez scripts/gen-unicode-tables.py (Unicode %s) — nie edytuj ręcznie. */' % unicodedata.unidata_version,
-         '#define UC_VERSION "%s"' % unicodedata.unidata_version]
-lines.append(arr4('UC_UPPER', ranges(upper))); lines.append(arr4('UC_LOWER', ranges(lower))); lines.append(arr4('UC_FOLD', ranges(fold)))
-idx = []; data = []
-for cp in sorted(decomp):
-    idx.append((cp, len(data), len(decomp[cp]))); data.extend(decomp[cp])
-lines.append('static const uint32_t UC_DECOMP_IDX[][3] = {\n' + ',\n'.join('{0x%X,%d,%d}' % t for t in idx) + '\n};\nstatic const int UC_DECOMP_N = %d;' % len(idx))
-lines.append('static const uint32_t UC_DECOMP_DATA[] = {\n' + ','.join('0x%X' % v for v in data) + '\n};')
-lines.append('static const uint32_t UC_COMP[][3] = {\n' + ',\n'.join('{0x%X,0x%X,0x%X}' % t for t in comp) + '\n};\nstatic const int UC_COMP_N = %d;' % len(comp))
-lines.append('static const uint32_t UC_CCC[][3] = {\n' + ',\n'.join('{0x%X,0x%X,%d}' % tuple(r) for r in ccc) + '\n};\nstatic const int UC_CCC_N = %d;' % len(ccc))
-lines.append('static const char *const UC_CATNAMES[] = {' + ','.join('"%s"' % n for n in names) + '};')
-lines.append('static const uint32_t UC_CAT[][2] = {\n' + ',\n'.join('{0x%X,%d}' % t for t in cats) + '\n};\nstatic const int UC_CAT_N = %d;' % len(cats))
-open(out, 'w', encoding='utf-8').write('\n'.join(lines) + '\n')
-print('zapisano', out, 'upper=%d lower=%d fold=%d decomp=%d comp=%d ccc=%d cat=%d' % (len(ranges(upper)), len(ranges(lower)), len(ranges(fold)), len(idx), len(comp), len(ccc), len(cats)))
+# lista punktów kodowych z pola "0069 0307" (puste pole => [])
+func cpList($field) {
+    $out = [];
+    foreach (split(trim($field), " ") as $x) { if ($x !== "") { $out[] = hexval($x); } }
+    return $out;
+}
+
+func stripComment($ln) {
+    $p = index_of($ln, "#");
+    return $p < 0 ? $ln : substr($ln, 0, $p);
+}
+
+func readUcd($dir, $name) {
+    $p = $dir . "/" . $name;
+    if (!Os.isFile($p)) {
+        eecho("gen-unicode-tables: brak pliku " . $p);
+        eecho("  pobierz UCD (UnicodeData.txt, CaseFolding.txt, SpecialCasing.txt, DerivedNormalizationProps.txt), np.:");
+        eecho("  curl -O https://www.unicode.org/Public/15.0.0/ucd/" . $name . "   i wskaż katalog przez --ucd");
+        throw new Exception("brak " . $name);
+    }
+    return split(Os.readFile($p), "\n");
+}
+
+# {cp: wynik} -> lista [lo, hi, delta, stride] (stride 1 lub 2)
+func ranges($m) {
+    $keys = sort(keys($m));
+    $n = count($keys);
+    $res = [];
+    $i = 0;
+    while ($i < $n) {
+        $lo = $keys[$i];
+        $d = $m[$lo] - $lo;
+        $j = $i;
+        $stride = 1;
+        if ($i + 1 < $n && $keys[$i + 1] - $keys[$i] === 2 && $m[$keys[$i + 1]] - $keys[$i + 1] === $d) { $stride = 2; }
+        while ($j + 1 < $n && $keys[$j + 1] - $keys[$j] === $stride && $m[$keys[$j + 1]] - $keys[$j + 1] === $d) { $j++; }
+        $res[] = [$lo, $keys[$j], $d, $stride];
+        $i = $j + 1;
+    }
+    return $res;
+}
+
+func arr4($name, $rows) {
+    $items = [];
+    foreach ($rows as $r) {
+        $items[] = "{0x" . hx($r[0]) . ",0x" . hx($r[1]) . "," . ($r[2] & 0xFFFFFFFF) . "u," . $r[3] . "u}";
+    }
+    return "static const uint32_t " . $name . "[][4] = {\n" . join($items, ",\n") . "\n};\nstatic const int " . $name . "_N = " . count($rows) . ";\n";
+}
+
+func generate($dir) {
+    # --- UnicodeData ---
+    $upperS = [];
+    $lowerS = [];
+    $decomp = [];
+    $cccRows = [];     # [cp, ccc] w kolejności rosnącej
+    $catIv = [];       # [lo, hi, kategoria]
+    $firstCp = -1;
+    $firstCat = "";
+    foreach (readUcd($dir, "UnicodeData.txt") as $ln) {
+        if ($ln === "") { continue; }
+        $f = split($ln, ";");
+        $cp = hexval($f[0]);
+        $name = $f[1];
+        if (ends_with($name, ", First>")) { $firstCp = $cp; $firstCat = $f[2]; continue; }
+        if (ends_with($name, ", Last>")) { $catIv[] = [$firstCp, $cp, $f[2]]; continue; }
+        $catIv[] = [$cp, $cp, $f[2]];
+        $ccc = intval($f[3]);
+        if ($ccc !== 0) { $cccRows[] = [$cp, $ccc]; }
+        $dc = $f[5];
+        if ($dc !== "" && !starts_with($dc, "<")) { $decomp[$cp] = cpList($dc); }
+        if ($f[12] !== "") { $upperS[$cp] = hexval($f[12]); }
+        if ($f[13] !== "") { $lowerS[$cp] = hexval($f[13]); }
+    }
+    # --- SpecialCasing: bezwarunkowe wpisy zastępują odwzorowanie proste (wieloznakowe => brak odwzorowania 1:1) ---
+    foreach (readUcd($dir, "SpecialCasing.txt") as $ln) {
+        $ln = stripComment($ln);
+        if (trim($ln) === "") { continue; }
+        $f = split($ln, ";");
+        if (count($f) > 5 && trim($f[4]) !== "") { continue; }   # wpis warunkowy (Final_Sigma, tr, lt...)
+        $cp = hexval($f[0]);
+        $lo = cpList($f[1]);
+        $up = cpList($f[3]);
+        if (count($lo) === 1) { $lowerS[$cp] = $lo[0]; } else { $lowerS = without($lowerS, $cp); }
+        if (count($up) === 1) { $upperS[$cp] = $up[0]; } else { $upperS = without($upperS, $cp); }
+    }
+    $lowerS[0x130] = 0x69;
+    # --- CaseFolding: tylko status C ---
+    $fold = [];
+    $version = "";
+    foreach (readUcd($dir, "CaseFolding.txt") as $ln) {
+        if ($version === "" && starts_with($ln, "# CaseFolding-")) {
+            $version = trim(substr($ln, 14, strlen($ln) - 14));
+            if (ends_with($version, ".txt")) { $version = substr($version, 0, strlen($version) - 4); }
+        }
+        $ln = stripComment($ln);
+        if (trim($ln) === "") { continue; }
+        $f = split($ln, ";");
+        if (trim($f[1]) !== "C") { continue; }
+        $to = cpList($f[2]);
+        if (count($to) === 1) { $fold[hexval($f[0])] = $to[0]; }
+    }
+    $fold[0x130] = 0x130;
+    if ($version === "") { throw new Exception("CaseFolding.txt: brak wersji Unicode w nagłówku"); }
+    # usuń odwzorowania tożsamościowe (r != c), poza nadpisaniami
+    $upper = dropIdentity($upperS, -1);
+    $lower = dropIdentity($lowerS, 0x130);
+    $foldM = dropIdentity($fold, 0x130);
+    # --- Full_Composition_Exclusion ---
+    $fce = [];
+    foreach (readUcd($dir, "DerivedNormalizationProps.txt") as $ln) {
+        $ln = stripComment($ln);
+        if (!contains($ln, "Full_Composition_Exclusion")) { continue; }
+        $f = split($ln, ";");
+        if (trim($f[1]) !== "Full_Composition_Exclusion") { continue; }
+        $rg = split(trim($f[0]), "..");
+        $lo = hexval($rg[0]);
+        $hi = count($rg) > 1 ? hexval($rg[1]) : $lo;
+        for ($c = $lo; $c <= $hi; $c++) { $fce[$c] = true; }
+    }
+    # --- kompozycje: rozkład dwuelementowy, nie wykluczony ---
+    $comp = [];
+    foreach (sort(keys($decomp)) as $cp) {
+        $d = $decomp[$cp];
+        if (count($d) === 2 && !has_key($fce, $cp)) { $comp[] = [$d[0], $d[1], $cp]; }
+    }
+    $comp = sortTriples($comp);
+    # --- klasy łączące: scalanie kolejnych punktów o tej samej klasie ---
+    $ccc = [];
+    foreach ($cccRows as $r) {
+        $k = count($ccc) - 1;
+        if ($k >= 0 && $ccc[$k][2] === $r[1] && $ccc[$k][1] === $r[0] - 1) { $ccc[$k][1] = $r[0]; }
+        else { $ccc[] = [$r[0], $r[0], $r[1]]; }
+    }
+    # --- kategorie ogólne: przedziały z UnicodeData, luki = Cn; zmiany kategorii ---
+    $ivs = sortTriples($catIv);
+    $st = ["cats" => [], "names" => [], "last" => ""];
+    $pos = 0;
+    foreach ($ivs as $iv) {
+        if ($iv[0] > $pos) { $st = notePos($st, $pos, "Cn"); }
+        $st = notePos($st, $iv[0], $iv[2]);
+        $pos = $iv[1] + 1;
+    }
+    if ($pos < maxcp()) { $st = notePos($st, $pos, "Cn"); }
+    return buildText($version, $upper, $lower, $foldM, $decomp, $comp, $ccc, $st["names"], $st["cats"]);
+}
+
+# kopia tablicy bez klucza $k
+func without($m, $k) {
+    if (!has_key($m, $k)) { return $m; }
+    $o = [];
+    foreach ($m as $kk => $v) { if ($kk !== $k) { $o[$kk] = $v; } }
+    return $o;
+}
+
+func dropIdentity($m, $keep) {
+    $o = [];
+    foreach ($m as $k => $v) { if ($v !== $k || $k === $keep) { $o[$k] = $v; } }
+    return $o;
+}
+
+# stan = ["cats" => [[cp, indeks]], "names" => [nazwy w kolejności pierwszego wystąpienia], "last" => ostatnia kategoria]
+func notePos($st, $cp, $cat) {
+    if ($cat === $st["last"]) { return $st; }
+    $idx = index_in($st["names"], $cat);
+    if ($idx < 0) { $st["names"][] = $cat; $idx = count($st["names"]) - 1; }
+    $st["cats"][] = [$cp, $idx];
+    $st["last"] = $cat;
+    return $st;
+}
+
+func index_in($arr, $x) {
+    for ($i = 0; $i < count($arr); $i++) { if ($arr[$i] === $x) { return $i; } }
+    return -1;
+}
+
+# sortowanie krotek [a, b, c] leksykograficznie po a, potem b (a dla UnicodeData wystarcza; kompozycje: a, b, c)
+func sortTriples($rows) {
+    $n = count($rows);
+    if ($n < 2) { return $rows; }
+    $mid = intdivi($n, 2);
+    $l = sortTriples(array_slice($rows, 0, $mid));
+    $r = sortTriples(array_slice($rows, $mid));
+    $o = [];
+    $i = 0;
+    $j = 0;
+    while ($i < count($l) && $j < count($r)) {
+        if (lessTriple($r[$j], $l[$i])) { $o[] = $r[$j]; $j++; } else { $o[] = $l[$i]; $i++; }
+    }
+    while ($i < count($l)) { $o[] = $l[$i]; $i++; }
+    while ($j < count($r)) { $o[] = $r[$j]; $j++; }
+    return $o;
+}
+
+func intdivi($a, $b) { return ($a - $a % $b) / $b; }
+
+func lessTriple($a, $b) {
+    for ($i = 0; $i < 3; $i++) {
+        if ($a[$i] < $b[$i]) { return true; }
+        if ($a[$i] > $b[$i]) { return false; }
+    }
+    return false;
+}
+
+func buildText($version, $upper, $lower, $fold, $decomp, $comp, $ccc, $names, $cats) {
+    $lines = ["/* GENEROWANE przez scripts/gen-unicode-tables.zsharp (Unicode " . $version . ") — nie edytuj ręcznie. */",
+              "#define UC_VERSION \"" . $version . "\""];
+    $lines[] = arr4("UC_UPPER", ranges($upper));
+    $lines[] = arr4("UC_LOWER", ranges($lower));
+    $lines[] = arr4("UC_FOLD", ranges($fold));
+    $idx = [];
+    $data = [];
+    foreach (sort(keys($decomp)) as $cp) {
+        $idx[] = "{0x" . hx($cp) . "," . count($data) . "," . count($decomp[$cp]) . "}";
+        foreach ($decomp[$cp] as $v) { $data[] = "0x" . hx($v); }
+    }
+    $lines[] = "static const uint32_t UC_DECOMP_IDX[][3] = {\n" . join($idx, ",\n") . "\n};\nstatic const int UC_DECOMP_N = " . count($idx) . ";";
+    $lines[] = "static const uint32_t UC_DECOMP_DATA[] = {\n" . join($data, ",") . "\n};";
+    $c = [];
+    foreach ($comp as $t) { $c[] = "{0x" . hx($t[0]) . ",0x" . hx($t[1]) . ",0x" . hx($t[2]) . "}"; }
+    $lines[] = "static const uint32_t UC_COMP[][3] = {\n" . join($c, ",\n") . "\n};\nstatic const int UC_COMP_N = " . count($comp) . ";";
+    $k = [];
+    foreach ($ccc as $t) { $k[] = "{0x" . hx($t[0]) . ",0x" . hx($t[1]) . "," . $t[2] . "}"; }
+    $lines[] = "static const uint32_t UC_CCC[][3] = {\n" . join($k, ",\n") . "\n};\nstatic const int UC_CCC_N = " . count($ccc) . ";";
+    $nm = [];
+    foreach ($names as $n) { $nm[] = "\"" . $n . "\""; }
+    $lines[] = "static const char *const UC_CATNAMES[] = {" . join($nm, ",") . "};";
+    $ct = [];
+    foreach ($cats as $t) { $ct[] = "{0x" . hx($t[0]) . "," . $t[1] . "}"; }
+    $lines[] = "static const uint32_t UC_CAT[][2] = {\n" . join($ct, ",\n") . "\n};\nstatic const int UC_CAT_N = " . count($cats) . ";";
+    return join($lines, "\n") . "\n";
+}
+
+func main(): int {
+    $args = Os.args();
+    $root = Path.dirname(Path.dirname(Path.absolute(System.args()[0])));
+    $out = $root . "/runtime/native/zs_unicode.inc";
+    $dir = Os.env("UCD_DIR", $root . "/scripts/ucd");
+    $check = false;
+    for ($i = 0; $i < count($args); $i++) {
+        if ($args[$i] === "--check") { $check = true; }
+        else if ($args[$i] === "--ucd" && $i + 1 < count($args)) { $i++; $dir = $args[$i]; }
+        else { eecho("gen-unicode-tables: nieznana opcja " . $args[$i]); return 2; }
+    }
+    try { $text = generate($dir); }
+    catch (Exception $e) { eecho("gen-unicode-tables: " . $e->getMessage()); return 1; }
+    if ($check) {
+        $same = Os.isFile($out) && Os.readFile($out) === $text;
+        echo $same ? "zgodne" : "RÓŻNICE";
+        return $same ? 0 : 1;
+    }
+    Os.writeFile($out, $text);
+    echo "zapisano " . $out . " (" . strlen($text) . " bajtów)";
+    return 0;
+}
+
+exit(main());
