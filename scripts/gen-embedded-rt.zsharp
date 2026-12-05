@@ -1,42 +1,122 @@
-#!/usr/bin/env python3
-"""Odtwarza sekcje std_source() i rt_files() w lib/embedded.zsharp ze źródeł:
-   stdlib/*.zsharp, runtime/native/zs_rt.c, runtime/include/zs_native.h.
-Użycie: python3 scripts/gen-embedded-rt.py [--check] [--nochunk]
-  --check    tylko porównaj z istniejącym plikiem (kod wyjścia 0 = zgodne)
-  --nochunk  nie dziel literałów na odcinki (format sprzed 0.4 — do weryfikacji generatora na starych źródłach)
-Cytowanie: napis w apostrofach, `\\` -> `\\\\`, `'` -> `\\'`. Literały dłuższe niż ~24 kB są dzielone na odcinki
-sklejane `.` — starsze kompilatory miały kwadratowe zużycie pamięci na długich literałach (arena bez odśmiecania)."""
-import sys, os, glob
-root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-emb = os.path.join(root, 'lib', 'embedded.zsharp')
-CHUNK = 10**12 if '--nochunk' in sys.argv else 24000
-def q1(t): return "'" + t.replace('\\', '\\\\').replace("'", "\\'") + "'"
-def q(t, size=None):
-    size = size or CHUNK
-    parts, cur = [], ''
-    for line in t.splitlines(True):
-        if len(cur) + len(line) > size and cur: parts.append(cur); cur = ''
-        cur += line
-    if cur: parts.append(cur)
-    return ' .\n        '.join(q1(x) for x in parts) if parts else "''"
-def rd(p): return open(os.path.join(root, p), encoding='utf-8').read()
-def std_section():
-    names = sorted(os.path.basename(f)[:-len('.zsharp')] for f in glob.glob(os.path.join(root, 'stdlib', '*.zsharp')))
-    out = 'func std_source($name) {\n'
-    for n in names: out += '    if ($name === "%s") { return %s; }\n' % (n, q(rd('stdlib/%s.zsharp' % n)))
-    return names, out + '    return null;\n}\n\n'
-def rt_section():
-    return ('func rt_files() {\n    return ["runtime/native/zs_rt.c" => ' + q(rd('runtime/native/zs_rt.c')) +
-            ',\n            "runtime/native/zs_unicode.inc" => ' + q(rd('runtime/native/zs_unicode.inc')) +
-            ',\n            "runtime/include/zs_native.h" => ' + q(rd('runtime/include/zs_native.h')) + '];\n}\n')
-s = open(emb, encoding='utf-8').read()
-a = s.index('func std_source($name)')
-head = s[:a]
-names, std = std_section()
-import re
-head = re.sub(r'func std_names\(\) \{ return \[.*?\]; \}', 'func std_names() { return [%s]; }' % ', '.join('"%s"' % n for n in names), head, count=1)
-new = head + std + rt_section()
-if '--check' in sys.argv:
-    print('zgodne' if new == s else 'RÓŻNICE'); sys.exit(0 if new == s else 1)
-open(emb, 'w', encoding='utf-8').write(new)
-print('zapisano', emb, '(std: %d modułów)' % len(names))
+#!/usr/bin/env zsi
+##
+ * Odtwarza sekcje std_source() i rt_files() w lib/embedded.zsharp ze źródeł:
+ *   stdlib/*.zsharp, runtime/native/zs_rt.c, runtime/native/zs_unicode.inc, runtime/include/zs_native.h.
+ *
+ * Użycie: zsi scripts/gen-embedded-rt.zsharp [--check] [--nochunk]
+ *   --check    tylko porównaj z istniejącym plikiem (kod wyjścia 0 = zgodne)
+ *   --nochunk  nie dziel literałów na odcinki (format sprzed 0.4 — do weryfikacji generatora na starych źródłach)
+ *
+ * Cytowanie: napis w apostrofach, `\` -> `\\`, `'` -> `\'`. Literały dłuższe niż ~24 kB są dzielone na odcinki
+ * sklejane `.` — starsze kompilatory miały kwadratowe zużycie pamięci na długich literałach (arena bez odśmiecania).
+ *
+ * Przepisane z Pythona (dawny gen-embedded-rt.py) na Z#. Długość odcinka liczona w znakach Unicode (nie bajtach),
+ * tak jak w wersji Pythona, więc wynik jest bajt w bajt identyczny.
+##
+import Std.Os;
+import Std.Path;
+
+func q1($t) {
+    return "'" . replace(replace($t, "\\", "\\\\"), "'", "\\'") . "'";
+}
+
+# dzieli tekst na linie z zachowaniem końca linii (jak str.splitlines(True) dla samego \n)
+func linesKeep($t) {
+    $out = [];
+    $n = strlen($t);
+    $start = 0;
+    $i = 0;
+    while (($i = index_of_from($t, "\n", $start)) >= 0) {
+        $out[] = substr($t, $start, $i - $start + 1);
+        $start = $i + 1;
+    }
+    if ($start < $n) { $out[] = substr($t, $start, $n - $start); }
+    return $out;
+}
+
+# pozycja pierwszego wystąpienia $needle w $hay od indeksu $from (bajty) albo -1
+func index_of_from($hay, $needle, $from) {
+    if ($from >= strlen($hay)) { return -1; }
+    $rest = substr($hay, $from, strlen($hay) - $from);
+    $p = index_of($rest, $needle);
+    return $p < 0 ? -1 : $p + $from;
+}
+
+func cplen($s) { return count(chars($s)); }
+
+func q($t, $size) {
+    $parts = [];
+    $cur = "";
+    $curLen = 0;
+    foreach (linesKeep($t) as $line) {
+        $ll = cplen($line);
+        if ($curLen + $ll > $size && $cur !== "") { $parts[] = $cur; $cur = ""; $curLen = 0; }
+        $cur .= $line;
+        $curLen += $ll;
+    }
+    if ($cur !== "") { $parts[] = $cur; }
+    if (count($parts) === 0) { return "''"; }
+    $q = [];
+    foreach ($parts as $p) { $q[] = q1($p); }
+    return join($q, " .\n        ");
+}
+
+func rd($root, $p) { return Os.readFile($root . "/" . $p); }
+
+func stdNames($root) {
+    $names = [];
+    foreach (Os.list($root . "/stdlib") as $f) {
+        if (ends_with($f, ".zsharp")) { $names[] = substr($f, 0, strlen($f) - 7); }
+    }
+    return sort($names);
+}
+
+func stdSection($root, $names, $size) {
+    $out = "func std_source(\$name) {\n";
+    foreach ($names as $n) {
+        $out .= "    if (\$name === \"" . $n . "\") { return " . q(rd($root, "stdlib/" . $n . ".zsharp"), $size) . "; }\n";
+    }
+    return $out . "    return null;\n}\n\n";
+}
+
+func rtSection($root, $size) {
+    return "func rt_files() {\n    return [\"runtime/native/zs_rt.c\" => " . q(rd($root, "runtime/native/zs_rt.c"), $size) .
+           ",\n            \"runtime/native/zs_unicode.inc\" => " . q(rd($root, "runtime/native/zs_unicode.inc"), $size) .
+           ",\n            \"runtime/include/zs_native.h\" => " . q(rd($root, "runtime/include/zs_native.h"), $size) . "];\n}\n";
+}
+
+# podmienia listę w `func std_names() { return [...]; }` (pierwsze wystąpienie)
+func replaceNames($head, $names) {
+    $pre = "func std_names() { return [";
+    $a = index_of($head, $pre);
+    if ($a < 0) { return $head; }
+    $from = $a + strlen($pre);
+    $rest = substr($head, $from, strlen($head) - $from);
+    $e = index_of($rest, "]; }");
+    if ($e < 0) { return $head; }
+    $items = [];
+    foreach ($names as $n) { $items[] = "\"" . $n . "\""; }
+    return substr($head, 0, $from) . join($items, ", ") . substr($rest, $e, strlen($rest) - $e);
+}
+
+func main(): int {
+    $args = Os.args();
+    $check = in_array("--check", $args);
+    $size = in_array("--nochunk", $args) ? 1000000000000 : 24000;
+    $root = Path.dirname(Path.dirname(Path.absolute(System.args()[0])));
+    $emb = $root . "/lib/embedded.zsharp";
+    $s = Os.readFile($emb);
+    $a = index_of($s, "func std_source(\$name)");
+    if ($a < 0) { eecho("gen-embedded-rt: brak `func std_source` w " . $emb); return 1; }
+    $names = stdNames($root);
+    $new = replaceNames(substr($s, 0, $a), $names) . stdSection($root, $names, $size) . rtSection($root, $size);
+    if ($check) {
+        echo $new === $s ? "zgodne" : "RÓŻNICE";
+        return $new === $s ? 0 : 1;
+    }
+    Os.writeFile($emb, $new);
+    echo "zapisano " . $emb . " (std: " . count($names) . " modułów)";
+    return 0;
+}
+
+exit(main());
