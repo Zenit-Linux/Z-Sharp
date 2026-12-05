@@ -713,7 +713,7 @@ static void utf8_put(Buf *b, uint32_t c) {
     bput(b, t, (size_t)n);
 }
 /* ───────── Unicode: wielkość liter (1:1), normalizacja NFC/NFD, klasy łączące, kategorie ─────────
- * Tablice: zs_unicode.inc (generowane z Unicode Character Database, scripts/gen-unicode-tables.py).
+ * Tablice: zs_unicode.inc (generowane z Unicode Character Database, scripts/gen-unicode-tables.zsharp).
  * Odwzorowania wieloznakowe (np. ß -> SS) są pomijane: upper/lower zmieniają tylko znaki o prostym odpowiedniku 1:1.
  * Nieprawidłowy UTF-8 jest kopiowany bez zmian. */
 #include "zs_unicode.inc"
@@ -996,7 +996,8 @@ V m_System_resolveImport(V segs, V dir) {
     char *names[32]; int n = 0; for (int64_t i = 0; i < a->n && n < 32; i++) { V t = to_text(a->vals[i]); names[n++] = t.u.s->d; }
     char out[4096], base[4096], cur[4096];
     if (strcmp(names[0], "Workspace") == 0 && n >= 2) {
-        snprintf(cur, sizeof cur, "%s", here->d);
+        if (here->d[0] == '/') snprintf(cur, sizeof cur, "%s", here->d);      /* ścieżka względna (np. "." przy `cd tests && zsi x.zsharp`) -> bezwzględna, inaczej wędrówka w górę kończy się na pierwszym kroku */
+        else { char cw[4096]; if (!getcwd(cw, sizeof cw)) return zv_null(); if (!strcmp(here->d, ".") || here->d[0] == 0) snprintf(cur, sizeof cur, "%s", cw); else snprintf(cur, sizeof cur, "%s/%s", cw, here->d); }
         for (int up = 0; up < 40; up++) {
             static const char *subs[] = {"", "/Z-Sharp"};
             for (int s = 0; s < 2; s++) {
@@ -1014,8 +1015,8 @@ V m_System_resolveImport(V segs, V dir) {
                     }
                 }
             }
-            char *sl = strrchr(cur, '/'); if (!sl || sl == cur) { if (strcmp(cur, "/") != 0 && strcmp(cur, ".") != 0) snprintf(cur, sizeof cur, "%s", "."); else break; if (up > 0 && !strcmp(cur, ".")) break; } else *sl = 0;
-            if (!strcmp(cur, ".") && up > 0) { char cw[4096]; if (!getcwd(cw, sizeof cw)) break; snprintf(cur, sizeof cur, "%s", cw); }
+            char *sl = strrchr(cur, '/'); if (!sl) break;                  /* katalog nadrzędny: "/a/b" -> "/a", "/a" -> "/", "/" -> koniec */
+            if (sl == cur) { if (cur[1] == 0) break; cur[1] = 0; } else *sl = 0;
         }
         return zv_null();
     }
