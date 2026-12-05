@@ -337,8 +337,43 @@ func module($m, $f, $a) {
         if ($f === "peerAddr") {
             if ($n === 1) { return Socket.peerAddr($a[0]); }
         }
+        if ($f === "tlsConnect") {
+            if ($n === 3) { return Socket.tlsConnect($a[0], $a[1], $a[2]); }
+        }
+        if ($f === "readBytes") {
+            if ($n === 2) { return Socket.readBytes($a[0], $a[1]); }
+        }
+        if ($f === "writeBytes") {
+            if ($n === 2) { return Socket.writeBytes($a[0], $a[1]); }
+        }
     }
-    return null;
+    if ($m === "Ucd") {
+        if ($f === "upper") {
+            if ($n === 1) { return Ucd.upper($a[0]); }
+        }
+        if ($f === "lower") {
+            if ($n === 1) { return Ucd.lower($a[0]); }
+        }
+        if ($f === "fold") {
+            if ($n === 1) { return Ucd.fold($a[0]); }
+        }
+        if ($f === "normalize") {
+            if ($n === 2) { return Ucd.normalize($a[0], $a[1]); }
+        }
+        if ($f === "combining") {
+            if ($n === 1) { return Ucd.combining($a[0]); }
+        }
+        if ($f === "category") {
+            if ($n === 1) { return Ucd.category($a[0]); }
+        }
+        if ($f === "version") {
+            if ($n === 0) { return Ucd.version(); }
+        }
+    }
+    if ($m === "Task" || $m === "Channel") {
+        throw new Error($m . "." . $f . ": współbieżność kooperacyjna (Task/Channel) działa tylko w backendach natywnych — użyj `zsi --jit` albo `zsi --native`");
+    }
+    throw new Error("funkcja modułu " . $m . "." . $f . " z " . $n . " argumentami nie jest dostępna w interpreterze drzewa");
 }
 
 func has_builtin($name) {
