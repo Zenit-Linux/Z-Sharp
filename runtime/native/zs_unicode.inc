@@ -1,4 +1,4 @@
-/* GENEROWANE przez scripts/gen-unicode-tables.py (Unicode 15.0.0) — nie edytuj ręcznie. */
+/* GENEROWANE przez scripts/gen-unicode-tables.zsharp (Unicode 15.0.0) — nie edytuj ręcznie. */
 #define UC_VERSION "15.0.0"
 static const uint32_t UC_UPPER[][4] = {
 {0x61,0x7A,4294967264u,1u},
