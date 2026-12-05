@@ -33,10 +33,10 @@ jobs:
       - name: Testy zgodności (zsc, zzc, zsi, zst-js)
         run: |
           export PATH="$PWD/build/bin:$PATH"
-          for m in zsc zzc zsi zst-js zst-php; do tests/run_conformance.sh $m; done
+          for m in zsc zzc zsi zst-js zst-php; do zsi tests/run_conformance.zsharp $m; done
       - name: Testy współbieżności i Unicode (backendy natywne)
         run: |
-          for m in zsc zzc; do tests/run_conformance.sh $m conc; tests/run_conformance.sh $m uni; done
+          for m in zsc zzc; do zsi tests/run_conformance.zsharp $m conc; zsi tests/run_conformance.zsharp $m uni; done
 
   macos:
     name: macos-arm64-llvm21
@@ -52,7 +52,7 @@ jobs:
           export SEED=c
           sh bootstrap/bootstrap.sh
           export PATH="$PWD/build/bin:$PATH"
-          for m in zsc zzc; do tests/run_conformance.sh $m; done
+          for m in zsc zzc; do zsi tests/run_conformance.zsharp $m; done
 
   windows-wsl:
     name: windows-wsl-llvm21
@@ -69,4 +69,4 @@ jobs:
           export PATH=/usr/lib/llvm-21/bin:$PATH SEED=c
           sh bootstrap/bootstrap.sh
           export PATH="$PWD/build/bin:$PATH"
-          for m in zsc zzc; do tests/run_conformance.sh $m; done
+          for m in zsc zzc; do zsi tests/run_conformance.zsharp $m; done
