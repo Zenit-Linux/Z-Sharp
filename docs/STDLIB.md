@@ -122,5 +122,24 @@ Tablice UCD 15.0 w runtime (`scripts/gen-unicode-tables.zsharp`). `normalize($s,
 `category($cp)` (np. `"Lu"`, `"Mn"`), `combining($cp)`, `version()`. Collation (uproszczone UCA, 3 poziomy: litery bazowe → akcenty → wielkość): `sortKey`, `compare($a, $b, $locale = "root")`, `sort($lista, $locale)`;
 `"pl"`: ą ć ę ł ń ó ś ź ż są osobnymi literami po swoich odpowiednikach (a < ą < b). Bez pełnej tablicy DUCET: inne języki zachowują się jak `root`; NFKC/NFKD nie są dostępne.
 
-## Std.Sh — obserwacja plików
+## Std.Sh — skrypty powłokowe bez wywoływania poleceń
+Gotowe funkcje zamiast `mkdir`, `touch`, `cat`, `cp`, ... — działają na prymitywach `File`/`Directory`/`System`, więc są przenośne,
+nie wymagają cytowania argumentów i nie robią `fork+exec`. Błędy to `Exception` z nazwą polecenia na początku komunikatu
+(`rm: ...`). Opcje przekazuje się tablicą asocjacyjną, np. `Sh.rm($p, ["recursive" => true, "force" => true])`.
+
+| Grupa | Funkcje |
+|---|---|
+| katalogi i pliki | `mkdir($p, ["parents", "mode"])`, `mkdirp`, `rmdir`, `rm($p\|[$p...], ["recursive", "force", "dir"])`, `cp($src, $dst, ["recursive", "noClobber", "update", "preserve"])`, `mv($src, $dst, ["noClobber"])` (także między systemami plików), `ln($cel, $link, ["force"])` (symboliczne), `touch($p, ["noCreate"])` (tworzy lub odświeża mtime), `cat(...$ścieżki)`, `write`, `append`, `tee`, `linesOf`, `truncate`, `install($src, $dst, $tryb)`, `cmp($a, $b)` (pozycja różnicy lub `-1`) |
+| listy i szukanie | `ls($p, ["all", "long"])`, `lsLines`, `findFiles($root, ["name", "iname", "type", "minDepth", "maxDepth", "empty", "minSize", "maxSize"])`, `du`, `grepTree($wzorzec, $root, ["name", "ignoreCase", "invert"])`, `mktemp($prefix, $dir, $base)` |
+| metadane i uprawnienia | `pwd`, `cd`, `exists`, `statFollow`, `size`, `mtime`, `mode`, `isEmpty`, `isNewer`, `isOlder`, `chmod($p, $tryb, ["recursive"])` (liczba, `"755"` albo symbolicznie `"u+x,go-w"`), `parseMode`, `modeOctal`, `modeSymbolic`, `humanSize`, `basename`, `dirname`, `realpath`, `readlink` |
+| sumy kontrolne | `sha256sum`, `sha1sum`, `md5sum`, `cksum` (CRC-32) |
+| tekst | `sortLines($linie, ["numeric", "reverse", "unique", "ignoreCase"])` (stabilne), `uniq`, `uniqCount`, `tac`, `rev`, `nl`, `seq`, `paste`, `tr($tekst, $z, $na, ["delete", "squeeze"])`, `fold`, `headLines`, `tailLines`, `diff($a, $b, $nazwaA, $nazwaB, $kontekst)` i `diffFiles` (format unified) |
+| środowisko | `getenv`, `setenv`, `unsetenv`, `printenv`, `hostname`, `whoami`, `pid`, `nproc`, `uname("s"\|"m"\|"n"\|"a")`, `sleep($sekundy)`, `date($fmt, $ts)`, `timeIt($fn)` |
+
+Zasady: `rm` odmawia usunięcia `/`, `.`, `..` i pustej ścieżki; `cp` kopiuje binarnie (nie psuje plików nie-UTF-8) i zachowuje tryb;
+`mkdir` bez `"parents"` zachowuje się jak POSIX (brak rodzica lub istniejąca ścieżka to błąd). Twarde dowiązania i `chown` nie są dostępne
+(brak prymitywów w runtime). Poprawka: `isLink` rozpoznaje teraz `kind = "link"` zwracany przez `File.stat`. Stara lista poleceń
+(`run`, `sh`, `pipe`, `which`, `grep`, `sub`, `wc`, `retry`, ...) działa bez zmian; `touch` i `cat` zachowują dawną semantykę.
+
+### Obserwacja plików
 `snapshot($ścieżki)`, `changed($stara, $nowa)`, `watch($ścieżki, $fn, $okresMs = 500, $maxRuns = 0)`: polling czasu modyfikacji i rozmiaru (rozdzielczość mtime 1 s); `$fn($zmienione)` zwracające `false` kończy obserwację.
