@@ -1,1 +1,115 @@
+name: build
 
+# Buduje wrapper `z#` ze źródeł rdzenia Z#: `zzc wrapper/src/main.zsharp -o build/z#` (frontend GCC).
+# Instaluje Z# instalatorem z tego repozytorium (zsi, zzc, zsc, zst), kompiluje wrapper, uruchamia testy dymne
+# (wersja, help, edycje, cechy) i zapisuje binarkę jako artefakt; przy publikacji wydania dołącza ją do assetów jako `z-sharp`
+# (nazwa bez znaku `#`, który psuje adresy URL; instalator może ją zainstalować jako `z#`).
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+env:
+  ZS_ORG: Zenit-Linux
+
+jobs:
+  wrapper:
+    name: build z# (ubuntu-latest)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Z-Sharp
+        uses: actions/checkout@v4
+
+      - name: Zainstaluj Z# (zsi, zzc, zsc, zst)
+        id: install
+        continue-on-error: true   # przy pierwszym wydaniu binarki mogą jeszcze nie istnieć — wtedy działa krok awaryjny
+        run: |
+          sh scripts/Linux-Distributions/install.sh --immutable
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Awaryjnie zbuduj zzc ze źródeł (gdy instalacja się nie powiodła)
+        if: steps.install.outcome != 'success'
+        run: |
+          set -e
+          # rdzeń to to repozytorium; stage0 (Rust) buduje zsi, a zsi kompiluje zzc
+          test -f stage0/Cargo.toml || { echo "brak stage0/Cargo.toml i brak wydania z binarkami — nie ma czym zbudować zzc"; exit 1; }
+          cargo build --release --manifest-path stage0/Cargo.toml --target-dir target
+          export ZSC0="$PWD/target/release/zsc0" ZS_HOME="$PWD"
+          mkdir -p "$HOME/.local/bin"
+          for t in zsi zzc; do
+            git clone --depth 1 "https://github.com/${ZS_ORG}/$t.git" "$RUNNER_TEMP/$t-src"
+            ln -s "$ZS_HOME" "$RUNNER_TEMP/$t-src/Z-Sharp"
+          done
+          (cd "$RUNNER_TEMP/zsi-src" && "$ZSC0" run src/main.zsharp --compile src/main.zsharp -o "$HOME/.local/bin/zsi")
+          (cd "$RUNNER_TEMP/zzc-src" && "$HOME/.local/bin/zsi" --compile src/main.zsharp -o "$HOME/.local/bin/zzc")
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Wersje narzędzi
+        run: |
+          zzc --version
+          zsi --version
+
+      - name: Zbuduj wrapper z# za pomocą zzc
+        env:
+          ZS_HOME: ${{ github.workspace }}
+        run: |
+          mkdir -p build
+          zzc wrapper/src/main.zsharp -o "build/z#"
+          ls -l build
+
+      - name: Test dymny — wersja i pomoc
+        run: |
+          set -e
+          ver="$(./build/z# --version)"
+          [ "$ver" = "z# 0.2.0" ] || { echo "z#: zła wersja: $ver"; exit 1; }
+          ./build/z# help | grep -q "features"
+          ./build/z# help | grep -q "edition"
+          ./build/z# edition --list | grep -q "0.2"
+
+      - name: Test dymny — projekt, edycje i cechy
+        run: |
+          set -e
+          z="$PWD/build/z#"
+          d="$(mktemp -d)"
+          cd "$d"
+          "$z" new demo --build
+          cd demo
+          test -f .build
+          grep -q 'edition = "0.2"' Z#.toml
+          "$z" edition | grep -q "0.2"
+          # cechy: tls włącza net
+          printf '[package]\nname = "demo"\nversion = "0.1.0"\nedition = "0.2"\nkind = "bin"\nentry = "src/main.zsharp"\n\n[features]\ndefault = ["net"]\nnet = []\ntls = ["net"]\njson = []\n' > Z#.toml
+          out="$("$z" features --features tls)"
+          echo "$out"
+          echo "$out" | grep -q '\[x\] net'
+          echo "$out" | grep -q '\[x\] tls'
+          echo "$out" | grep -q '\[ \] json'
+          out="$("$z" features --no-default-features)"
+          echo "$out" | grep -q '\[ \] net'
+          # nieznana cecha i zła edycja kończą się błędem
+          if "$z" features --features nope 2>/dev/null; then echo "oczekiwano błędu dla nieznanej cechy"; exit 1; fi
+          sed -i 's/edition = "0.2"/edition = "0.9"/' Z#.toml
+          if "$z" edition 2>/dev/null; then echo "oczekiwano błędu dla nieznanej edycji"; exit 1; fi
+
+      - name: Zapisz binarkę (artefakt)
+        uses: actions/upload-artifact@v4
+        with:
+          name: z-sharp-linux
+          path: build/z#
+          if-no-files-found: error
+
+      - name: Dołącz binarkę do wydania
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp "build/z#" build/z-sharp
+          gh release upload "${{ github.event.release.tag_name }}" build/z-sharp --clobber
