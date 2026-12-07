@@ -1,0 +1,424 @@
+namespace features;
+
+import Workspace.lexer;
+import Workspace.edition;
+import Workspace.manifest;
+
+##
+ * Cechy (features) i kompilacja warunkowa Z# — inspiracja: `[features]` i `#[cfg(...)]` z Rusta, po Z#-owemu.
+ *
+ * 1) Cechy deklarujesz w Z#.toml (zob. Workspace.manifest: `features`, `defaults`, `resolve_features`):
+ *
+ *        [features]
+ *        default = ["json"]
+ *        json    = []
+ *        net     = []
+ *        tls     = ["net"]        # włączenie `tls` włącza też `net`
+ *
+ *    Wybór: `z# build --features tls,json`, `--no-default-features`, `--all-features`.
+ *
+ * 2) W kodzie używasz atrybutu `@when(WARUNEK)` — osobnej składni, niezwiązanej z komentarzami (komentarze to zawsze `#`).
+ *    Atrybut stoi w osobnej linii tuż przed elementem, którego dotyczy: deklaracją funkcji/klasy/metody, `import`, pojedynczą
+ *    instrukcją kończącą się `;` albo instrukcją z blokiem `{ ... }` (wraz z następującymi po nim `else`, `elseif`, `catch`,
+ *    `finally`). Wiele atrybutów pod rząd łączy się spójnikiem „i”. Atrybuty są konsumowane przed parserem (kompilatory i
+ *    interpreter wołają `features.load`), więc parser nigdy ich nie widzi. Składnia istnieje od edycji 0.2 (Workspace.edition);
+ *    w edycji 0.1 `@when` jest błędem z podpowiedzią, jak włączyć edycję.
+ *
+ *        @when(feature = "tls")
+ *        func connectTls($host) { ... }
+ *
+ *        @when(all(os = "linux", not(feature = "tls")))
+ *        import Std.Suse;
+ *
+ *    WARUNEK := klucz = "wartość" | "flaga" | not(W) | all(W, ...) | any(W, ...)
+ *    Klucze: feature, flag, os (System.os()), arch, profile ("debug"|"release"), backend ("c"|"llvm"|"gcc"|...),
+ *            edition ("0.2", ">=0.2", "<0.2" ...).
+ *    Gołe "nazwa" to skrót `flag = "nazwa"` (flagi ustawia skrypt .build albo ZS_FLAGS).
+ *
+ * 3) Atrybuty oraz wyłączone elementy są zastępowane spacjami i znakami nowej linii, więc numery linii w komunikatach się nie zmieniają.
+ *
+ * Konfiguracja pochodzi ze zmiennych środowiskowych ustawianych przez `z#` (i dostępnych ręcznie):
+ *   ZS_FEATURES=a,b  ZS_FLAGS=x,y  ZS_PROFILE=debug|release  ZS_BACKEND=c|llvm|gcc  ZS_EDITION=0.2
+ * Kompilatory i interpreter wołają `features.load($plik)` zamiast `File.read($plik)`. Pełny opis: docs/FEATURES.md.
+##
+
+func csv($s) {
+    $out = [];
+    if ($s === null) { return $out; }
+    foreach (split($s, ",") as $x) {
+        $t = trim($x);
+        if ($t !== "") { $out[] = $t; }
+    }
+    return $out;
+}
+
+##
+ * Konfiguracja do ewaluacji warunków: ["features" => [nazwa => true], "flags" => [...], "os", "arch", "profile", "edition", "backend"].
+##
+func config($feats = [], $flags = [], $profile = "debug", $ed = null, $backend = "") {
+    $f = [];
+    foreach ($feats as $x) { $f[$x] = true; }
+    $g = [];
+    foreach ($flags as $x) { $g[$x] = true; }
+    return ["features" => $f, "flags" => $g, "os" => System.os(), "arch" => System.architecture(),
+            "profile" => $profile, "edition" => $ed === null ? edition.current() : $ed, "backend" => $backend];
+}
+
+##
+ * Konfiguracja ze zmiennych ZS_*; $ed to edycja pakietu (ZS_EDITION ma pierwszeństwo — do wymuszania/testów).
+##
+func fromEnv($ed = null) {
+    $p = System.env("ZS_PROFILE");
+    $e = System.env("ZS_EDITION");
+    $b = System.env("ZS_BACKEND");
+    return config(csv(System.env("ZS_FEATURES")), csv(System.env("ZS_FLAGS")),
+                  ($p === null || $p === "") ? "debug" : $p,
+                  ($e === null || $e === "") ? $ed : $e,
+                  $b === null ? "" : $b);
+}
+
+##
+ * Edycja dla pliku: ZS_EDITION, inaczej edycja z najbliższego Z#.toml, inaczej bieżąca (luźne skrypty).
+##
+func editionFor($file) {
+    $e = System.env("ZS_EDITION");
+    if ($e !== null && $e !== "") { return $e; }
+    try {
+        $abs = starts_with($file, "/") ? $file : System.cwd() . "/" . $file;
+        $d = manifest.find_manifest(System.dirname($abs));
+        if ($d !== null) { return edition.ofManifest(manifest.load($d)); }
+    } catch (Exception $ex) { }
+    return edition.current();
+}
+
+# ───────────────────────── atrybuty i warunki ─────────────────────────
+
+func isAt($t) { return $t["kind"] === "op" && $t["text"] === "@"; }
+
+##
+ * Atrybut zaczynający się w tokenie $j (znak `@`): ["name", "args" (tekst w nawiasach albo null), "next" (indeks tokenu po atrybucie),
+ * "line", "start", "end" (offsety bajtowe w $src)]. Zły kształt => Exception z numerem linii.
+##
+func attrAt($toks, $j, $src, $file = "") {
+    $line = $toks[$j]["line"];
+    $where = ($file === "" ? "" : $file . ":") . $line . ": ";
+    $nm = $toks[$j + 1];
+    if ($nm["kind"] !== "ident" && $nm["kind"] !== "kw") { throw new Exception($where . "@: oczekiwano nazwy atrybutu, np. @when(feature = \"tls\")"); }
+    $next = $j + 2;
+    $args = null;
+    $end = $nm["end"];
+    $o = $toks[$next];
+    if ($o["kind"] === "op" && $o["text"] === "(") {
+        $d = 0;
+        $k = $next;
+        while ($toks[$k]["kind"] !== "eof") {
+            if ($toks[$k]["kind"] === "op" && $toks[$k]["text"] === "(") { $d++; }
+            else if ($toks[$k]["kind"] === "op" && $toks[$k]["text"] === ")") { $d--; if ($d === 0) { break; } }
+            $k++;
+        }
+        if ($toks[$k]["kind"] === "eof") { throw new Exception($where . "@" . $nm["text"] . "(...): brak zamykającego `)`"); }
+        $args = substr($src, $o["end"], $toks[$k]["start"] - $o["end"]);
+        $next = $k + 1;
+        $end = $toks[$k]["end"];
+    }
+    return ["name" => $nm["text"], "args" => $args, "next" => $next, "line" => $line, "start" => $toks[$j]["start"], "end" => $end];
+}
+
+class PredParser {
+    public $src;
+    public $s;
+    public $n;
+    public $i;
+
+    public func __construct($text) {
+        $this->src = $text;
+        $this->s = chars($text);
+        $this->n = count($this->s);
+        $this->i = 0;
+    }
+
+    func fail($msg) { throw new Exception($msg . " w warunku `" . $this->src . "`"); }
+
+    func ws() {
+        while ($this->i < $this->n && ($this->s[$this->i] === " " || $this->s[$this->i] === "\t")) { $this->i++; }
+    }
+
+    func peek() {
+        $this->ws();
+        return $this->i < $this->n ? $this->s[$this->i] : null;
+    }
+
+    func eat($c) {
+        if ($this->peek() === $c) { $this->i++; return true; }
+        return false;
+    }
+
+    func ident() {
+        $this->ws();
+        $o = "";
+        while ($this->i < $this->n && (is_alnum($this->s[$this->i]) || $this->s[$this->i] === "_")) { $o .= $this->s[$this->i]; $this->i++; }
+        return $o;
+    }
+
+    func str() {
+        $this->ws();
+        $q = $this->i < $this->n ? $this->s[$this->i] : null;
+        if ($q !== "\"" && $q !== "'") { $this->fail("oczekiwano napisu w cudzysłowie"); }
+        $this->i++;
+        $o = "";
+        while ($this->i < $this->n && $this->s[$this->i] !== $q) { $o .= $this->s[$this->i]; $this->i++; }
+        if ($this->i >= $this->n) { $this->fail("niezamknięty napis"); }
+        $this->i++;
+        return $o;
+    }
+
+    public func expr() {
+        $c = $this->peek();
+        if ($c === "\"" || $c === "'") { return ["flag", $this->str()]; }
+        $id = $this->ident();
+        if ($id === "") { $this->fail("oczekiwano orzeczenia"); }
+        if ($id === "not" || $id === "all" || $id === "any") {
+            if (!$this->eat("(")) { $this->fail("oczekiwano `(` po `" . $id . "`"); }
+            $items = [];
+            if (!$this->eat(")")) {
+                while (true) {
+                    $items[] = $this->expr();
+                    if ($this->eat(",")) { continue; }
+                    if ($this->eat(")")) { break; }
+                    $this->fail("oczekiwano `,` lub `)`");
+                }
+            }
+            if ($id === "not" && count($items) !== 1) { $this->fail("not() przyjmuje dokładnie jeden argument"); }
+            return [$id, $items];
+        }
+        if (!$this->eat("=")) { $this->fail("oczekiwano `=` po `" . $id . "`"); }
+        return ["kv", $id, $this->str()];
+    }
+
+    public func parseAll() {
+        $e = $this->expr();
+        if ($this->peek() !== null) { $this->fail("nadmiarowy tekst"); }
+        return $e;
+    }
+}
+
+##
+ * Parsuje warunek z wnętrza `@when(...)` do drzewa: ["flag", n] | ["kv", klucz, wartość] | ["not"|"all"|"any", [poddrzewa]].
+##
+func parsePred($text) {
+    $p = new PredParser($text);
+    return $p->parseAll();
+}
+
+func evalPred($p, $cfg) {
+    $k = $p[0];
+    if ($k === "flag") { return has_key($cfg["flags"], $p[1]); }
+    if ($k === "not") { return !evalPred($p[1][0], $cfg); }
+    if ($k === "all") {
+        foreach ($p[1] as $x) { if (!evalPred($x, $cfg)) { return false; } }
+        return true;
+    }
+    if ($k === "any") {
+        foreach ($p[1] as $x) { if (evalPred($x, $cfg)) { return true; } }
+        return false;
+    }
+    $key = $p[1];
+    $val = $p[2];
+    if ($key === "feature") { return has_key($cfg["features"], $val); }
+    if ($key === "flag") { return has_key($cfg["flags"], $val); }
+    if ($key === "edition") { return edition.satisfies($cfg["edition"], $val); }
+    if ($key === "os" || $key === "arch" || $key === "profile" || $key === "backend") { return $cfg[$key] === $val; }
+    throw new Exception("nieznany klucz `" . $key . "` (dozwolone: feature, flag, os, arch, profile, backend, edition)");
+}
+
+##
+ * Wartość logiczna warunku w tekście, np. `feature = "tls"` albo `all(os = "linux", not("legacy"))`.
+##
+##
+ * Statyczna walidacja drzewa warunku (bez konfiguracji): nieznane klucze, zły format specyfikacji edycji. Zwraca komunikat albo null.
+##
+func validatePred($p) {
+    $k = $p[0];
+    if ($k === "flag") { return null; }
+    if ($k === "not" || $k === "all" || $k === "any") {
+        foreach ($p[1] as $x) { $e = validatePred($x); if ($e !== null) { return $e; } }
+        return null;
+    }
+    $key = $p[1];
+    if (!in_array($key, ["feature", "flag", "os", "arch", "profile", "backend", "edition"])) {
+        return "nieznany klucz `" . $key . "` (dozwolone: feature, flag, os, arch, profile, backend, edition)";
+    }
+    if ($key === "edition") {
+        try { edition.satisfies(edition.current(), $p[2]); }
+        catch (Exception $e) { return "zła specyfikacja edycji `" . $p[2] . "` (np. \"0.2\", \">=0.2\")"; }
+    }
+    return null;
+}
+
+func holds($cond, $cfg) { return evalPred(parsePred($cond), $cfg); }
+
+func evalAttr($a, $cfg, $file) {
+    $where = ($file === "" ? "" : $file . ":") . $a["line"] . ": ";
+    if ($a["name"] !== "when") { throw new Exception($where . "nieznany atrybut `@" . $a["name"] . "` (znany: when)"); }
+    if ($a["args"] === null || trim($a["args"]) === "") { throw new Exception($where . "@when: brakuje warunku, np. @when(feature = \"tls\")"); }
+    try { return evalPred(parsePred($a["args"]), $cfg); }
+    catch (Exception $e) { throw new Exception($where . "@when: " . $e->getMessage()); }
+}
+
+# ───────────────────────── zakres elementu ─────────────────────────
+
+func matchBrace($toks, $k) {
+    $d = 0;
+    $n = count($toks);
+    for ($i = $k; $i < $n; $i++) {
+        if ($toks[$i]["kind"] !== "op") { continue; }
+        if ($toks[$i]["text"] === "{") { $d++; }
+        else if ($toks[$i]["text"] === "}") { $d--; if ($d === 0) { return $i; } }
+    }
+    throw new Exception("linia " . $toks[$k]["line"] . ": @when: niedomknięty blok `{`");
+}
+
+func continues($t) {
+    return $t["kind"] === "kw" && in_array($t["text"], ["else", "elseif", "catch", "finally"]);
+}
+
+##
+ * Indeks ostatniego tokenu elementu zaczynającego się w tokenie $j: do pierwszego `;` na głębokości 0 albo do `}` zamykającego
+ * pierwszy blok `{` na głębokości 0 (wraz z łańcuchem else/elseif/catch/finally).
+##
+func itemEnd($toks, $j) {
+    $n = count($toks);
+    $depth = 0;
+    $k = $j;
+    while ($k < $n) {
+        $t = $toks[$k];
+        if ($t["kind"] === "eof") { return $k - 1; }
+        if ($t["kind"] === "op") {
+            $x = $t["text"];
+            if ($x === "(" || $x === "[") { $depth++; }
+            else if ($x === ")" || $x === "]") { $depth--; }
+            else if ($x === "{") {
+                if ($depth === 0) {
+                    $e = matchBrace($toks, $k);
+                    if ($e + 1 < $n && continues($toks[$e + 1])) { $k = $e + 1; continue; }
+                    return $e;
+                }
+                $depth++;
+            }
+            else if ($x === "}") { $depth--; }
+            else if ($x === ";" && $depth === 0) { return $k; }
+        }
+        $k++;
+    }
+    return $n - 2;
+}
+
+func blank($text) {
+    $o = "";
+    foreach (chars($text) as $c) { $o .= $c === "\n" ? "\n" : " "; }
+    return $o;
+}
+
+##
+ * Przetwarza źródło wg konfiguracji: usuwa (zastępuje białymi znakami) atrybuty `@when(...)` oraz elementy z fałszywym warunkiem.
+ * Źródła bez znaku `@` zwracane są bez zmian; błąd leksera => źródło bez zmian (zgłosi go parser). W edycji < 0.2 atrybut jest błędem.
+##
+func applyWith($src, $cfg, $file = "") {
+    if (!contains($src, "@")) { return $src; }
+    try { $toks = lexer.tokenize($src, true); }
+    catch (Exception $e) { return $src; }
+    $n = count($toks);
+    $on = edition.attributes($cfg["edition"]);
+    $out = "";
+    $pos = 0;
+    $cut = false;
+    $i = 0;
+    while ($i < $n) {
+        if (!isAt($toks[$i])) { $i++; continue; }
+        if (!$on) {
+            $a0 = attrAt($toks, $i, $src, $file);
+            throw new Exception(($file === "" ? "" : $file . ":") . $a0["line"] . ": atrybut `@" . $a0["name"] . "` wymaga edycji 0.2 (ustaw edition = \"0.2\" w [package] w Z#.toml; obecna edycja: " . $cfg["edition"] . ")");
+        }
+        $keep = true;
+        $first = $i;
+        $j = $i;
+        $lastEnd = 0;
+        while ($j < $n) {
+            $kind = $toks[$j]["kind"];
+            if ($kind === "comment" || $kind === "doc") { $j++; continue; }
+            if (!isAt($toks[$j])) { break; }
+            $a = attrAt($toks, $j, $src, $file);
+            if (!evalAttr($a, $cfg, $file)) { $keep = false; }
+            $lastEnd = $a["end"];
+            $j = $a["next"];
+        }
+        if ($j >= $n || $toks[$j]["kind"] === "eof") {
+            throw new Exception(($file === "" ? "" : $file . ":") . $toks[$first]["line"] . ": @when: brak elementu po atrybucie");
+        }
+        $from = $toks[$first]["start"];
+        if ($keep) {
+            $out .= substr($src, $pos, $from - $pos) . blank(substr($src, $from, $lastEnd - $from));
+            $pos = $lastEnd;
+            $cut = true;
+            $i = $j;
+            continue;
+        }
+        $end = itemEnd($toks, $j);
+        $to = $toks[$end]["end"];
+        $out .= substr($src, $pos, $from - $pos) . blank(substr($src, $from, $to - $from));
+        $pos = $to;
+        $cut = true;
+        $i = $end + 1;
+    }
+    if (!$cut) { return $src; }
+    return $out . substr($src, $pos);
+}
+
+##
+ * Zastępuje spacjami same atrybuty (bez wycinania elementów) — dla narzędzi, które mają zobaczyć całą strukturę (zlint, zfmt).
+##
+func stripAttrs($src) {
+    if (!contains($src, "@")) { return $src; }
+    try { $toks = lexer.tokenize($src, true); }
+    catch (Exception $e) { return $src; }
+    $out = "";
+    $pos = 0;
+    $cut = false;
+    for ($i = 0; $i < count($toks); $i++) {
+        if (!isAt($toks[$i])) { continue; }
+        try { $a = attrAt($toks, $i, $src); }
+        catch (Exception $e) { continue; }
+        if ($a["start"] < $pos) { continue; }
+        $out .= substr($src, $pos, $a["start"] - $pos) . blank(substr($src, $a["start"], $a["end"] - $a["start"]));
+        $pos = $a["end"];
+        $cut = true;
+    }
+    if (!$cut) { return $src; }
+    return $out . substr($src, $pos);
+}
+
+##
+ * Jak applyWith, z konfiguracją ze środowiska (ZS_*) i edycją ustaloną dla pliku. Wkompilowane moduły Std (<std>/...) mają edycję bieżącą.
+##
+func apply($src, $file = "") {
+    if (!contains($src, "@")) { return $src; }
+    $ed = starts_with($file, "<std>/") ? edition.current() : editionFor($file);
+    return applyWith($src, fromEnv($ed), $file);
+}
+
+##
+ * Zastępnik File.read dla źródeł Z#: wczytuje plik i stosuje atrybuty @when.
+##
+func load($file) { return apply(File.read($file), $file); }
+
+##
+ * Znacznik konfiguracji do kluczy pamięci podręcznej kompilacji (zmiana cech/flag/profilu/edycji unieważnia cache).
+##
+func stamp() {
+    $o = [];
+    foreach (["ZS_FEATURES", "ZS_FLAGS", "ZS_PROFILE", "ZS_BACKEND", "ZS_EDITION", "ZS_EXTRA_MEMBERS", "ZS_RT"] as $k) {
+        $v = System.env($k);
+        $o[] = $k . "=" . ($v === null ? "" : $v);
+    }
+    return join($o, ";");
+}
