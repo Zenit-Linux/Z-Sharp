@@ -7,5 +7,45 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Zainstaluj Z# (zsi)
+        run: |
+          sh scripts/Linux-Distributions/install.sh --immutable zsi
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - name: Wkompilowane źródła (Std + runtime) aktualne
-        run: scripts/gen-embedded.sh --check
+        run: zsi scripts/gen-embedded-rt.zsharp --check
+  website-manifest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Wersje w manifestach zgodne z docs/VERSIONING.md
+        run: |
+          grep -q '^version = "0.2.0"' Z#.toml
+          grep -q '^version = "0.2.0"' wrapper/Z#.toml
+          test -f docs/VERSIONING.md
+  runtime-inventory:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Zainstaluj Z# (zsi)
+        run: |
+          sh scripts/Linux-Distributions/install.sh --immutable zsi
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Inwentarz runtime'u zgodny z zs_rt.c (docs/RUNTIME.md)
+        run: zsi scripts/runtime_status.zsharp --check
+  rt-parity:
+    name: parytet runtime'u C vs Z# (ZS_RT=z)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Zainstaluj Z# (zsc, zzc, zsi)
+        run: |
+          sh scripts/Linux-Distributions/install.sh --immutable
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: zsc — runtime C i runtime Z# dają ten sam wynik
+        run: |
+          zsc run tests/rt_parity.zsharp | diff - tests/rt_parity.out
+          ZS_RT=z zsc run tests/rt_parity.zsharp | diff - tests/rt_parity.out
+      - name: zzc — jw.
+        run: |
+          zzc tests/rt_parity.zsharp -o /tmp/rt_c && /tmp/rt_c | diff - tests/rt_parity.out
+          ZS_RT=z zzc tests/rt_parity.zsharp -o /tmp/rt_z && /tmp/rt_z | diff - tests/rt_parity.out
