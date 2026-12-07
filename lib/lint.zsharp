@@ -2,6 +2,7 @@ namespace lint;
 
 import Workspace.lexer;
 import Workspace.parser;
+import Workspace.features;
 
 ##
  * zlint (rdzeń): analiza statyczna źródeł Z#. `check($src)` => lista diagnoz
@@ -15,6 +16,8 @@ import Workspace.parser;
  *   Z020 warning  pusty blok catch
  *   Z050 error    zduplikowana funkcja najwyższego poziomu lub metoda w klasie
  *   Z040 info     komentarz TODO/FIXME
+ *   Z060 error    niepoprawny atrybut `@when(...)` (składnia warunku, nieznany klucz, zła specyfikacja edycji)
+ *   Z061 info     nieznany atrybut `@nazwa` (znany jest tylko `when`)
  * Z001 jest konserwatywne (bez typów): flaguje `->nazwa` tylko wtedy, gdy KAŻDA deklaracja tej nazwy w analizowanym kodzie jest
  * niepubliczna, a miejsce użycia nie jest w odpowiedniej klasie (private: sama klasa; protected: klasa lub potomek).
 ##
@@ -256,6 +259,33 @@ func todoDiags($toks, $out) {
     return $out;
 }
 
+##
+ * Z060/Z061: atrybuty `@nazwa(...)` (kompilacja warunkowa, zob. lib/features.zsharp). Zły `@when` to błąd, nieznany atrybut — informacja.
+##
+func attrDiags($toks, $src, $out) {
+    for ($i = 0; $i < count($toks); $i++) {
+        if (!features.isAt($toks[$i])) { continue; }
+        $t = $toks[$i];
+        try { $a = features.attrAt($toks, $i, $src); }
+        catch (Exception $e) { $out[] = diag($t["line"], $t["col"], "Z060", "error", $e->getMessage()); continue; }
+        if ($a["name"] !== "when") {
+            $out[] = diag($t["line"], $t["col"], "Z061", "info", "nieznany atrybut `@" . $a["name"] . "` (znany: when)");
+            continue;
+        }
+        if ($a["args"] === null || trim($a["args"]) === "") {
+            $out[] = diag($t["line"], $t["col"], "Z060", "error", "@when: brakuje warunku, np. @when(feature = \"tls\")");
+            continue;
+        }
+        try {
+            $msg = features.validatePred(features.parsePred($a["args"]));
+            if ($msg !== null) { $out[] = diag($t["line"], $t["col"], "Z060", "error", "@when: " . $msg); }
+        } catch (Exception $e) {
+            $out[] = diag($t["line"], $t["col"], "Z060", "error", "@when: " . $e->getMessage());
+        }
+    }
+    return $out;
+}
+
 func sortDiags($d) {
     $n = count($d);
     for ($i = 1; $i < $n; $i++) {
@@ -274,7 +304,7 @@ func check($src) {
     $out = [];
     try {
         $toks = lexer.tokenize($src, true);
-        $ast = parser.parse($src);
+        $ast = parser.parse(features.stripAttrs($src));
     } catch (Exception $e) {
         $m = $e->getMessage();
         $line = 1;
@@ -286,5 +316,6 @@ func check($src) {
     $out = visibilityDiags($toks, $out);
     $out = astDiags($ast, $out);
     $out = todoDiags($toks, $out);
+    $out = attrDiags($toks, $src, $out);
     return sortDiags($out);
 }
