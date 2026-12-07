@@ -1,0 +1,127 @@
+namespace edition;
+
+##
+ * Edycje Z# — wersje języka, nie daty (inspiracja: edycje Rusta, ale numerowane tak jak wydania Z#).
+ *
+ * Edycja to deklaracja pakietu: „ten kod jest pisany dla języka w wersji X”. Dzięki niej język może zmieniać zachowanie
+ * rzeczy, które łamałyby istniejący kod, bez psucia pakietów starszych. Ustawiasz ją w `Z#.toml`:
+ *
+ *     [package]
+ *     name    = "app"
+ *     version = "0.1.0"
+ *     edition = "0.2"
+ *
+ * Reguły:
+ *   - format `MAJOR.MINOR` (np. "0.2"); bez dat i bez łatek (PATCH nie zmienia języka);
+ *   - brak klucza `edition` => edycja "0.1" (starsze pakiety zachowują się tak jak dotąd);
+ *   - `z# new` / `z# init` zapisują edycję bieżącą;
+ *   - narzędzie odrzuca edycję nowszą niż jego własna (komunikat: zaktualizuj Z#) oraz nieznaną;
+ *   - pliki bez manifestu (luźne skrypty) są kompilowane w edycji bieżącej.
+ * Zmiany per edycja zbiera table(); opis i plan: docs/EDITIONS.md.
+##
+
+func known() { return ["0.1", "0.2"]; }
+
+func current() { return "0.2"; }
+
+func legacy() { return "0.1"; }
+
+##
+ * "0.2" => [0, 2]; zły format => null.
+##
+func parse($s) {
+    if (!is_string($s)) { return null; }
+    $p = split($s, ".");
+    if (count($p) !== 2) { return null; }
+    foreach ($p as $x) {
+        if ($x === "" || strlen($x) > 6) { return null; }
+        foreach (chars($x) as $c) { if (!is_digit($c)) { return null; } }
+    }
+    return [intval($p[0]), intval($p[1])];
+}
+
+func valid($s) { return parse($s) !== null; }
+
+func isKnown($s) { return in_array($s, known()); }
+
+##
+ * -1, 0, 1 (porównanie numeryczne, więc "0.10" > "0.9").
+##
+func compare($a, $b) {
+    $x = parse($a);
+    $y = parse($b);
+    if ($x === null || $y === null) { throw new Exception("edition: zły format edycji (oczekiwano MAJOR.MINOR): `" . strval($x === null ? $a : $b) . "`"); }
+    if ($x[0] !== $y[0]) { return $x[0] < $y[0] ? -1 : 1; }
+    if ($x[1] !== $y[1]) { return $x[1] < $y[1] ? -1 : 1; }
+    return 0;
+}
+
+func atLeast($ed, $min) { return compare($ed, $min) >= 0; }
+
+##
+ * Czy edycja $ed spełnia specyfikację: "0.2", "=0.2", ">=0.2", ">0.1", "<=0.1", "<0.2".
+##
+func satisfies($ed, $spec) {
+    $spec = trim($spec);
+    $op = "=";
+    foreach ([">=", "<=", ">", "<", "="] as $o) {
+        if (starts_with($spec, $o)) { $op = $o; $spec = trim(substr($spec, strlen($o))); break; }
+    }
+    $c = compare($ed, $spec);
+    if ($op === ">=") { return $c >= 0; }
+    if ($op === "<=") { return $c <= 0; }
+    if ($op === ">") { return $c > 0; }
+    if ($op === "<") { return $c < 0; }
+    return $c === 0;
+}
+
+##
+ * Błąd walidacji edycji dla pakietu (napis) albo null, gdy edycja jest poprawna i obsługiwana przez to narzędzie.
+##
+func check($ed) {
+    if (!valid($ed)) { return "edycja `" . strval($ed) . "` ma zły format (oczekiwano MAJOR.MINOR, np. \"" . current() . "\")"; }
+    if (compare($ed, current()) > 0) { return "edycja " . $ed . " jest nowsza niż obsługiwana przez to narzędzie (" . current() . ") — zaktualizuj Z#"; }
+    if (!isKnown($ed)) { return "nieznana edycja " . $ed . " (znane: " . join(known(), ", ") . ")"; }
+    return null;
+}
+
+##
+ * Edycja z modelu manifestu (manifest.parse) albo edycja domyślna dla starych pakietów.
+##
+func ofManifest($m) {
+    $e = $m["edition"] ?? null;
+    return $e === null ? legacy() : $e;
+}
+
+##
+ * Zmiany językowe włączane edycją: lista [edycja, klucz, opis]. Klucz służy do pytania `has($ed, $klucz)`.
+##
+func table() {
+    return [
+        ["0.1", "baseline", "zachowanie sprzed systemu edycji: składnia atrybutów `@nazwa(...)` nie istnieje (użycie to błąd z podpowiedzią)"],
+        ["0.2", "attributes", "atrybuty `@when(...)` (kompilacja warunkowa wg cech, systemu, profilu, edycji) są częścią składni"]
+    ];
+}
+
+func has($ed, $key) {
+    foreach (table() as $row) {
+        if ($row[1] === $key && atLeast($ed, $row[0])) { return true; }
+    }
+    return false;
+}
+
+##
+ * Czy w tej edycji składnia atrybutów `@when(...)` jest dozwolona i wykonywana.
+##
+func attributes($ed) { return has($ed, "attributes"); }
+
+##
+ * Opis edycji w liniach (do `z# edition`).
+##
+func describe($ed) {
+    $out = [];
+    foreach (table() as $row) {
+        if (atLeast($ed, $row[0])) { $out[] = $row[0] . "  " . $row[2]; }
+    }
+    return $out;
+}
