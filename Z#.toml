@@ -1,6 +1,7 @@
 [package]
 name = "Z-Sharp"
 version = "0.2.0"
+edition = "0.2"
 kind = "lib"
 description = "Rdzeń bootstrapu Z#: stage0 (Rust), runtime + ZAMM, biblioteki wspólne dla zsc/zsi/zst/zzc"
 license = "GPL-3.0"
@@ -43,6 +44,9 @@ prelude     = "lib/prelude.zsharp"
 emit_c      = "lib/emit_c.zsharp"
 emit_llvm   = "lib/emit_llvm.zsharp"
 manifest    = "lib/manifest.zsharp"
+edition     = "lib/edition.zsharp"
+features    = "lib/features.zsharp"
+buildscript = "lib/buildscript.zsharp"
 Scripts     = "scripts/lib.zsharp"
 
 [bootstrap]
