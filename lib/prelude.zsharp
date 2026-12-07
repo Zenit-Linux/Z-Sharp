@@ -6,8 +6,27 @@ namespace prelude;
  * o ile program ich nie definiuje sam. Semantyka musi być zgodna z stage0/zs-interp/src/builtins.rs.
 ##
 
+##
+ * Tryb runtime'u: "c" (domyślny) — wbudowane z runtime/native/zs_rt.c; "z" (ZS_RT=z) — funkcje z ported() są doklejane jako kod Z#
+ * i przesłaniają wersje C (funkcje użytkownika mają w emiterach pierwszeństwo przed wbudowanymi). Zob. docs/RUNTIME.md.
+##
+func mode() {
+    $m = System.env("ZS_RT");
+    return $m === "z" ? "z" : "c";
+}
+
+##
+ * Wbudowane przepisane na Z# (status "both" w runtime/PORT.toml): wersja Z# istnieje obok wersji C, parytet sprawdza tests/rt_parity.zsharp.
+##
+func ported() {
+    return ["in_array", "keys", "values", "range", "reverse", "to_hex", "is_digit", "is_alpha", "is_alnum", "is_space", "is_hex_digit",
+            "repeat", "array_slice", "pad_left", "pad_right", "contains", "starts_with", "ends_with"];
+}
+
 func names() {
-    return ["map", "filter", "reduce", "each", "find", "any", "all", "usort", "sum"];
+    $n = ["map", "filter", "reduce", "each", "find", "any", "all", "usort", "sum"];
+    if (mode() === "z") { foreach (ported() as $p) { $n[] = $p; } }
+    return $n;
 }
 
 func source() {
@@ -23,5 +42,41 @@ func source() {
     # sortowanie przez scalanie (stabilne); komparator zwraca liczbę: <0, 0, >0
     $l[] = "func usort($a, $f) { $v = values($a); return usort_rec($v, $f); }";
     $l[] = "func usort_rec($v, $f) { $n = count($v); if ($n < 2) { return $v; } $m = intval($n / 2); $l = usort_rec(array_slice($v, 0, $m), $f); $r = usort_rec(array_slice($v, $m), $f); $o = []; $i = 0; $j = 0; $nl = count($l); $nr = count($r); while ($i < $nl && $j < $nr) { if ($f($l[$i], $r[$j]) <= 0) { $o[] = $l[$i]; $i++; } else { $o[] = $r[$j]; $j++; } } while ($i < $nl) { $o[] = $l[$i]; $i++; } while ($j < $nr) { $o[] = $r[$j]; $j++; } return $o; }";
+    if (mode() === "z") { $l[] = portedSource(); }
+    return join($l, " ");
+}
+
+##
+ * Źródło Z# przepisanych funkcji wbudowanych (faza 1 planu docs/RUNTIME.md). Zasady: bez wywołań funkcji o tej samej nazwie (rekursja),
+ * semantyka bajtowo zgodna z runtime C (UTF-8: substr/ord/chars jak w C); błędy typów to Exception z nazwą funkcji (treść może się różnić od C).
+ * Pomocnicze funkcje zs_* są doklejane tylko jako zależności (zob. prelude_pass w lib/link.zsharp).
+##
+func portedSource() {
+    $l = [];
+    $l[] = "func zs_need_arr($v, $fn, $pos) { if (!is_array($v)) { throw new Exception($fn . \": argument \" . $pos . \" musi być tablicą, jest \" . typeof($v)); } return null; }";
+    $l[] = "func zs_need_str($v, $fn, $pos) { if (!is_string($v)) { throw new Exception($fn . \": argument \" . $pos . \" musi być tekstem, jest \" . typeof($v)); } return null; }";
+    $l[] = "func zs_need_int($v, $fn, $pos) { if (!is_int($v)) { throw new Exception($fn . \": argument \" . $pos . \" musi być liczbą całkowitą, jest \" . typeof($v)); } return null; }";
+    $l[] = "func in_array($n, $a) { zs_need_arr($a, \"in_array\", 2); foreach ($a as $v) { if ($v === $n) { return true; } } return false; }";
+    $l[] = "func keys($a) { zs_need_arr($a, \"keys\", 1); $o = []; foreach ($a as $k => $v) { $o[] = $k; } return $o; }";
+    $l[] = "func values($a) { zs_need_arr($a, \"values\", 1); $o = []; foreach ($a as $v) { $o[] = $v; } return $o; }";
+    $l[] = "func range($a, $b) { zs_need_int($a, \"range\", 1); zs_need_int($b, \"range\", 2); $o = []; if ($a <= $b) { for ($i = $a; $i <= $b; $i++) { $o[] = $i; } } else { for ($i = $a; $i >= $b; $i--) { $o[] = $i; } } return $o; }";
+    $l[] = "func reverse($v) { if (is_string($v)) { $cs = chars($v); $o = \"\"; for ($i = count($cs) - 1; $i >= 0; $i--) { $o .= $cs[$i]; } return $o; } zs_need_arr($v, \"reverse\", 1); $o = []; foreach ($v as $x) { $o[] = $x; } return array_reverse_list($o); }";
+    $l[] = "func array_reverse_list($a) { $o = []; for ($i = count($a) - 1; $i >= 0; $i--) { $o[] = $a[$i]; } return $o; }";
+    $l[] = "func to_hex($v) { zs_need_int($v, \"to_hex\", 1); $d = \"0123456789abcdef\"; $o = \"\"; $on = false; for ($i = 15; $i >= 0; $i--) { $x = ($v >> ($i * 4)) & 15; if ($x !== 0 || $on) { $o .= substr($d, $x, 1); $on = true; } } return $on ? $o : \"0\"; }";
+    # klasyfikacja po pierwszym bajcie (jak first_is w C): -1 dla pustego tekstu; bajty >= 0x80 (początek znaku wielobajtowego) mają kod >= 128
+    $l[] = "func zs_first($v, $fn) { zs_need_str($v, $fn, 1); if ($v === \"\") { return -1; } return ord(substr($v, 0, 1)); }";
+    $l[] = "func is_digit($v) { $c = zs_first($v, \"is_digit\"); return $c >= 48 && $c <= 57; }";
+    $l[] = "func is_alpha($v) { $c = zs_first($v, \"is_alpha\"); return ($c >= 65 && $c <= 90) || ($c >= 97 && $c <= 122) || $c === 95 || $c >= 128; }";
+    $l[] = "func is_alnum($v) { $c = zs_first($v, \"is_alnum\"); return ($c >= 48 && $c <= 57) || ($c >= 65 && $c <= 90) || ($c >= 97 && $c <= 122) || $c === 95 || $c >= 128; }";
+    $l[] = "func is_space($v) { $c = zs_first($v, \"is_space\"); return $c === 32 || ($c >= 9 && $c <= 13); }";
+    $l[] = "func is_hex_digit($v) { $c = zs_first($v, \"is_hex_digit\"); return ($c >= 48 && $c <= 57) || ($c >= 65 && $c <= 70) || ($c >= 97 && $c <= 102); }";
+    $l[] = "func repeat($s, $n) { zs_need_str($s, \"repeat\", 1); zs_need_int($n, \"repeat\", 2); if ($n <= 0) { return \"\"; } $o = \"\"; $p = $s; $k = $n; while ($k > 0) { if (($k & 1) === 1) { $o .= $p; } $k = $k >> 1; if ($k > 0) { $p .= $p; } } return $o; }";
+    $l[] = "func array_slice($a, $s, $l = null) { zs_need_arr($a, \"array_slice\", 1); zs_need_int($s, \"array_slice\", 2); $len = count($a); $st = $s; if ($st < 0) { $st = $len + $st; if ($st < 0) { $st = 0; } } if ($st > $len) { $st = $len; } $n = is_int($l) ? $l : $len; if ($n < 0) { $n = 0; } $end = $st + $n; if ($end > $len) { $end = $len; } $o = []; $i = 0; foreach ($a as $v) { if ($i >= $end) { break; } if ($i >= $st) { $o[] = $v; } $i++; } return $o; }";
+    $l[] = "func zs_pad($s, $n, $p, $left, $fn) { zs_need_str($s, $fn, 1); zs_need_int($n, $fn, 2); $w = $n < 0 ? 0 : $n; $pc = \" \"; if (is_string($p) && $p !== \"\") { $pcs = chars($p); $pc = $pcs[0]; } $len = count(chars($s)); if ($len >= $w) { return $s; } $fill = repeat($pc, $w - $len); return $left ? $fill . $s : $s . $fill; }";
+    $l[] = "func pad_left($s, $n, $p = null) { return zs_pad($s, $n, $p, true, \"pad_left\"); }";
+    $l[] = "func pad_right($s, $n, $p = null) { return zs_pad($s, $n, $p, false, \"pad_right\"); }";
+    $l[] = "func contains($a, $b) { return index_of($a, $b) >= 0; }";
+    $l[] = "func starts_with($a, $b) { zs_need_str($a, \"starts_with\", 1); zs_need_str($b, \"starts_with\", 2); $n = strlen($b); if ($n > strlen($a)) { return false; } $p = substr($a, 0, $n); return strlen($p) === $n && $p === $b; }";
+    $l[] = "func ends_with($a, $b) { zs_need_str($a, \"ends_with\", 1); zs_need_str($b, \"ends_with\", 2); $la = strlen($a); $n = strlen($b); if ($n > $la) { return false; } $p = substr($a, $la - $n); return strlen($p) === $n && $p === $b; }";
     return join($l, " ");
 }
