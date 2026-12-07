@@ -7,6 +7,16 @@
 **Nowości 0.2.0** (szczegóły: `CHANGELOG.md`): współbieżność kooperacyjna `Task`/`Channel` (`docs/CONCURRENCY.md`), Unicode (`upper/lower/ord`, `Std.Uni`: NFC/NFD, collation `pl`),
 klient HTTPS/TLS i bajtowe sockety w `Std.Net`, dynamiczny Huffman w `Std.Gzip`, bootstrap zweryfikowany na LLVM 21.1.8 (`SEED=zzc`), usunięty cel `c` z `zst`.
 
+**Nowości w tej rozbudowie 0.2.0:**
+- **Cechy (`[features]`) i kompilacja warunkowa** `@when(feature = "tls")` — `docs/FEATURES.md`.
+- **Edycje** (`edition = "0.2"`; wersje języka, nie daty) — `docs/EDITIONS.md`.
+- **Skrypt `.build`** (jak `build.rs`: dyrektywy `z#:feature=`, `z#:flag=`, `z#:link-lib=`, ...) — `docs/BUILD.md`.
+- **`Std.Sh` z ponad 80 gotowymi funkcjami POSIX** (`mkdir`, `rm`, `cp`, `mv`, `touch`, `cat`, `ls`, `findFiles`, `chmod`, `tr`, `diff`, ...) zamiast wywoływania poleceń — `docs/STDLIB.md`.
+- **Przepisywanie runtime'u C → Z#** (cel 0.5: 100% w Z#): faza 1 ruszyła — 18 wbudowanych ma wersję w Z# (`ZS_RT=z`, test parytetu `tests/rt_parity.zsharp`); plan i pomiar: `docs/RUNTIME.md`, `scripts/runtime_status.zsharp`.
+- Workflow `.github/workflows/build.yml` buduje wrapper: `zzc wrapper/src/main.zsharp -o build/z#`.
+
+**Wersje komponentów** (`docs/VERSIONING.md`): Z#, zsi, zzc — 0.2.0; zsc, zst — 0.1.0; Z# Tools — 0.0.1.
+
 Rdzeń bootstrapu Z#. Repozytoria `zsc`, `zsi`, `zst`, `zzc` dołączają to repo jako `Z-Sharp/` i importują je przez `import Workspace.<człon>;`.
 
 ```
