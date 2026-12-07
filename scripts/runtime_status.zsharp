@@ -1,0 +1,169 @@
+#!/usr/bin/env zsi
+##
+ * Postęp przepisywania runtime'u z C na Z# (cel 0.5: 100% runtime'u napisane w Z#; zob. docs/RUNTIME.md).
+ *
+ * Źródłem prawdy jest inwentarz `runtime/PORT.toml`: dla każdego obszaru lista funkcji [nazwa, status], gdzie status to
+ *   "c"    — tylko w runtime C (runtime/native/zs_rt.c),
+ *   "both" — jest wersja w Z# i wersja w C; parytet sprawdzają testy (tests/runtime_parity),
+ *   "z"    — przepisane na Z#, wersja C usunięta.
+ *
+ * Użycie: zsi scripts/runtime_status.zsharp [--check] [--write]
+ *   (bez opcji)  tabela postępu per obszar i łącznie + stosunek linii Z# do C
+ *   --check      kod 1, gdy zs_rt.c definiuje funkcję spoza inwentarza albo inwentarz zawiera funkcję, której nie ma w C
+ *                (status "z" jest wyjątkiem: taka funkcja nie musi już istnieć w C)
+ *   --write      odtwarza inwentarz z zs_rt.c, zachowując dotychczasowe statusy; nowe funkcje dostają "c"
+ * Skanowanie jest przybliżone: szuka definicji `V m_*(...) {` i `V b_*(...) {` (makra generujące funkcje nie są widoczne).
+##
+import Std.Os;
+import Std.Path;
+import Std.Toml;
+import Workspace.Scripts;
+
+func isIdent($c) { return is_alnum($c) || $c === "_"; }
+
+# nazwy funkcji m_* / b_* zdefiniowanych w jednej linii C (wzorzec: `V nazwa(...) {`)
+func scanLine($line) {
+    $out = [];
+    $n = strlen($line);
+    $i = 0;
+    while ($i + 2 < $n) {
+        $rest = substr($line, $i, $n - $i);
+        $p = index_of($rest, "V ");
+        if ($p < 0) { break; }
+        $at = $i + $p;
+        $i = $at + 2;
+        if ($at > 0 && isIdent(substr($line, $at - 1, 1))) { continue; }
+        $j = $at + 2;
+        while ($j < $n && substr($line, $j, 1) === " ") { $j++; }
+        $s = $j;
+        while ($j < $n && isIdent(substr($line, $j, 1))) { $j++; }
+        $name = substr($line, $s, $j - $s);
+        if (!(starts_with($name, "m_") || starts_with($name, "b_"))) { continue; }
+        if (substr($line, $j, 1) !== "(") { continue; }
+        # po nawiasie zamykającym ma być `{` (definicja), nie `;` (deklaracja)
+        $k = $j;
+        $depth = 0;
+        while ($k < $n) {
+            $c = substr($line, $k, 1);
+            if ($c === "(") { $depth++; }
+            else if ($c === ")") { $depth--; if ($depth === 0) { break; } }
+            $k++;
+        }
+        $k++;
+        while ($k < $n && substr($line, $k, 1) === " ") { $k++; }
+        if ($k < $n && substr($line, $k, 1) === "{") { $out[] = $name; }
+    }
+    return $out;
+}
+
+func scanC($src) {
+    $names = [];
+    $seen = [];
+    foreach (split($src, "\n") as $l) {
+        foreach (scanLine($l) as $nm) {
+            if (!has_key($seen, $nm)) { $seen[$nm] = true; $names[] = $nm; }
+        }
+    }
+    return $names;
+}
+
+func areaOf($name) {
+    if (starts_with($name, "b_")) { return "builtins"; }
+    $p = split($name, "_");
+    return count($p) > 1 ? lower($p[1]) : "inne";
+}
+
+func phaseOf($area) {
+    if ($area === "builtins") { return 1; }
+    if (in_array($area, ["system", "file", "directory", "process"])) { return 2; }
+    return 3;
+}
+
+func inventory($root) {
+    $t = Toml.decode(Os.readFile($root . "/runtime/PORT.toml"));
+    $inv = [];
+    foreach ($t["area"] as $area => $a) {
+        $fs = [];
+        foreach ($a["functions"] as $f) { $fs[$f[0]] = $f[1]; }
+        $inv[$area] = ["phase" => $a["phase"], "functions" => $fs];
+    }
+    return $inv;
+}
+
+func percent($a, $b) { return $b === 0 ? 100 : intval($a * 100 / $b); }
+
+func writeInventory($root, $inv, $cNames) {
+    $byArea = [];
+    foreach ($cNames as $nm) {
+        $a = areaOf($nm);
+        if (!has_key($byArea, $a)) { $byArea[$a] = []; }
+        $list = $byArea[$a];
+        $list[] = $nm;
+        $byArea[$a] = $list;
+    }
+    $out = ["# Inwentarz runtime natywnego (runtime/native/zs_rt.c) i postęp przepisywania na Z#.",
+            "# Generowany przez `zsi scripts/runtime_status.zsharp --write` (statusy zachowywane); status ręcznie: \"c\", \"both\", \"z\".",
+            "# Cel 0.5: wszystkie funkcje \"z\". Opis: docs/RUNTIME.md.", "", "[meta]", "target = \"0.5\"", "source = \"runtime/native/zs_rt.c\"", ""];
+    foreach ($byArea as $area => $names) {
+        $out[] = "[area." . $area . "]";
+        $out[] = "phase = " . phaseOf($area);
+        $out[] = "functions = [";
+        foreach ($names as $nm) {
+            $st = (has_key($inv, $area) && has_key($inv[$area]["functions"], $nm)) ? $inv[$area]["functions"][$nm] : "c";
+            $out[] = "    [\"" . $nm . "\", \"" . $st . "\"],";
+        }
+        $out[] = "]";
+        $out[] = "";
+    }
+    Os.writeFile($root . "/runtime/PORT.toml", join($out, "\n"));
+}
+
+func main(): int {
+    $args = Os.args();
+    $root = Scripts.root();
+    $cNames = scanC(Os.readFile($root . "/runtime/native/zs_rt.c"));
+    $inv = inventory($root);
+    if (in_array("--write", $args)) {
+        writeInventory($root, $inv, $cNames);
+        echo "zapisano runtime/PORT.toml (" . count($cNames) . " funkcji w C)";
+        return 0;
+    }
+    $inC = [];
+    foreach ($cNames as $nm) { $inC[$nm] = true; }
+    $missing = [];
+    $stale = [];
+    $total = 0;
+    $done = 0;
+    echo pad_right("obszar", 12) . pad_left("faza", 5) . pad_left("razem", 7) . pad_left("z/both", 8) . pad_left("%", 6);
+    foreach ($inv as $area => $a) {
+        $t = 0;
+        $d = 0;
+        foreach ($a["functions"] as $nm => $st) {
+            $t++;
+            if ($st === "z" || $st === "both") { $d++; }
+            if (!has_key($inC, $nm) && $st !== "z") { $stale[] = $nm; }
+        }
+        $total += $t;
+        $done += $d;
+        echo pad_right($area, 12) . pad_left(strval($a["phase"]), 5) . pad_left(strval($t), 7) . pad_left(strval($d), 8) . pad_left(strval(percent($d, $t)), 6);
+    }
+    foreach ($cNames as $nm) {
+        $a = areaOf($nm);
+        if (!has_key($inv, $a) || !has_key($inv[$a]["functions"], $nm)) { $missing[] = $nm; }
+    }
+    echo pad_right("RAZEM", 12) . pad_left("", 5) . pad_left(strval($total), 7) . pad_left(strval($done), 8) . pad_left(strval(percent($done, $total)), 6);
+    $zl = Scripts.loc(Scripts.filesIn($root . "/runtime", ".zsharp"));
+    $cl = Scripts.loc(array_merge_lists(Scripts.filesIn($root . "/runtime/native", ".c"), Scripts.filesIn($root . "/runtime/include", ".h")));
+    echo "linie: runtime w Z# " . $zl . ", runtime w C " . $cl . " (cel 0.5: C = 0 poza minimalnym startem)";
+    if (count($missing) > 0) { echo "poza inwentarzem (uruchom --write): " . join($missing, ", "); }
+    if (count($stale) > 0) { echo "w inwentarzu, a brak w C: " . join($stale, ", "); }
+    if (in_array("--check", $args) && (count($missing) > 0 || count($stale) > 0)) { return 1; }
+    return 0;
+}
+
+func array_merge_lists($a, $b) {
+    foreach ($b as $x) { $a[] = $x; }
+    return $a;
+}
+
+exit(main());
