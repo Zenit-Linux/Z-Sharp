@@ -1,6 +1,6 @@
 # Z# — Specyfikacja języka programowania
 
-**Wersja dokumentu:** 0.0.1 (projekt roboczy; manifest `Z#.toml`, `main` opcjonalne)
+**Wersja dokumentu:** 0.2.0 (projekt roboczy; manifest `Z#.toml`, `main` opcjonalne)
 **Status:** propozycja architektury i składni
 **Rozszerzenie źródeł:** `.zsharp`
 **Narzędzia:** `zsi`, `zsc`, `zst, zzc`
@@ -905,6 +905,18 @@ Z# IR powinno reprezentować:
 - informacje o typach znane z analizy lub adnotacji.
 
 Należy rozważyć SSA jako wewnętrzną formę IR albo etap optymalizacyjny. Nie musi to być składnia widoczna dla programisty.
+
+---
+
+## 18a. Edycje, cechy i skrypt budowania (0.2)
+
+- **Edycje** — `[package].edition = "0.2"` deklaruje wersję języka (nie datę); brak klucza = `0.1`. Zob. [EDITIONS.md](EDITIONS.md).
+- **Cechy** — `[features]` w `Z#.toml`, wybór `--features/--no-default-features/--all-features`, kod warunkowy `@when(feature = "x")`
+  (składnia `@when(...)` od edycji 0.2; komentarze to nadal wyłącznie `#`). Zob. [FEATURES.md](FEATURES.md).
+- **Skrypt `.build`** — program Z# uruchamiany przed kompilacją; dyrektywy `z#:feature=`, `z#:flag=`, `z#:link-lib=`, ... Zob. [BUILD.md](BUILD.md).
+
+Składnia atrybutu: `@when(WARUNEK)`, `WARUNEK := klucz = "wartość" | "flaga" | not(W) | all(W, ...) | any(W, ...)`; klucze: `feature`,
+`flag`, `os`, `arch`, `profile`, `backend`, `edition`.
 
 ---
 
