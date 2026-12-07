@@ -2,6 +2,16 @@
 
 Legenda: ✅ działa i jest testowane · 🟡 częściowo · ❌ brak. Platforma weryfikacji: Linux x86-64, LLVM 21.1.8.
 
+## Wersje i nowe elementy (rozbudowa 0.2)
+
+| Komponent | Wersja | | Element | Stan |
+|---|---|---|---|---|
+| Z# / zsi / zzc | 0.2.0 | | edycje (`edition`) | 🟡 napisane, niezweryfikowane toolchainem (patrz CHANGELOG) |
+| zsc / zst | 0.1.0 | | cechy + `@when` | 🟡 jw. |
+| Z# Tools | 0.0.1 | | skrypt `.build` | 🟡 jw. |
+| | | | `Std.Sh` POSIX | 🟡 jw.; test `tests/std/sh_posix` |
+| | | | runtime w Z# (cel 0.5) | 🟡 faza 1: 21/157 pozycji `both` (Z# obok C, `ZS_RT=z`), 0 `z`; plan: `docs/RUNTIME.md` |
+
 ## Narzędzia
 
 | Komponent | Rola | Stan | Co działa | Znane ograniczenia | Weryfikacja |
