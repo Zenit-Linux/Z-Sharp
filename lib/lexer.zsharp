@@ -29,7 +29,7 @@ class LexTables {
         "+=" => true, "-=" => true, "*=" => true, "/=" => true, "%=" => true, ".=" => true,
         "<<" => true, ">>" => true
     ];
-    const OPS1 = "+-*/%.=<>!?:,;(){}[]&|^~";
+    const OPS1 = "+-*/%.=<>!?:,;(){}[]&|^~@";
 }
 
 class Lexer {
