@@ -1,11 +1,19 @@
 #!/usr/bin/env zsi
 ##
  * z# — jednolity wrapper nad narzędziami Z#: zsc (AOT: C/LLVM), zsi (interpreter), zst (transpilator), zzc (frontend GCC).
- * Plik celowo w podzbiorze Z# obsługiwanym przez backend natywny zsc (funkcje, tablice, napisy, try/catch, wbudowane):
- *   zsc build wrapper/main.zsharp -o z#     # binarka z#
+ * Plik celowo w podzbiorze Z# obsługiwanym przez backendy natywne (funkcje, tablice, napisy, try/catch, wbudowane; bez importów):
+ *   zzc wrapper/src/main.zsharp -o z#       # tak buduje go CI (.github/workflows/build.yml)
+ *   zsc build wrapper/src/main.zsharp -o z#
+ * Cechy, edycje i skrypt .build (0.2): docs/FEATURES.md, docs/EDITIONS.md, docs/BUILD.md. Logika cech/edycji/.build jest tu
+ * zduplikowana w podzbiorze natywnym względem lib/{manifest,edition,features,buildscript}.zsharp (te są wzorcem i mają testy).
 ##
 
-func version(): string { return "z# 0.0.1"; }
+func version(): string { return "z# 0.2.0"; }
+
+# najnowsza edycja języka znana temu wrapperowi i lista znanych edycji (zob. docs/EDITIONS.md, lib/edition.zsharp)
+func edition_current(): string { return "0.2"; }
+func edition_known() { return ["0.1", "0.2"]; }
+func edition_legacy(): string { return "0.1"; }
 
 # ───────────────── pomocnicze ─────────────────
 func fail(string $msg): int { eecho("z#: " . $msg); return 1; }
@@ -21,7 +29,10 @@ func flag_value($args, string $name, $default) {
 }
 
 # argumenty pozycyjne: bez flag i bez wartości flag z listy $valued
-func positionals($args, $valued) {
+func positionals($args, $valued0) {
+    $valued = $valued0;
+    $valued[] = "--features";
+    $valued[] = "-F";
     $out = [];
     $i = 0;
     while ($i < count($args)) {
@@ -149,16 +160,309 @@ func load_manifest(string $dir) {
     $m["version"] = manifest_get($t, "package", "version") ?? "0.0.0";
     $m["kind"] = manifest_get($t, "package", "kind") ?? "bin";
     $m["entry"] = manifest_get($t, "package", "entry") ?? "src/main.zsharp";
+    $m["dir"] = $dir;
+    $m["edition"] = manifest_get($t, "package", "edition");
+    $b = manifest_get($t, "package", "build");
+    if ($b === "false") { $b = null; }
+    else if ($b === "true") { $b = ".build"; }
+    else if ($b === null && File.exists($dir . "/.build")) { $b = ".build"; }
+    $m["build"] = $b;
+    $fs = manifest_features($t);
+    $m["features"] = $fs["features"];
+    $m["defaults"] = $fs["defaults"];
     return $m;
+}
+
+
+# ───────────────────────── cechy (features) ─────────────────────────
+# wartości w cudzysłowach z tekstu, np. ["a", "b"] => [a, b]
+func quoted_strings($s) {
+    $out = [];
+    $cur = "";
+    $q = "";
+    for ($i = 0; $i < strlen($s); $i++) {
+        $c = substr($s, $i, 1);
+        if ($q === "") {
+            if ($c === "\"" || $c === "'") { $q = $c; $cur = ""; }
+        } else if ($c === $q) { $out[] = $cur; $q = ""; }
+        else { $cur .= $c; }
+    }
+    return $out;
+}
+
+func strip_comment($s): string {
+    $q = "";
+    for ($i = 0; $i < strlen($s); $i++) {
+        $c = substr($s, $i, 1);
+        if ($q === "") {
+            if ($c === "\"" || $c === "'") { $q = $c; }
+            else if ($c === "#") { return substr($s, 0, $i); }
+        } else if ($c === $q) { $q = ""; }
+    }
+    return $s;
+}
+
+# sekcja [features]: ["features" => [nazwa => [cechy]], "defaults" => [cechy]]; tablice mogą być wieloliniowe
+func manifest_features(string $text) {
+    $cur = "";
+    $feat = [];
+    $defaults = [];
+    $key = null;
+    $buf = "";
+    foreach (split($text, "\n") as $raw) {
+        $l = trim(strip_comment($raw));
+        if ($key === null) {
+            if ($l === "") { continue; }
+            if (starts_with($l, "[")) { $cur = trim(substr($l, 1, index_of($l, "]") - 1)); continue; }
+            if ($cur !== "features") { continue; }
+            $eq = index_of($l, "=");
+            if ($eq < 0) { continue; }
+            $key = trim(substr($l, 0, $eq));
+            $buf = substr($l, $eq + 1);
+        } else { $buf = $buf . " " . $l; }
+        if (contains($buf, "]")) {
+            if ($key === "default") { $defaults = quoted_strings($buf); }
+            else { $feat[$key] = quoted_strings($buf); }
+            $key = null;
+            $buf = "";
+        }
+    }
+    return ["features" => $feat, "defaults" => $defaults];
+}
+
+func list_has($list, $x): bool { foreach ($list as $e) { if ($e === $x) { return true; } } return false; }
+
+# wartości flagi powtarzalnej, rozdzielane przecinkami: --features a,b  /  --features=a --features b  /  -F a
+func multi_flag($args, $names) {
+    $out = [];
+    for ($i = 0; $i < count($args); $i++) {
+        $a = $args[$i];
+        $v = null;
+        foreach ($names as $n) {
+            if ($a === $n && $i + 1 < count($args)) { $v = $args[$i + 1]; }
+            else if (starts_with($a, $n . "=")) { $v = substr($a, strlen($n) + 1); }
+        }
+        if ($v !== null) { foreach (split($v, ",") as $x) { if (trim($x) !== "") { $out[] = trim($x); } } }
+    }
+    return $out;
+}
+
+# ["ok" => true, "features" => posortowana lista] albo ["ok" => false, "error" => komunikat]
+func resolve_features($m, $args) {
+    $feat = $m["features"];
+    $queue = [];
+    if (has_flag($args, "--all-features")) { foreach ($feat as $k => $v) { $queue[] = $k; } }
+    else {
+        if (!has_flag($args, "--no-default-features")) { foreach ($m["defaults"] as $d) { $queue[] = $d; } }
+        foreach (multi_flag($args, ["--features", "-F"]) as $r) { $queue[] = $r; }
+    }
+    $on = [];
+    $i = 0;
+    while ($i < count($queue)) {
+        $f = $queue[$i];
+        $i++;
+        if (has_key($on, $f)) { continue; }
+        if (!has_key($feat, $f)) {
+            $names = [];
+            foreach ($feat as $k => $v) { $names[] = $k; }
+            return ["ok" => false, "error" => "nieznana cecha `" . $f . "` (dostępne: " . (count($names) === 0 ? "brak" : join(sort($names), ", ")) . ")"];
+        }
+        $on[$f] = true;
+        foreach ($feat[$f] as $sub) { $queue[] = $sub; }
+    }
+    $out = [];
+    foreach ($on as $k => $v) { $out[] = $k; }
+    return ["ok" => true, "features" => sort($out)];
+}
+
+# ───────────────────────── edycje ─────────────────────────
+# "0.2" => [0, 2]; zły format => null
+func ed_parse($s) {
+    if ($s === null) { return null; }
+    $p = split($s, ".");
+    if (count($p) !== 2) { return null; }
+    foreach ($p as $x) {
+        if ($x === "" || strlen($x) > 6) { return null; }
+        for ($i = 0; $i < strlen($x); $i++) { if (!is_digit(substr($x, $i, 1))) { return null; } }
+    }
+    return [intval($p[0]), intval($p[1])];
+}
+
+func ed_cmp($a, $b): int {
+    $x = ed_parse($a);
+    $y = ed_parse($b);
+    if ($x[0] !== $y[0]) { return $x[0] < $y[0] ? -1 : 1; }
+    if ($x[1] !== $y[1]) { return $x[1] < $y[1] ? -1 : 1; }
+    return 0;
+}
+
+func manifest_edition($m): string { return $m["edition"] ?? edition_legacy(); }
+
+# komunikat błędu albo null
+func edition_error($ed) {
+    if (ed_parse($ed) === null) { return "edycja `" . $ed . "` ma zły format (oczekiwano MAJOR.MINOR, np. \"" . edition_current() . "\")"; }
+    if (ed_cmp($ed, edition_current()) > 0) { return "edycja " . $ed . " jest nowsza niż obsługiwana przez to narzędzie (" . edition_current() . ") — zaktualizuj Z#"; }
+    if (!list_has(edition_known(), $ed)) { return "nieznana edycja " . $ed . " (znane: " . join(edition_known(), ", ") . ")"; }
+    return null;
+}
+
+# ───────────────────────── skrypt .build ─────────────────────────
+func feature_env_name($f): string { return "ZS_FEATURE_" . replace(upper($f), "-", "_"); }
+
+func split_kv($v) {
+    $i = index_of($v, "=");
+    if ($i < 1) { return null; }
+    return [substr($v, 0, $i), substr($v, $i + 1)];
+}
+
+# stdout skryptu => wynik (zob. docs/BUILD.md; wzorzec: lib/buildscript.zsharp)
+func parse_build_output(string $text) {
+    $features = []; $flags = []; $env = []; $members = []; $libs = []; $search = []; $largs = [];
+    $paths = []; $envs = []; $warnings = []; $errors = [];
+    foreach (split($text, "\n") as $raw) {
+        $l = trim($raw);
+        if (!starts_with($l, "z#:")) { continue; }
+        $body = substr($l, 3);
+        $eq = index_of($body, "=");
+        $key = $eq < 0 ? trim($body) : trim(substr($body, 0, $eq));
+        $val = $eq < 0 ? "" : trim(substr($body, $eq + 1));
+        if ($key === "feature") { $features[] = $val; }
+        else if ($key === "flag") { $flags[] = $val; }
+        else if ($key === "env") { $kv = split_kv($val); if ($kv === null) { $errors[] = "z#:env: oczekiwano NAZWA=WARTOŚĆ"; } else { $env[$kv[0]] = $kv[1]; } }
+        else if ($key === "module") { $kv = split_kv($val); if ($kv === null) { $errors[] = "z#:module: oczekiwano NAZWA=ŚCIEŻKA"; } else { $members[$kv[0]] = $kv[1]; } }
+        else if ($key === "link-lib") { $libs[] = $val; }
+        else if ($key === "link-search") { $search[] = $val; }
+        else if ($key === "link-arg") { $largs[] = $val; }
+        else if ($key === "rerun-if-changed") { $paths[] = $val; }
+        else if ($key === "rerun-if-env-changed") { $envs[] = $val; }
+        else if ($key === "warning") { $warnings[] = $val; }
+        else if ($key === "error") { $errors[] = $val; }
+    }
+    return ["features" => $features, "flags" => $flags, "env" => $env, "members" => $members, "libs" => $libs, "search" => $search,
+            "largs" => $largs, "paths" => $paths, "envs" => $envs, "warnings" => $warnings, "errors" => $errors];
+}
+
+func env_value(string $n): string { return System.env($n) ?? ""; }
+
+# stan zapisany po poprzednim uruchomieniu: ["ctx", "envs", "output", "mtime"] albo null
+func load_build_state(string $path) {
+    $st = File.stat($path);
+    if ($st === null) { return null; }
+    $ctx = "";
+    $envs = [];
+    $out = [];
+    $ok = false;
+    foreach (split(File.read($path), "\n") as $l) {
+        if ($l === "# z#build-state 1") { $ok = true; continue; }
+        if (starts_with($l, "# ctx ")) { $ctx = substr($l, 6); continue; }
+        if (starts_with($l, "# env ")) { $kv = split_kv(substr($l, 6)); if ($kv !== null) { $envs[$kv[0]] = $kv[1]; } continue; }
+        $out[] = $l;
+    }
+    if (!$ok) { return null; }
+    return ["ctx" => $ctx, "envs" => $envs, "output" => join($out, "\n"), "mtime" => $st["mtime"]];
+}
+
+func build_needs_run(string $script, string $dir, string $statePath, string $ctx): bool {
+    $st = load_build_state($statePath);
+    if ($st === null || $st["ctx"] !== $ctx) { return true; }
+    $sc = File.stat($script);
+    if ($sc === null || $sc["mtime"] > $st["mtime"]) { return true; }
+    $r = parse_build_output($st["output"]);
+    if (count($r["paths"]) === 0 && count($r["envs"]) === 0) { return true; }
+    foreach ($r["paths"] as $p) {
+        $s = File.stat($dir . "/" . $p);
+        if ($s === null || $s["mtime"] > $st["mtime"]) { return true; }
+    }
+    foreach ($r["envs"] as $n) { if (env_value($n) !== ($st["envs"][$n] ?? "")) { return true; } }
+    return false;
+}
+
+# uruchamia .build (z cache) => ["ok" => bool, "error" => ..., "result" => wynik parse_build_output, "cached" => bool]
+func run_build_script($m, $feats, string $profile, string $backend, bool $force, $ctx) {
+    $empty = parse_build_output("");
+    if ($m["build"] === null) { return ["ok" => true, "result" => $empty, "cached" => false]; }
+    $script = $m["dir"] . "/" . $m["build"];
+    if (!File.exists($script)) { return ["ok" => false, "error" => "skrypt budowania `" . $m["build"] . "` nie istnieje"]; }
+    $outDir = $m["dir"] . "/target/" . $profile . "/build/out";
+    Directory.create($outDir);
+    $state = $outDir . "/state.txt";
+    $key = $profile . "|" . $backend . "|" . join($feats, ",");
+    if (!$force && !build_needs_run($script, $m["dir"], $state, $key)) {
+        return ["ok" => true, "result" => parse_build_output(load_build_state($state)["output"]), "cached" => true];
+    }
+    $env = ["ZS_BUILD" => "1", "ZS_PKG_NAME" => $m["name"], "ZS_PKG_VERSION" => $m["version"], "ZS_PKG_DIR" => $m["dir"],
+            "ZS_EDITION" => manifest_edition($m), "ZS_PROFILE" => $profile, "ZS_BACKEND" => $backend,
+            "ZS_FEATURES" => join($feats, ","), "ZS_OUT_DIR" => $outDir,
+            "ZS_TARGET_OS" => System.os(), "ZS_TARGET_ARCH" => System.architecture()];
+    foreach ($feats as $f) { $env[feature_env_name($f)] = "1"; }
+    foreach ($env as $k => $v) { System.setEnv($k, $v); }
+    $zsi = resolve_tool("zsi");
+    if ($zsi === null) { return ["ok" => false, "error" => "nie znaleziono `zsi` potrzebnego do uruchomienia " . $m["build"]]; }
+    $argv = [];
+    foreach ($zsi["pre"] as $p) { $argv[] = $p; }
+    $argv[] = $m["build"];
+    $old = System.cwd();
+    System.chdir($m["dir"]);
+    $r = null;
+    try { $r = Process.run($zsi["cmd"], $argv); }
+    catch (Exception $e) { System.chdir($old); return ["ok" => false, "error" => $e->getMessage()]; }
+    System.chdir($old);
+    if ($r["status"] !== 0) { return ["ok" => false, "error" => $m["build"] . " zakończył się kodem " . $r["status"] . (trim($r["stderr"]) === "" ? "" : ": " . trim($r["stderr"]))]; }
+    $res = parse_build_output($r["stdout"]);
+    if (count($res["errors"]) > 0) { return ["ok" => false, "error" => $m["build"] . ": " . join($res["errors"], "; ")]; }
+    $lines = ["# z#build-state 1", "# ctx " . $key];
+    foreach ($res["envs"] as $n) { $lines[] = "# env " . $n . "=" . env_value($n); }
+    File.write($state, join($lines, "\n") . "\n" . $r["stdout"]);
+    return ["ok" => true, "result" => $res, "cached" => false];
+}
+
+# Wspólny krok przed build/run/check/test: edycja -> cechy -> .build -> środowisko ZS_* dla narzędzi.
+# Zwraca ["ok" => bool, "error" => ..., "ldflags" => [...], "features" => [...]]
+func prepare_package($m, $args, $ctx, bool $release, string $backend) {
+    $ed = manifest_edition($m);
+    $err = edition_error($ed);
+    if ($err !== null) { return ["ok" => false, "error" => "[package].edition: " . $err]; }
+    $rf = resolve_features($m, $args);
+    if (!$rf["ok"]) { return ["ok" => false, "error" => $rf["error"]]; }
+    $feats = $rf["features"];
+    $profile = $release ? "release" : "debug";
+    $br = run_build_script($m, $feats, $profile, $backend, has_flag($args, "--rebuild-script"), null);
+    if (!$br["ok"]) { return ["ok" => false, "error" => $br["error"]]; }
+    $res = $br["result"];
+    foreach ($res["warnings"] as $w) { eecho("z#: ostrzeżenie (.build): " . $w); }
+    foreach ($res["features"] as $f) {
+        if (!has_key($m["features"], $f)) { return ["ok" => false, "error" => ".build włączył nieznaną cechę `" . $f . "`"]; }
+        if (!list_has($feats, $f)) { $feats[] = $f; }
+    }
+    $feats = sort($feats);
+    System.setEnv("ZS_FEATURES", join($feats, ","));
+    System.setEnv("ZS_FLAGS", join($res["flags"], ","));
+    System.setEnv("ZS_PROFILE", $profile);
+    System.setEnv("ZS_BACKEND", $backend);
+    System.setEnv("ZS_EDITION", $ed);
+    $parts = [];
+    foreach ($res["members"] as $k => $v) { $parts[] = $k . "=" . $v; }
+    System.setEnv("ZS_EXTRA_MEMBERS", join($parts, ";"));
+    foreach ($res["env"] as $k => $v) { System.setEnv($k, $v); }
+    $ld = [];
+    foreach ($res["search"] as $d) { $ld[] = "-L" . $d; }
+    foreach ($res["libs"] as $l) { $ld[] = "-l" . $l; }
+    foreach ($res["largs"] as $a) { $ld[] = $a; }
+    if ($ctx["verbose"]) { eecho("+ edycja " . $ed . ", cechy: [" . join($feats, ", ") . "], profil " . $profile . ($br["cached"] ? ", .build z cache" : "")); }
+    return ["ok" => true, "ldflags" => $ld, "features" => $feats];
 }
 
 # ───────────────── polecenia ─────────────────
 func usage(): void {
     echo "z# — wrapper narzędzi Z# (zsc, zsi, zst, zzc)";
     echo "użycie: z# [-v|--verbose] [-q|--quiet] [--dry-run] <polecenie> [opcje]";
-    echo "  new <nazwa> [--lib]            nowy projekt (Z#.toml, src/, tests/)";
-    echo "  init [--lib]                   projekt w bieżącym katalogu";
+    echo "  new <nazwa> [--lib] [--build]  nowy projekt (Z#.toml z edycją i [features], src/, tests/; --build: szablon .build)";
+    echo "  init [--lib] [--build]         projekt w bieżącym katalogu";
     echo "  build [--release] [--backend c|llvm|gcc] [-o plik]   kompilacja natywna wg Z#.toml";
+    echo "        cechy: --features a,b (-F) | --no-default-features | --all-features;  --rebuild-script wymusza .build";
+    echo "  features                       cechy pakietu i ich stan (przyjmuje te same flagi cech)";
+    echo "  edition [--list]               edycja języka pakietu / znane edycje";
+    echo "  prebuild                       uruchom tylko skrypt .build";
     echo "  run [--native] [--backend ..] [-- argumenty]         uruchom (domyślnie zsi; --native: build + start)";
     echo "  check [--strict]               składnia + sema (zsc check)";
     echo "  test                           uruchom tests/*.zsharp (porównanie z *.out)";
@@ -168,12 +472,16 @@ func usage(): void {
     echo "  stages                         stan etapów kompilatora (zsc stages)";
     echo "  version | help [polecenie]";
     echo "zmienne: ZSC ZSI ZST ZZC (ścieżki narzędzi), Z_HOME/ZS_HOME, ZSC0 (stage0)";
+    echo "z# ustawia dla narzędzi: ZS_FEATURES ZS_FLAGS ZS_PROFILE ZS_BACKEND ZS_EDITION ZS_EXTRA_MEMBERS (docs/FEATURES.md)";
     echo "kody wyjścia: 0 ok, 1 błąd, 2 użycie; kod narzędzia jest propagowany";
 }
 
 func help_for(string $cmd): int {
     if ($cmd === "build") { echo "z# build [--release] [--backend c|llvm|gcc] [-o plik] — wejście z [package].entry; wynik: target/<debug|release>/<nazwa>"; return 0; }
     if ($cmd === "run") { echo "z# run [--native] [--backend c|llvm|gcc] [-- argumenty] — bez --native uruchamia przez zsi"; return 0; }
+    if ($cmd === "features") { echo "z# features [--features a,b] [--no-default-features] [--all-features] — lista cech z Z#.toml; [x] = włączona"; return 0; }
+    if ($cmd === "edition") { echo "z# edition [--list] — edycja pakietu (Z#.toml: [package].edition, np. \"0.2\"); --list: znane edycje"; return 0; }
+    if ($cmd === "prebuild") { echo "z# prebuild [--rebuild-script] — uruchamia .build (dyrektywy z#:..., docs/BUILD.md)"; return 0; }
     if ($cmd === "test") { echo "z# test — dla każdego tests/*.zsharp porównuje wyjście zsi z plikiem .out (jeśli istnieje); inaczej wymaga kodu 0"; return 0; }
     if ($cmd === "transpile") { echo "z# transpile --to php|js|c <plik> [-o wyjście] — zst"; return 0; }
     usage();
@@ -188,18 +496,23 @@ func lib_src(string $name): string {
     return "namespace " . $name . ";\n\nfunc greet(string \$who): string {\n    return \"Hello, \" . \$who . \"!\";\n}\n";
 }
 
-func scaffold(string $dir, string $name, bool $lib): int {
+func build_src(string $name): string {
+    return "#!/usr/bin/env zsi\n# Skrypt budowania pakietu " . $name . " (docs/BUILD.md). Dyrektywy: linie `z#:klucz=wartość` na stdout.\n# echo \"z#:rerun-if-changed=.build\";\n# echo \"z#:flag=moja_flaga\";\n# echo \"z#:feature=nazwa_cechy\";\necho \"z#:rerun-if-changed=.build\";\n";
+}
+
+func scaffold(string $dir, string $name, bool $lib, bool $withBuild): int {
     if (File.exists($dir . "/Z#.toml")) { return fail("Z#.toml już istnieje w " . $dir); }
     Directory.create($dir . "/src");
     Directory.create($dir . "/tests");
     $entry = $lib ? "src/lib.zsharp" : "src/main.zsharp";
-    $toml = "[package]\nname = \"" . $name . "\"\nversion = \"0.1.0\"\nkind = \"" . ($lib ? "lib" : "bin") . "\"\nentry = \"" . $entry . "\"\nlicense = \"GPL-3.0\"\n\n[dependencies]\n";
+    $toml = "[package]\nname = \"" . $name . "\"\nversion = \"0.1.0\"\nedition = \"" . edition_current() . "\"\nkind = \"" . ($lib ? "lib" : "bin") . "\"\nentry = \"" . $entry . "\"\nlicense = \"GPL-3.0\"\n\n[features]\ndefault = []\n\n[dependencies]\n";
     File.write($dir . "/Z#.toml", $toml);
     File.write($dir . "/" . $entry, $lib ? lib_src($name) : hello_src($name));
     if (!$lib) {
         File.write($dir . "/tests/hello.zsharp", "echo \"hello\";\n");
         File.write($dir . "/tests/hello.out", "hello\n");
     }
+    if ($withBuild) { File.write($dir . "/.build", build_src($name)); }
     File.write($dir . "/.gitignore", "target/\n*.zbc\n*.ll\n");
     echo "z#: utworzono projekt `" . $name . "` w " . $dir;
     return 0;
@@ -215,7 +528,7 @@ func cmd_new($args, $ctx): int {
     for ($i = 0; $i < strlen($name); $i++) { if (substr($name, $i, 1) === "/") { $slash = $i; } }
     if ($slash >= 0) { $base = substr($name, $slash + 1); }
     if ($base === "") { eecho("z# new: pusta nazwa"); return 2; }
-    return scaffold($dir, $base, has_flag($args, "--lib"));
+    return scaffold($dir, $base, has_flag($args, "--lib"), has_flag($args, "--build"));
 }
 
 func cmd_init($args, $ctx): int {
@@ -223,7 +536,7 @@ func cmd_init($args, $ctx): int {
     $base = $cwd;
     for ($i = 0; $i < strlen($cwd); $i++) { if (substr($cwd, $i, 1) === "/") { $base = substr($cwd, $i + 1); } }
     if ($base === "") { $base = "app"; }
-    return scaffold(".", $base, has_flag($args, "--lib"));
+    return scaffold(".", $base, has_flag($args, "--lib"), has_flag($args, "--build"));
 }
 
 func need_manifest() {
@@ -260,9 +573,15 @@ func cmd_build($args, $ctx): int {
     if (!in_array($backend, ["c", "llvm", "gcc"])) { eecho("z# build: nieznany --backend " . $backend . " (c|llvm|gcc)"); return 2; }
     $out = target_path($m, has_flag($args, "--release"), $args);
     Directory.create(System.dirname($out));
+    $pp = prepare_package($m, $args, $ctx, has_flag($args, "--release"), $backend);
+    if (!$pp["ok"]) { return fail($pp["error"]); }
     $plan = build_plan($m, $args, $out);
+    if (count($pp["ldflags"]) > 0) {
+        if ($backend === "gcc") { eecho("z#: ostrzeżenie: zzc (--backend gcc) nie przyjmuje dyrektyw link-* z .build — pomijam"); }
+        else { $pa = $plan[1]; $pa[] = "--ldflags"; $pa[] = join($pp["ldflags"], " "); $plan[1] = $pa; }
+    }
     $rc = run_tool($plan[0], $plan[1], $ctx);
-    if ($rc === 0 && !$ctx["dry"] && !$ctx["quiet"]) { echo "z#: gotowe: " . $out; }
+    if ($rc === 0 && !$ctx["dry"] && !$ctx["quiet"]) { echo "z#: gotowe: " . $out . " (edycja " . manifest_edition($m) . ", cechy: [" . join($pp["features"], ", ") . "])"; }
     return $rc;
 }
 
@@ -270,10 +589,14 @@ func cmd_run($args, $ctx): int {
     $m = need_manifest();
     if ($m === null) { return 1; }
     $rest = after_dashdash($args);
+    $rb = flag_value($args, "--backend", "c");
+    $pp = prepare_package($m, $args, $ctx, has_flag($args, "--release"), has_flag($args, "--native") ? $rb : "zsi");
+    if (!$pp["ok"]) { return fail($pp["error"]); }
     if (has_flag($args, "--native")) {
         $out = target_path($m, has_flag($args, "--release"), $args);
         Directory.create(System.dirname($out));
         $plan = build_plan($m, $args, $out);
+        if (count($pp["ldflags"]) > 0 && $rb !== "gcc") { $pa = $plan[1]; $pa[] = "--ldflags"; $pa[] = join($pp["ldflags"], " "); $plan[1] = $pa; }
         $rc = run_tool($plan[0], $plan[1], $ctx);
         if ($rc !== 0 || $ctx["dry"]) { return $rc; }
         try { return Process.exec($out, $rest); }
@@ -287,6 +610,8 @@ func cmd_run($args, $ctx): int {
 func cmd_check($args, $ctx): int {
     $m = need_manifest();
     if ($m === null) { return 1; }
+    $pp = prepare_package($m, $args, $ctx, false, "check");
+    if (!$pp["ok"]) { return fail($pp["error"]); }
     $a = ["check"];
     if (has_flag($args, "--strict")) { $a[] = "--strict"; }
     $a[] = $m["entry"];
@@ -295,6 +620,11 @@ func cmd_check($args, $ctx): int {
 
 func cmd_test($args, $ctx): int {
     if (!Directory.exists("tests")) { eecho("z# test: brak katalogu tests/"); return 1; }
+    $tm = load_manifest(".");
+    if ($tm !== null) {
+        $pp = prepare_package($tm, $args, $ctx, false, "zsi");
+        if (!$pp["ok"]) { return fail($pp["error"]); }
+    }
     $pass = 0;
     $failed = 0;
     foreach (Directory.list("tests") as $f) {
@@ -334,6 +664,51 @@ func cmd_clean($args, $ctx): int {
     return Process.exec("rm", ["-rf", "target"]);
 }
 
+
+# z# features — cechy pakietu i ich stan przy podanych flagach
+func cmd_features($args, $ctx): int {
+    $m = need_manifest();
+    if ($m === null) { return 1; }
+    $rf = resolve_features($m, $args);
+    if (!$rf["ok"]) { return fail($rf["error"]); }
+    $names = [];
+    foreach ($m["features"] as $k => $v) { $names[] = $k; }
+    if (count($names) === 0) { echo "pakiet `" . $m["name"] . "` nie deklaruje cech ([features] w Z#.toml)"; return 0; }
+    foreach (sort($names) as $n) {
+        $on = list_has($rf["features"], $n);
+        $dep = count($m["features"][$n]) > 0 ? " => " . join($m["features"][$n], ", ") : "";
+        echo ($on ? "[x] " : "[ ] ") . $n . (list_has($m["defaults"], $n) ? " (domyślna)" : "") . $dep;
+    }
+    return 0;
+}
+
+# z# edition [--list] — edycja pakietu i znane edycje
+func cmd_edition($args, $ctx): int {
+    if (has_flag($args, "--list")) {
+        foreach (edition_known() as $e) { echo $e . ($e === edition_current() ? "  (bieżąca)" : "") . ($e === edition_legacy() ? "  (domyślna dla pakietów bez `edition`)" : ""); }
+        return 0;
+    }
+    $m = need_manifest();
+    if ($m === null) { return 1; }
+    $ed = manifest_edition($m);
+    echo "edycja pakietu `" . $m["name"] . "`: " . $ed . ($m["edition"] === null ? " (domyślna — brak klucza edition w Z#.toml)" : "");
+    $err = edition_error($ed);
+    if ($err !== null) { eecho("z#: " . $err); return 1; }
+    if (ed_cmp($ed, edition_current()) < 0) { echo "bieżąca edycja to " . edition_current() . " — ustaw `edition = \"" . edition_current() . "\"` w [package], gdy chcesz z niej korzystać (docs/EDITIONS.md)"; }
+    return 0;
+}
+
+# z# prebuild — uruchamia tylko skrypt .build (z cache; --rebuild-script wymusza)
+func cmd_prebuild($args, $ctx): int {
+    $m = need_manifest();
+    if ($m === null) { return 1; }
+    if ($m["build"] === null) { echo "pakiet `" . $m["name"] . "` nie ma skryptu .build"; return 0; }
+    $pp = prepare_package($m, $args, $ctx, has_flag($args, "--release"), flag_value($args, "--backend", "c"));
+    if (!$pp["ok"]) { return fail($pp["error"]); }
+    echo "z#: " . $m["build"] . " wykonany (cechy: [" . join($pp["features"], ", ") . "])";
+    return 0;
+}
+
 func tool_version($cmd, $pre): string {
     try {
         $argv = [];
@@ -351,6 +726,9 @@ func cmd_doctor($args, $ctx): int {
     echo "z# doctor — " . version() . " (" . System.os() . "/" . System.architecture() . ")";
     $home = z_home();
     echo pad_right("Z_HOME/ZS_HOME", 16) . ($home ?? "(nie ustawiono)");
+    echo pad_right("edycja", 16) . edition_current() . " (znane: " . join(edition_known(), ", ") . ")";
+    $dm = load_manifest(".");
+    if ($dm !== null) { echo pad_right("pakiet", 16) . $dm["name"] . " " . $dm["version"] . ", edycja " . manifest_edition($dm) . ($dm["build"] !== null ? ", .build" : ""); }
     $missing = 0;
     foreach (["zsc", "zsi", "zst", "zzc"] as $t) {
         $r = resolve_tool($t);
@@ -396,6 +774,9 @@ func main(): int {
     if ($cmd === "transpile") { return cmd_transpile($args, $ctx); }
     if ($cmd === "clean") { return cmd_clean($args, $ctx); }
     if ($cmd === "doctor") { return cmd_doctor($args, $ctx); }
+    if ($cmd === "features") { return cmd_features($args, $ctx); }
+    if ($cmd === "edition") { return cmd_edition($args, $ctx); }
+    if ($cmd === "prebuild") { return cmd_prebuild($args, $ctx); }
     if ($cmd === "stages") { return run_tool("zsc", ["stages"], $ctx); }
     eecho("z#: nieznane polecenie `" . $cmd . "` (z# help)");
     return 2;
