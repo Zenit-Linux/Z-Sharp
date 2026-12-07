@@ -3359,6 +3359,9 @@ func escape($text) {
 
 import Std.Os;
 import Std.Regex;
+import Std.Path;
+import Std.Hash;
+import Std.Time;
 
 ##
  * Std.Sh — skrypty powłokowe po linuksowemu, ale w Z# (dla zsi): uruchamianie poleceń, potoki, glob, narzędzia tekstowe
@@ -3366,7 +3369,14 @@ import Std.Regex;
  *   Polecenia  : quote, cmdline, run, sh, out, lines, ok, check, pipe, feed, interactive, elevate, retry
  *   Użytkownik : uid, isRoot, user, requireRoot, which, require
  *   Obserwacja : snapshot, changed, watch (polling mtime/rozmiar; bez inotify)
- *   Pliki      : glob, matchName, expand, isFile, isDir, isLink, isExec, touch, cat, head, tail, grep, grepFile, sub, subFile, wc
+ *   Pliki      : glob, matchName, expand, isFile, isDir, isLink, isExec, head, tail, grep, grepFile, sub, subFile, wc
+ *   POSIX (bez wywoływania poleceń — gotowe funkcje na prymitywach File/Directory/System):
+ *     katalogi i pliki : mkdir, mkdirp, rmdir, rm, cp, mv, ln, touch, cat, write, append, tee, linesOf, ls, lsLines, findFiles, du,
+ *                        mktemp, install, truncate, cmp, chmod, parseMode, modeOctal, modeSymbolic, humanSize
+ *     metadane         : pwd, cd, exists, statFollow, size, mtime, mode, isEmpty, isNewer, isOlder, basename, dirname, realpath, readlink
+ *     sumy kontrolne   : sha256sum, sha1sum, md5sum, cksum
+ *     tekst            : sortLines, uniq, uniqCount, tac, rev, nl, seq, paste, tr, fold, headLines, tailLines, grepTree, diff, diffFiles
+ *     środowisko       : getenv, setenv, unsetenv, printenv, hostname, whoami, pid, nproc, uname, sleep, date, timeIt, opt
  *   Tekst      : fields, cut, stripAnsi
  *   Terminal   : isTty, color, info, warn, error, success, step, die, ask, confirm
  *   Blokady    : lock, unlock, withLock, withCwd
@@ -3645,19 +3655,14 @@ func isDir($p) {
 }
 func isLink($p) {
     $s = File.stat($p);
-    return $s !== null && $s["kind"] === "symlink";
+    return $s !== null && ($s["kind"] === "link" || $s["kind"] === "symlink");
 }
 func isExec($p) {
     $s = File.stat($p);
     return $s !== null && ($s["mode"] & 73) !== 0;
 }
 
-func touch($p) {
-    if (!File.exists($p)) { File.write($p, ""); }
-    return null;
-}
-
-func cat($p) { return File.read($p); }
+# touch i cat (rozszerzone) są w sekcji POSIX poniżej
 
 ##
  * Rozwija `~`, `~/x` oraz `$VAR` i `${VAR}` (nieustawiona zmienna => pusty napis).
@@ -4081,7 +4086,8 @@ func lock($path) {
                 $pid = substr($cur, 4);
                 if (!Directory.exists("/proc/" . $pid)) { File.delete($path); continue; }
             }
-            throw new Exception("blokada zajęta: " . $path);
+' .
+        '            throw new Exception("blokada zajęta: " . $path);
         }
     }
     throw new Exception("blokada zajęta: " . $path);
@@ -4113,13 +4119,959 @@ func withCwd($dir, $fn) {
     return $r;
 }
 
+# ───────────────────────── POSIX: opcje i metadane ─────────────────────────
+# Zasada tej części: żadnych wywołań zewnętrznych poleceń — każda funkcja działa na prymitywach File/Directory/System,
+# więc jest przenośna, bez cytowania argumentów i bez narzutu `fork+exec`. Opcje przekazujemy tablicą asocjacyjną
+# (np. ["recursive" => true, "force" => true]), błędy zgłaszamy jako Exception z nazwą polecenia na początku komunikatu.
+
+##
+ * Odczyt opcji z tablicy asocjacyjnej (brak => $default).
+##
+func opt($opts, $key, $default = false) {
+    if (is_array($opts) && has_key($opts, $key)) { return $opts[$key]; }
+    return $default;
+}
+
+func pwd() { return System.cwd(); }
+func cd($p) { System.chdir($p); return null; }
+
+func exists($p) { return File.stat($p) !== null; }
+
+##
+ * stat z podążaniem za dowiązaniami symbolicznymi (File.stat to lstat); martwe dowiązanie => null.
+##
+func statFollow($p) {
+    $s = File.stat($p);
+    if ($s === null || $s["kind"] !== "link") { return $s; }
+    try { return File.stat(File.realpath($p)); }
+    catch (Exception $e) { return null; }
+}
+
+func size($p) {
+    $s = File.stat($p);
+    if ($s === null) { throw new Exception("size: " . $p . ": nie istnieje"); }
+    return $s["size"];
+}
+
+func mtime($p) {
+    $s = File.stat($p);
+    if ($s === null) { throw new Exception("mtime: " . $p . ": nie istnieje"); }
+    return $s["mtime"];
+}
+
+func mode($p) {
+    $s = File.stat($p);
+    if ($s === null) { throw new Exception("mode: " . $p . ": nie istnieje"); }
+    return $s["mode"];
+}
+
+func isEmpty($p) {
+    $s = File.stat($p);
+    if ($s === null) { return false; }
+    if ($s["kind"] === "dir") { return count(Directory.list($p)) === 0; }
+    return $s["size"] === 0;
+}
+
+##
+ * test -nt: czy $a jest nowszy od $b (brak $b => true, brak $a => false).
+##
+func isNewer($a, $b) {
+    $x = File.stat($a);
+    if ($x === null) { return false; }
+    $y = File.stat($b);
+    return $y === null || $x["mtime"] > $y["mtime"];
+}
+
+func isOlder($a, $b) { return isNewer($b, $a); }
+
+func basename($p, $suffix = "") { return Path.basename($p, $suffix); }
+func dirname($p) { return Path.dirname($p); }
+func realpath($p) { return File.realpath($p); }
+func readlink($p) { return File.readlink($p); }
+
+func isDigitsOnly($s) {
+    if ($s === "") { return false; }
+    foreach (chars($s) as $c) { if (!is_digit($c)) { return false; } }
+    return true;
+}
+
+##
+ * Tryb pliku jako napis ósemkowy ("755", "4755").
+##
+func modeOctal($m) {
+    $s = "";
+    $m = $m & 4095;
+    while ($m > 0) { $s = strval($m % 8) . $s; $m = intval($m / 8); }
+    return $s === "" ? "0" : $s;
+}
+
+##
+ * Tryb w postaci `rwxr-xr-x` (z uwzględnieniem setuid/setgid/sticky: s, S, t, T).
+##
+func modeSymbolic($m) {
+    $out = "";
+    $names = [256, 128, 64, 32, 16, 8, 4, 2, 1];
+    $letters = ["r", "w", "x", "r", "w", "x", "r", "w", "x"];
+    for ($i = 0; $i < 9; $i++) { $out .= ($m & $names[$i]) !== 0 ? $letters[$i] : "-"; }
+    $cs = chars($out);
+    if (($m & 2048) !== 0) { $cs[2] = $cs[2] === "x" ? "s" : "S"; }
+    if (($m & 1024) !== 0) { $cs[5] = $cs[5] === "x" ? "s" : "S"; }
+    if (($m & 512) !== 0) { $cs[8] = $cs[8] === "x" ? "t" : "T"; }
+    return join($cs, "");
+}
+
+##
+ * Interpretuje tryb jak `chmod`: liczba (int), napis ósemkowy ("755") albo symboliczny ("u+x,go-w", "a=r", "g=u" nie jest
+ * wspierane). $cur — dotychczasowy tryb (dla +/-), $isDir — dla `X`.
+##
+func parseMode($spec, $cur = 0, $isDir = false) {
+    if (is_int($spec)) { return $spec; }
+    $spec = trim(strval($spec));
+    if ($spec === "") { throw new Exception("chmod: pusty tryb"); }
+    if (isDigitsOnly($spec)) {
+        $m = 0;
+        foreach (chars($spec) as $c) {
+            $d = ord($c) - 48;
+            if ($d > 7) { throw new Exception("chmod: niepoprawny tryb ósemkowy `" . $spec . "`"); }
+            $m = $m * 8 + $d;
+        }
+        if ($m > 4095) { throw new Exception("chmod: tryb poza zakresem `" . $spec . "`"); }
+        return $m;
+    }
+    $mode = $cur & 4095;
+    foreach (split($spec, ",") as $clause) {
+        $cs = chars($clause);
+        $n = count($cs);
+        $i = 0;
+        $who = 0;
+        while ($i < $n && ($cs[$i] === "u" || $cs[$i] === "g" || $cs[$i] === "o" || $cs[$i] === "a")) {
+            if ($cs[$i] === "u" || $cs[$i] === "a") { $who = $who | 1; }
+            if ($cs[$i] === "g" || $cs[$i] === "a") { $who = $who | 2; }
+            if ($cs[$i] === "o" || $cs[$i] === "a") { $who = $who | 4; }
+            $i++;
+        }
+        if ($who === 0) { $who = 7; }
+        if ($i >= $n || ($cs[$i] !== "+" && $cs[$i] !== "-" && $cs[$i] !== "=")) { throw new Exception("chmod: niepoprawny tryb symboliczny `" . $spec . "`"); }
+        $op = $cs[$i];
+        $i++;
+        $v = 0;
+        $special = 0;
+        while ($i < $n) {
+            $c = $cs[$i];
+            if ($c === "r") { $v = $v | 4; }
+            else if ($c === "w") { $v = $v | 2; }
+            else if ($c === "x") { $v = $v | 1; }
+            else if ($c === "X") { if ($isDir || ($mode & 73) !== 0) { $v = $v | 1; } }
+            else if ($c === "s") { if (($who & 1) !== 0) { $special = $special + 2048; } if (($who & 2) !== 0) { $special = $special + 1024; } }
+            else if ($c === "t") { $special = $special + 512; }
+            else { throw new Exception("chmod: nieznany znak `" . $c . "` w trybie `" . $spec . "`"); }
+            $i++;
+        }
+        $mask = 0;
+        if (($who & 1) !== 0) { $mask = $mask + $v * 64; }
+        if (($who & 2) !== 0) { $mask = $mask + $v * 8; }
+        if (($who & 4) !== 0) { $mask = $mask + $v; }
+        $mask = $mask | $special;
+        if ($op === "+") { $mode = $mode | $mask; }
+        else if ($op === "-") { $mode = $mode & (4095 - $mask); }
+        else {
+            $wm = 0;
+            if (($who & 1) !== 0) { $wm = $wm + 448; }
+            if (($who & 2) !== 0) { $wm = $wm + 56; }
+            if (($who & 4) !== 0) { $wm = $wm + 7; }
+            $mode = ($mode & (4095 - $wm)) | $mask;
+        }
+    }
+    return $mode;
+}
+
+##
+ * chmod: $spec jak w parseMode. Opcje: "recursive" => bool. Dowiązań symbolicznych nie śledzi.
+##
+func chmod($p, $spec, $opts = []) {
+    $s = File.stat($p);
+    if ($s === null) { throw new Exception("chmod: " . $p . ": nie istnieje"); }
+    if ($s["kind"] === "link") { return null; }
+    File.chmod($p, parseMode($spec, $s["mode"], $s["kind"] === "dir"));
+    if (opt($opts, "recursive") && $s["kind"] === "dir") {
+        foreach (Directory.list($p) as $n) { chmod($p . "/" . $n, $spec, $opts); }
+    }
+    return null;
+}
+
+##
+ * Rozmiar w czytelnej postaci (1.5K, 20M).
+##
+func humanSize($n) {
+    $units = ["B", "K", "M", "G", "T"];
+    $v = $n;
+    $i = 0;
+    while ($v >= 1024 && $i < 4) { $v = $v / 1024; $i++; }
+    if ($i === 0) { return strval($n) . "B"; }
+    return strval(round($v * 10) / 10) . $units[$i];
+}
+
+# ───────────────────────── POSIX: katalogi i pliki ─────────────────────────
+
+##
+ * mkdir. Opcje: "parents" => bool (jak -p: brakujące rodzice, istniejący katalog nie jest błędem), "mode" => tryb (jak chmod).
+ * Bez "parents" brak katalogu nadrzędnego lub istniejąca ścieżka to błąd — tak jak w POSIX.
+##
+func mkdir($p, $opts = []) {
+    if ($p === "") { throw new Exception("mkdir: pusta ścieżka"); }
+    $s = File.stat($p);
+    if (opt($opts, "parents")) {
+        if ($s !== null && $s["kind"] === "dir") { return null; }
+        if ($s !== null) { throw new Exception("mkdir: " . $p . ": istnieje i nie jest katalogiem"); }
+    } else {
+        if ($s !== null) { throw new Exception("mkdir: " . $p . ": ścieżka już istnieje"); }
+        $parent = Path.dirname($p);
+        $ps = File.stat($parent);
+        if ($ps === null || $ps["kind"] !== "dir") { throw new Exception("mkdir: " . $p . ": brak katalogu nadrzędnego (użyj \\"parents\\" => true)"); }
+    }
+    Directory.create($p);
+    $m = opt($opts, "mode", null);
+    if ($m !== null) { File.chmod($p, parseMode($m, 493, true)); }
+    return null;
+}
+
+func mkdirp($p) { return mkdir($p, ["parents" => true]); }
+
+##
+ * rmdir: usuwa pusty katalog (niepusty => Exception).
+##
+func rmdir($p) {
+    $s = File.stat($p);
+    if ($s === null) { throw new Exception("rmdir: " . $p . ": nie istnieje"); }
+    if ($s["kind"] !== "dir") { throw new Exception("rmdir: " . $p . ": nie jest katalogiem"); }
+    Directory.remove($p);
+    return null;
+}
+
+func rmTree($p) {
+    $s = File.stat($p);
+    if ($s === null) { return null; }
+    if ($s["kind"] === "dir") {
+        foreach (Directory.list($p) as $n) { rmTree($p . "/" . $n); }
+        Directory.remove($p);
+    } else {
+        File.delete($p);
+    }
+    return null;
+}
+
+##
+ * rm. $p to ścieżka albo tablica ścieżek. Opcje: "recursive" (-r), "force" (-f: brak pliku nie jest błędem), "dir" (-d: pusty katalog).
+ * Odmawia usunięcia "/" i "" (jak --preserve-root).
+##
+func rm($p, $opts = []) {
+    if (is_array($p)) { foreach ($p as $one) { rm($one, $opts); } return null; }
+    if ($p === "" || $p === "/" || $p === "." || $p === "..") { throw new Exception("rm: odmowa usunięcia `" . $p . "`"); }
+    $s = File.stat($p);
+    if ($s === null) {
+        if (opt($opts, "force")) { return null; }
+        throw new Exception("rm: " . $p . ": nie istnieje");
+    }
+    if ($s["kind"] === "dir") {
+        if (opt($opts, "recursive")) { rmTree($p); return null; }
+        if (opt($opts, "dir")) { Directory.remove($p); return null; }
+        throw new Exception("rm: " . $p . ": jest katalogiem (użyj \\"recursive\\" => true)");
+    }
+    File.delete($p);
+    return null;
+}
+
+##
+ * Docelowa ścieżka cp/mv: jeśli $dst jest katalogiem, wynik to $dst/<nazwa źródła>.
+##
+func intoDir($src, $dst) {
+    $d = File.stat($dst);
+    if ($d !== null && $d["kind"] === "dir") { return rtrimSlash($dst) . "/" . Path.basename($src); }
+    return $dst;
+}
+
+func rtrimSlash($p) {
+    $n = strlen($p);
+    while ($n > 1 && substr($p, $n - 1, 1) === "/") { $n--; }
+    return substr($p, 0, $n);
+}
+
+func cpOne($src, $dst, $opts, $top) {
+    $s = File.stat($src);
+    if ($s === null) { throw new Exception("cp: " . $src . ": nie istnieje"); }
+    if ($s["kind"] === "dir") {
+        if (!opt($opts, "recursive")) { throw new Exception("cp: " . $src . ": jest katalogiem (użyj \\"recursive\\" => true)"); }
+        $d = File.stat($dst);
+        if ($d !== null && $d["kind"] !== "dir") { throw new Exception("cp: " . $dst . ": istnieje i nie jest katalogiem"); }
+        if ($d === null) { Directory.create($dst); }
+        foreach (Directory.list($src) as $n) { cpOne($src . "/" . $n, $dst . "/" . $n, $opts, false); }
+        if (opt($opts, "preserve", true)) { File.chmod($dst, $s["mode"]); }
+        return null;
+    }
+    $d = File.stat($dst);
+    if ($d !== null) {
+        if (opt($opts, "noClobber")) { return null; }
+        if (opt($opts, "update") && $d["mtime"] >= $s["mtime"]) { return null; }
+        if ($d["kind"] === "dir") { throw new Exception("cp: " . $dst . ": jest katalogiem"); }
+        if ($s["kind"] !== "link" && File.realpath($src) === File.realpath($dst)) { throw new Exception("cp: " . $src . " i " . $dst . " to ten sam plik"); }
+        if ($s["kind"] === "link" || $d["kind"] === "link") { File.delete($dst); }
+    }
+    if ($s["kind"] === "link") { File.symlink(File.readlink($src), $dst); return null; }
+    File.writeBytes($dst, File.readBytes($src));
+    if (opt($opts, "preserve", true)) { File.chmod($dst, $s["mode"]); }
+    return null;
+}
+
+##
+ * cp. Opcje: "recursive" (-r), "noClobber" (-n), "update" (-u: tylko gdy źródło nowsze), "preserve" => bool (tryb; domyślnie true).
+ * Pliki kopiowane są binarnie (File.readBytes/writeBytes), dowiązania symboliczne jako dowiązania. $src może być tablicą
+ * (wtedy $dst musi być katalogiem). Zwraca ścieżkę docelową (dla tablicy: tablicę ścieżek).
+##
+func cp($src, $dst, $opts = []) {
+    if (is_array($src)) {
+        $d = File.stat($dst);
+        if ($d === null || $d["kind"] !== "dir") { throw new Exception("cp: " . $dst . ": cel musi być katalogiem"); }
+        $res = [];
+        foreach ($src as $one) { $res[] = cp($one, $dst, $opts); }
+        return $res;
+    }
+    $target = intoDir($src, $dst);
+    $ss = File.stat($src);
+    if ($ss !== null && $ss["kind"] === "dir") {
+        $a = File.realpath($src);
+        $b = $target;
+        try { $b = File.realpath(Path.dirname($target)) . "/" . Path.basename($target); } catch (Exception $e) { }
+        if ($a === $b || Path.isSubpath($a, $b)) { throw new Exception("cp: nie można skopiować katalogu " . $src . " do jego wnętrza"); }
+    }
+    cpOne($src, $target, $opts, true);
+    return $target;
+}
+
+##
+ * mv. Opcje: "noClobber" (-n), "force" (-f: nadpisuje istniejący cel — domyślne zachowanie). Działa też między systemami plików
+ * (rename, a gdy się nie uda: kopiowanie + usunięcie). Zwraca ścieżkę docelową.
+##
+func mv($src, $dst, $opts = []) {
+    if (is_array($src)) {
+        $d = File.stat($dst);
+        if ($d === null || $d["kind"] !== "dir") { throw new Exception("mv: " . $dst . ": cel musi być katalogiem"); }
+        $res = [];
+        foreach ($src as $one) { $res[] = mv($one, $dst, $opts); }
+        return $res;
+    }
+    $s = File.stat($src);
+    if ($s === null) { throw new Exception("mv: " . $src . ": nie istnieje"); }
+    $target = intoDir($src, $dst);
+    $t = File.stat($target);
+    if ($t !== null && opt($opts, "noClobber")) { return $target; }
+    if ($t !== null && $t["kind"] === "dir" && $s["kind"] !== "dir") { throw new Exception("mv: " . $target . ": jest katalogiem"); }
+    try { File.rename($src, $target); return $target; }
+    catch (Exception $e) { }
+    cp($src, $target, ["recursive" => true, "preserve" => true]);
+    rmTree($src);
+    return $target;
+}
+
+##
+ * ln -s: dowiązanie symboliczne $link → $target. Opcje: "force" (-f: zastępuje istniejące). Twarde dowiązania nie są
+ * dostępne w prymitywach runtime — "hard" => true zgłasza błąd.
+##
+func ln($target, $link, $opts = []) {
+    if (opt($opts, "hard")) { throw new Exception("ln: twarde dowiązania nie są wspierane (brak prymitywu link(2) w runtime)"); }
+    $d = File.stat($link);
+    if ($d !== null && $d["kind"] === "dir") { $link = rtrimSlash($link) . "/" . Path.basename($target); $d = File.stat($link); }
+    if ($d !== null) {
+        if (!opt($opts, "force")) { throw new Exception("ln: " . $link . ": już istnieje"); }
+        if ($d["kind"] === "dir") { throw new Exception("ln: " . $link . ": jest katalogiem"); }
+        File.delete($link);
+    }
+    File.symlink($target, $link);
+    return $link;
+}
+
+##
+ * touch. Tworzy pusty plik albo — gdy plik istnieje — odświeża jego czas modyfikacji (przepisując zawartość binarnie).
+ * Opcje: "noCreate" (-c). Dla katalogów i dowiązań nic nie robi.
+##
+func touch($p, $opts = []) {
+    $s = File.stat($p);
+    if ($s === null) {
+        if (opt($opts, "noCreate")) { return null; }
+        File.write($p, "");
+        return null;
+    }
+    if ($s["kind"] === "file") { File.writeBytes($p, File.readBytes($p)); }
+    return null;
+}
+
+##
+ * cat: łączy zawartość plików (tekst UTF-8). Bez argumentów zwraca "".
+##
+func cat(...$paths) {
+    $out = "";
+    foreach ($paths as $p) {
+        if (is_array($p)) { foreach ($p as $q) { $out .= File.read($q); } }
+        else { $out .= File.read($p); }
+    }
+    return $out;
+}
+
+func write($p, $text) { File.write($p, strval($text)); return null; }
+func append($p, $text) { File.append($p, strval($text)); return null; }
+
+##
+ * tee: zapisuje (albo dopisuje, $append = true) tekst do pliku i zwraca go — wygodne w środku potoku wywołań.
+##
+func tee($p, $text, $append = false) {
+    if ($append) { File.append($p, strval($text)); } else { File.write($p, strval($text)); }
+    return $text;
+}
+
+func linesOf($p) { return textLines(File.read($p)); }
+
+##
+ * ls. Zwraca posortowane nazwy (bez "." i ".."); opcje: "all" (-a: pliki ukryte), "long" (-l: lista rekordów
+ * ["name", "kind", "size", "mtime", "mode"]). Dla pliku zwraca jego nazwę.
+##
+func ls($p = ".", $opts = []) {
+    $s = File.stat($p);
+    if ($s === null) { throw new Exception("ls: " . $p . ": nie istnieje"); }
+    $all = opt($opts, "all");
+    $base = $p;
+    $names = [];
+    if ($s["kind"] === "dir") {
+        foreach (Directory.list($p) as $n) {
+            if ($n === "." || $n === "..") { continue; }
+            if (!$all && starts_with($n, ".")) { continue; }
+            $names[] = $n;
+        }
+    } else {
+        $names[] = Path.basename($p);
+        $base = Path.dirname($p);
+    }
+    $names = sort($names);
+    if (!opt($opts, "long")) { return $names; }
+    $rows = [];
+    foreach ($names as $n) {
+        $st = File.stat($base . "/" . $n);
+        if ($st === null) { continue; }
+        $st["name"] = $n;
+        $rows[] = $st;
+    }
+    return $rows;
+}
+
+##
+ * Linie w stylu `ls -l`: "drwxr-xr-x     4096 2026-12-05 10:00 nazwa".
+##
+func lsLines($p = ".", $opts = []) {
+    $opts["long"] = true;
+    $out = [];
+    foreach (ls($p, $opts) as $r) {
+        $t = $r["kind"] === "dir" ? "d" : ($r["kind"] === "link" ? "l" : "-");
+        $out[] = $t . modeSymbolic($r["mode"]) . " " . pad_left(strval($r["size"]), 10) . " " . Time.format(Time.local($r["mtime"]), "%Y-%m-%d %H:%M") . " " . $r["name"];
+    }
+    return $out;
+}
+
+##
+ * find: lista ścieżek pod $root. Opcje: "name" (glob na nazwie), "iname" (jak name, bez wielkości liter), "type" ("f", "d", "l"),
+ * "minDepth", "maxDepth", "empty" (puste pliki/katalogi), "minSize", "maxSize" (bajty, tylko pliki). Dowiązań nie śledzi.
+ * Wynik: ścieżki zaczynające się od $root, w kolejności przechodzenia (katalog przed zawartością, nazwy posortowane).
+##
+func findFiles($root, $opts = []) {
+    $s = File.stat($root);
+    if ($s === null) { throw new Exception("find: " . $root . ": nie istnieje"); }
+    return findWalk($root, 0, $opts);
+}
+
+func findMatch($p, $st, $depth, $opts) {
+    if ($depth < opt($opts, "minDepth", 0)) { return false; }
+    $t = opt($opts, "type", null);
+    if ($t !== null) {
+        $k = $st["kind"];
+        if ($t === "f" && $k !== "file") { return false; }
+        if ($t === "d" && $k !== "dir") { return false; }
+        if ($t === "l" && $k !== "link") { return false; }
+    }
+    $nm = opt($opts, "name", null);
+    if ($nm !== null && !matchName($nm, Path.basename($p))) { return false; }
+    $inm = opt($opts, "iname", null);
+    if ($inm !== null && !matchName(lower($inm), lower(Path.basename($p)))) { return false; }
+    if (opt($opts, "empty") && !isEmpty($p)) { return false; }
+    $mn = opt($opts, "minSize", null);
+    if ($mn !== null && ($st["kind"] !== "file" || $st["size"] < $mn)) { return false; }
+    $mx = opt($opts, "maxSize", null);
+    if ($mx !== null && ($st["kind"] !== "file" || $st["size"] > $mx)) { return false; }
+    return true;
+}
+
+func findWalk($p, $depth, $opts) {
+    $out = [];
+    $st = File.stat($p);
+    if ($st === null) { return $out; }
+    if (findMatch($p, $st, $depth, $opts)) { $out[] = $p; }
+    if ($st["kind"] !== "dir") { return $out; }
+    $max = opt($opts, "maxDepth", -1);
+    if ($max >= 0 && $depth >= $max) { return $out; }
+    foreach (Directory.list($p) as $n) {
+        if ($n === "." || $n === "..") { continue; }
+        foreach (findWalk(rtrimSlash($p) . "/" . $n, $depth + 1, $opts) as $q) { $out[] = $q; }
+    }
+    return $out;
+}
+
+##
+ * du: suma rozmiarów plików (bajty, rozmiar pozorny) pod ścieżką; katalogi liczą się rekurencyjnie, dowiązania jako 0.
+##
+func du($p) {
+    $s = File.stat($p);
+    if ($s === null) { throw new Exception("du: " . $p . ": nie istnieje"); }
+    if ($s["kind"] === "file") { return $s["size"]; }
+    if ($s["kind"] !== "dir") { return 0; }
+    $t = 0;
+    foreach (Directory.list($p) as $n) { $t = $t + du($p . "/" . $n); }
+    return $t;
+}
+
+##
+ * mktemp: tworzy unikalny plik (albo katalog, gdy $dir = true) w $base (domyślnie $TMPDIR lub /tmp) i zwraca jego ścieżkę.
+##
+func mktemp($prefix = "tmp.", $dir = false, $base = null) {
+    if ($base === null) { $base = Os.tempDir(); }
+    for ($try = 0; $try < 100; $try++) {
+        $p = rtrimSlash($base) . "/" . $prefix . System.pid() . "-" . System.nowNanos() . ($try > 0 ? "-" . $try : "");
+        if (File.stat($p) !== null) { continue; }
+        if ($dir) { Directory.create($p); } else { File.write($p, ""); File.chmod($p, 384); }
+        return $p;
+    }
+    throw new Exception("mktemp: nie udało się utworzyć unikalnej ścieżki w " . $base);
+}
+
+##
+ * install: kopiuje plik, tworząc katalogi nadrzędne i ustawiając tryb (domyślnie 755).
+##
+func install($src, $dst, $mode = "755") {
+    $target = intoDir($src, $dst);
+    mkdirp(Path.dirname($target));
+    $d = File.stat($target);
+    if ($d !== null && $d["kind"] !== "dir") { File.delete($target); }
+    cpOne($src, $target, ["preserve" => false], true);
+    File.chmod($target, parseMode($mode, 420, false));
+    return $target;
+}
+
+##
+ * truncate: ustawia rozmiar pliku (ucina albo dopełnia zerami).
+##
+func truncate($p, $newSize) {
+    $b = File.readBytes($p);
+    $n = count($b);
+    if ($newSize < $n) { $b = array_slice($b, 0, $newSize); }
+    else { for ($i = $n; $i < $newSize; $i++) { $b[] = 0; } }
+    File.writeBytes($p, $b);
+    return null;
+}
+
+##
+ * cmp: pozycja (od 0) pierwszego różniącego się bajtu albo -1, gdy pliki są identyczne.
+##
+func cmp($a, $b) {
+    $x = File.readBytes($a);
+    $y = File.readBytes($b);
+    $n = count($x) < count($y) ? count($x) : count($y);
+    for ($i = 0; $i < $n; $i++) { if ($x[$i] !== $y[$i]) { return $i; } }
+    return count($x) === count($y) ? -1 : $n;
+}
+
+# ───────────────────────── POSIX: sumy kontrolne ─────────────────────────
+
+func sha256sum($p) { return Hash.sha256(File.readBytes($p)); }
+func sha1sum($p) { return Hash.sha1(File.readBytes($p)); }
+func md5sum($p) { return Hash.md5(File.readBytes($p)); }
+func cksum($p) { return Hash.crc32(File.readBytes($p)); }
+
+# ───────────────────────── POSIX: tekst ─────────────────────────
+
+func rev($s) {
+    $cs = chars($s);
+    $out = "";
+    for ($i = count($cs) - 1; $i >= 0; $i--) { $out .= $cs[$i]; }
+    return $out;
+}
+
+##
+ * tac: odwraca kolejność elementów tablicy (linii).
+##
+func tac($lines) {
+    $out = [];
+    for ($i = count($lines) - 1; $i >= 0; $i--) { $out[] = $lines[$i]; }
+    return $out;
+}
+
+##
+ * nl: numeruje linie ("     1\\ttekst").
+##
+func nl($lines, $start = 1) {
+    $out = [];
+    $n = $start;
+    foreach ($lines as $l) { $out[] = pad_left(strval($n), 6) . "\\t" . $l; $n++; }
+    return $out;
+}
+
+##
+ * seq: seq(5) => 1..5, seq(2, 5), seq(10, 0, -2).
+##
+func seq($a, $b = null, $step = 1) {
+    if ($b === null) { $b = $a; $a = 1; }
+    if ($step === 0) { throw new Exception("seq: krok nie może być zerem"); }
+    $out = [];
+    if ($step > 0) { for ($i = $a; $i <= $b; $i = $i + $step) { $out[] = $i; } }
+    else { for ($i = $a; $i >= $b; $i = $i + $step) { $out[] = $i; } }
+    return $out;
+}
+
+##
+ * paste: skleja dwie tablice linii kolumnami (rozdzielacz $delim, domyślnie tabulator).
+##
+func paste($a, $b, $delim = "\\t") {
+    $out = [];
+    $n = count($a) > count($b) ? count($a) : count($b);
+    for ($i = 0; $i < $n; $i++) { $out[] = ($a[$i] ?? "") . $delim . ($b[$i] ?? ""); }
+    return $out;
+}
+
+func cmpStr($a, $b) { return $a < $b ? -1 : ($a > $b ? 1 : 0); }
+
+##
+ * Stabilne sortowanie przez scalanie par [klucz, linia] (klucz: napis albo liczba); $rev odwraca porządek.
+##
+func mergePairs($v, $rev) {
+    $n = count($v);
+    if ($n < 2) { return $v; }
+    $m = intval($n / 2);
+    $l = mergePairs(array_slice($v, 0, $m), $rev);
+' .
+        '    $r = mergePairs(array_slice($v, $m), $rev);
+    $o = [];
+    $i = 0;
+    $j = 0;
+    $nl = count($l);
+    $nr = count($r);
+    while ($i < $nl && $j < $nr) {
+        $c = cmpStr($l[$i][0], $r[$j][0]);
+        if ($rev) { $c = 0 - $c; }
+        if ($c <= 0) { $o[] = $l[$i]; $i++; } else { $o[] = $r[$j]; $j++; }
+    }
+    while ($i < $nl) { $o[] = $l[$i]; $i++; }
+    while ($j < $nr) { $o[] = $r[$j]; $j++; }
+    return $o;
+}
+
+##
+ * sort na tablicy linii. Opcje: "numeric" (-n), "reverse" (-r), "unique" (-u), "ignoreCase" (-f). Sortowanie stabilne.
+##
+func sortLines($lines, $opts = []) {
+    $num = opt($opts, "numeric");
+    $ic = opt($opts, "ignoreCase");
+    $rv = opt($opts, "reverse");
+    $res = [];
+    if (!$num && !$ic && !$rv) { $res = sort($lines); }
+    else {
+        $pairs = [];
+        foreach ($lines as $l) { $pairs[] = [$num ? floatval($l) : ($ic ? lower($l) : $l), $l]; }
+        foreach (mergePairs($pairs, $rv) as $p) { $res[] = $p[1]; }
+    }
+    if (opt($opts, "unique")) {
+        $u = [];
+        $prev = null;
+        foreach ($res as $l) {
+            $k = $ic ? lower($l) : $l;
+            if ($prev === null || $k !== $prev) { $u[] = $l; }
+            $prev = $k;
+        }
+        return $u;
+    }
+    return $res;
+}
+
+##
+ * uniq: usuwa sąsiadujące duplikaty ($ignoreCase = true => bez wielkości liter).
+##
+func uniq($lines, $ignoreCase = false) {
+    $out = [];
+    $prev = null;
+    foreach ($lines as $l) {
+        $k = $ignoreCase ? lower($l) : $l;
+        if ($prev === null || $k !== $prev) { $out[] = $l; }
+        $prev = $k;
+    }
+    return $out;
+}
+
+##
+ * uniq -c: lista rekordów ["count" => n, "line" => tekst] dla sąsiadujących powtórzeń.
+##
+func uniqCount($lines, $ignoreCase = false) {
+    $out = [];
+    $prev = null;
+    $cur = null;
+    $cnt = 0;
+    foreach ($lines as $l) {
+        $k = $ignoreCase ? lower($l) : $l;
+        if ($prev !== null && $k === $prev) { $cnt++; continue; }
+        if ($cur !== null) { $out[] = ["count" => $cnt, "line" => $cur]; }
+        $cur = $l;
+        $cnt = 1;
+        $prev = $k;
+    }
+    if ($cur !== null) { $out[] = ["count" => $cnt, "line" => $cur]; }
+    return $out;
+}
+
+func headLines($lines, $n = 10) { return count($lines) <= $n ? $lines : array_slice($lines, 0, $n); }
+func tailLines($lines, $n = 10) { return count($lines) <= $n ? $lines : array_slice($lines, count($lines) - $n); }
+
+##
+ * Rozwija zestaw znaków dla tr: zakresy `a-z`, sekwencje `\\n`, `\\t`, `\\r`, `\\\\`.
+##
+func expandSet($set) {
+    $cs = chars($set);
+    $n = count($cs);
+    $out = [];
+    $i = 0;
+    while ($i < $n) {
+        $c = $cs[$i];
+        if ($c === "\\\\" && $i + 1 < $n) {
+            $e = $cs[$i + 1];
+            $i += 2;
+            if ($e === "n") { $c = "\\n"; } else if ($e === "t") { $c = "\\t"; } else if ($e === "r") { $c = "\\r"; } else { $c = $e; }
+            $out[] = $c;
+            continue;
+        }
+        if ($i + 2 < $n && $cs[$i + 1] === "-") {
+            $lo = ord($c);
+            $hi = ord($cs[$i + 2]);
+            if ($hi < $lo) { throw new Exception("tr: odwrócony zakres `" . $c . "-" . $cs[$i + 2] . "`"); }
+            for ($k = $lo; $k <= $hi; $k++) { $out[] = chr($k); }
+            $i += 3;
+            continue;
+        }
+        $out[] = $c;
+        $i++;
+    }
+    return $out;
+}
+
+##
+ * tr: zamienia znaki z $from na odpowiadające z $to (krótszy $to jest dopełniany ostatnim znakiem). Opcje: "delete" (-d: usuń
+ * znaki z $from), "squeeze" (-s: zredukuj powtórzenia przetworzonych znaków do jednego).
+##
+func tr($text, $from, $to = "", $opts = []) {
+    $f = expandSet($from);
+    $t = expandSet($to);
+    $del = opt($opts, "delete");
+    $sq = opt($opts, "squeeze");
+    $nt = count($t);
+    $map = [];
+    for ($i = 0; $i < count($f); $i++) {
+        if (has_key($map, $f[$i])) { continue; }
+        if ($del || $nt === 0) { $map[$f[$i]] = $f[$i]; }
+        else { $map[$f[$i]] = $i < $nt ? $t[$i] : $t[$nt - 1]; }
+    }
+    $out = "";
+    $prev = null;
+    foreach (chars($text) as $c) {
+        $hit = has_key($map, $c);
+        if ($hit && $del) { continue; }
+        $r = $hit ? $map[$c] : $c;
+        if ($sq && $hit && $prev === $r) { continue; }
+        $out .= $r;
+        $prev = $hit ? $r : null;
+    }
+    return $out;
+}
+
+##
+ * fold: łamie linie dłuższe niż $width znaków (bez szukania granic słów; użyj Std.Text.wrap dla zawijania słów).
+##
+func fold($text, $width = 80) {
+    $out = [];
+    foreach (textLines($text) as $l) {
+        $cs = chars($l);
+        if (count($cs) <= $width) { $out[] = $l; continue; }
+        for ($i = 0; $i < count($cs); $i += $width) { $out[] = join(array_slice($cs, $i, $width), ""); }
+    }
+    return $out;
+}
+
+##
+ * grep -rn: przeszukuje pliki pod $root. Opcje: "name" (glob nazwy pliku), "ignoreCase", "invert". Wynik: lista rekordów
+ * ["file" => ścieżka, "line" => numer od 1, "text" => linia]. Pliki, których nie da się odczytać jako tekst, są pomijane.
+##
+func grepTree($pattern, $root, $opts = []) {
+    $re = Regex.compile($pattern, opt($opts, "ignoreCase") ? "i" : "");
+    $inv = opt($opts, "invert");
+    $files = findFiles($root, ["type" => "f", "name" => opt($opts, "name", null)]);
+    $res = [];
+    foreach ($files as $f) {
+        try { $ls = textLines(File.read($f)); } catch (Exception $e) { continue; }
+        for ($i = 0; $i < count($ls); $i++) {
+            $hit = Regex.find($re, $ls[$i]) !== null;
+            if ($hit !== $inv) { $res[] = ["file" => $f, "line" => $i + 1, "text" => $ls[$i]]; }
+        }
+    }
+    return $res;
+}
+
+# ───────────────────────── POSIX: diff ─────────────────────────
+
+##
+ * Operacje różnicy dwóch tablic linii: lista par [" " | "-" | "+", linia] (LCS; wspólny początek i koniec są odcinane).
+##
+func diffOps($a, $b) {
+    $n = count($a);
+    $m = count($b);
+    $pre = 0;
+    while ($pre < $n && $pre < $m && $a[$pre] === $b[$pre]) { $pre++; }
+    $suf = 0;
+    while ($suf < $n - $pre && $suf < $m - $pre && $a[$n - 1 - $suf] === $b[$m - 1 - $suf]) { $suf++; }
+    $an = $n - $pre - $suf;
+    $bn = $m - $pre - $suf;
+    if ($an * $bn > 4000000) { throw new Exception("diff: wejście zbyt duże (" . $an . " × " . $bn . " różniących się linii)"); }
+    $w = $bn + 1;
+    $t = [];
+    $cells = ($an + 1) * $w;
+    for ($k = 0; $k < $cells; $k++) { $t[] = 0; }
+    for ($i = $an - 1; $i >= 0; $i--) {
+        for ($j = $bn - 1; $j >= 0; $j--) {
+            if ($a[$pre + $i] === $b[$pre + $j]) { $t[$i * $w + $j] = $t[($i + 1) * $w + $j + 1] + 1; }
+            else {
+                $x = $t[($i + 1) * $w + $j];
+                $y = $t[$i * $w + $j + 1];
+                $t[$i * $w + $j] = $x >= $y ? $x : $y;
+            }
+        }
+    }
+    $ops = [];
+    for ($i = 0; $i < $pre; $i++) { $ops[] = [" ", $a[$i]]; }
+    $i = 0;
+    $j = 0;
+    while ($i < $an && $j < $bn) {
+        if ($a[$pre + $i] === $b[$pre + $j]) { $ops[] = [" ", $a[$pre + $i]]; $i++; $j++; }
+        else if ($t[($i + 1) * $w + $j] >= $t[$i * $w + $j + 1]) { $ops[] = ["-", $a[$pre + $i]]; $i++; }
+        else { $ops[] = ["+", $b[$pre + $j]]; $j++; }
+    }
+    while ($i < $an) { $ops[] = ["-", $a[$pre + $i]]; $i++; }
+    while ($j < $bn) { $ops[] = ["+", $b[$pre + $j]]; $j++; }
+    for ($k = 0; $k < $suf; $k++) { $ops[] = [" ", $a[$n - $suf + $k]]; }
+    return $ops;
+}
+
+##
+ * diff -u na tablicach linii: zwraca linie w formacie unified (pusta tablica = brak różnic).
+##
+func diff($a, $b, $nameA = "a", $nameB = "b", $context = 3) {
+    $ops = diffOps($a, $b);
+    $n = count($ops);
+    $changed = false;
+    foreach ($ops as $o) { if ($o[0] !== " ") { $changed = true; break; } }
+    if (!$changed) { return []; }
+    $al = [];
+    $bl = [];
+    $x = 1;
+    $y = 1;
+    foreach ($ops as $o) {
+        $al[] = $x;
+        $bl[] = $y;
+        if ($o[0] !== "+") { $x++; }
+        if ($o[0] !== "-") { $y++; }
+    }
+    $out = ["--- " . $nameA, "+++ " . $nameB];
+    $i = 0;
+    while ($i < $n) {
+        if ($ops[$i][0] === " ") { $i++; continue; }
+        $start = $i - $context;
+        if ($start < 0) { $start = 0; }
+        $end = $i;
+        $j = $i;
+        while ($j < $n) {
+            if ($ops[$j][0] !== " ") { $end = $j; $j++; continue; }
+            $k = $j;
+            while ($k < $n && $ops[$k][0] === " ") { $k++; }
+            if ($k < $n && $k - $j <= $context * 2) { $j = $k; continue; }
+            break;
+        }
+        $stop = $end + $context;
+        if ($stop > $n - 1) { $stop = $n - 1; }
+        $ac = 0;
+        $bc = 0;
+        for ($k = $start; $k <= $stop; $k++) {
+            if ($ops[$k][0] !== "+") { $ac++; }
+            if ($ops[$k][0] !== "-") { $bc++; }
+        }
+        $aFrom = $ac === 0 ? $al[$start] - 1 : $al[$start];
+        $bFrom = $bc === 0 ? $bl[$start] - 1 : $bl[$start];
+        $out[] = "@@ -" . $aFrom . "," . $ac . " +" . $bFrom . "," . $bc . " @@";
+        for ($k = $start; $k <= $stop; $k++) { $out[] = $ops[$k][0] . $ops[$k][1]; }
+        $i = $stop + 1;
+    }
+    return $out;
+}
+
+##
+ * diff dwóch plików tekstowych (linie unified; pusta tablica = identyczne).
+##
+func diffFiles($pathA, $pathB, $context = 3) {
+    return diff(textLines(File.read($pathA)), textLines(File.read($pathB)), $pathA, $pathB, $context);
+}
+
+# ───────────────────────── POSIX: środowisko i system ─────────────────────────
+
+func getenv($name, $default = null) { return Os.env($name, $default); }
+func setenv($name, $value) { System.setEnv($name, strval($value)); return null; }
+func unsetenv($name) { System.unsetEnv($name); return null; }
+func printenv() { return System.environ(); }
+func hostname() { return System.hostname(); }
+func whoami() { return user(); }
+func pid() { return System.pid(); }
+func nproc() { return System.cpuCount(); }
+
+##
+ * uname: "s" (system), "m" (architektura), "n" (nazwa hosta), "a" (wszystko).
+##
+func uname($what = "s") {
+    if ($what === "m") { return System.architecture(); }
+    if ($what === "n") { return System.hostname(); }
+    if ($what === "a") { return System.os() . " " . System.hostname() . " " . System.architecture(); }
+    return System.os();
+}
+
+##
+ * sleep w sekundach (może być ułamek: 0.25).
+##
+func sleep($seconds) { System.sleep(intval($seconds * 1000)); return null; }
+
+##
+ * date: bieżący (albo podany jako sekundy UNIX $ts) czas lokalny w formacie strftime (Std.Time.format).
+##
+func date($fmt = "%Y-%m-%d %H:%M:%S", $ts = null) { return Time.format(Time.local($ts), $fmt); }
+
+##
+ * time: wykonuje $fn() i zwraca ["result" => wynik, "ms" => czas w milisekundach].
+##
+func timeIt($fn) {
+    $t0 = Time.nowMillis();
+    $r = $fn();
+    return ["result" => $r, "ms" => Time.nowMillis() - $t0];
+}
+
 # ───────────────────────── systemd ─────────────────────────
 
 func unitName($u) { return contains($u, ".") ? $u : $u . ".service"; }
 
 ##
-' .
-        ' * systemctl <czasownik> <jednostka>; zwraca wynik jak run (bez rzucania). $user = true => --user.
+ * systemctl <czasownik> <jednostka>; zwraca wynik jak run (bez rzucania). $user = true => --user.
 ##
 func svc($verb, $unit, $user = false) {
     $args = $user ? ["--user"] : [];
