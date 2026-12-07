@@ -61,3 +61,6 @@ Dodatkowo `zsc` przetranspilowany przez `zst` do **JS, PHP, C, C++ i Rust** komp
 * `scripts/gen-embedded-rt.py` odtwarza `lib/embedded.zsharp` (std + runtime) po zmianach w `stdlib/` i `runtime/`; po zmianie uruchom go przed bootstrapem.
   Literały są dzielone na odcinki (~24 kB), bo starsze kompilatory zużywały pamięć kwadratowo na długich literałach.
 * Zweryfikowano na LLVM 21.1.8 (conda-forge): stage1–4, punkt stały (IR identyczny, binarki stage2 = stage3 = stage4), `z#`, `zst`, `zzc`, `zsi`.
+
+## Runtime w Z# (cel 0.5)
+Plan przepisywania runtime'u z C na Z# (inwentarz `runtime/PORT.toml`, pomiar `scripts/runtime_status.zsharp`): zob. [RUNTIME.md](RUNTIME.md).
