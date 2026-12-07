@@ -1,0 +1,13 @@
+# Parytet wbudowanych przepisanych na Z# (faza 1, docs/RUNTIME.md): wynik MUSI być identyczny dla runtime'u C (domyślnie)
+# i dla wersji Z# (ZS_RT=z). CI uruchamia ten test w obu trybach i porównuje z rt_parity.out.
+echo in_array(2, [1, 2, 3]), in_array("2", [1, 2, 3]), in_array(null, []);
+echo join(keys(["a" => 1, "b" => 2]), ","), join(values(["a" => 1, "b" => 2]), ",");
+echo join(range(1, 4), ","), join(range(3, 1), ","), join(range(2, 2), ",");
+echo reverse("abc"), reverse("żółw"), join(reverse([1, 2, 3]), ",");
+echo to_hex(255), to_hex(0), to_hex(-1);
+echo is_digit("7x"), is_digit("x"), is_digit(""), is_alpha("_a"), is_alpha("ż"), is_alpha("1"), is_alnum("1"), is_alnum("-"), is_space(" "), is_space("a"), is_hex_digit("F"), is_hex_digit("g");
+echo repeat("ab", 3), "[" . repeat("x", 0) . "]", repeat("é", 2);
+echo join(array_slice([1, 2, 3, 4, 5], 1, 2), ","), join(array_slice([1, 2, 3, 4, 5], -2), ","), join(array_slice([1, 2, 3], 5), ",") . "|";
+echo "[" . pad_left("7", 3, "0") . "]", "[" . pad_right("ab", 5) . "]", "[" . pad_left("żż", 4, "ó") . "]", "[" . pad_left("long", 2) . "]";
+echo contains("hello", "ell"), contains("hello", "xyz"), starts_with("hello", "he"), starts_with("he", "hello"), ends_with("hello", "llo"), ends_with("hello", "hel"), starts_with("żółw", "żó"), ends_with("żółw", "ółw");
+echo starts_with("abc", ""), ends_with("abc", "");
