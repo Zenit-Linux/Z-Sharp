@@ -1,7 +1,8 @@
 [package]
 name = "z#"
-version = "0.0.1"
+version = "0.2.0"
+edition = "0.2"
 kind = "bin"
-entry = "main.zsharp"
-description = "Wrapper narzędzi Z#: z# build/run/check/test/transpile/doctor nad zsc, zsi, zst, zzc"
+entry = "src/main.zsharp"
+description = "Wrapper narzędzi Z#: z# build/run/check/test/transpile/features/edition/doctor nad zsc, zsi, zst, zzc"
 license = "GPL-3.0"
