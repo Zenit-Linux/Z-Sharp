@@ -1,5 +1,32 @@
 # Zmiany (wersja Z# 0.2.0)
 
+## Zmiana składni atrybutów: `@when(...)` zamiast `#[when(...)]`
+- Komentarze w Z# są zawsze `#` (jednoliniowe), `##` (dokumentacyjne) i `#( )#` (wieloliniowe) — `#[...]` nie ma już żadnego znaczenia.
+- Atrybut kompilacji warunkowej to osobna składnia: `@when(WARUNEK)` w linii tuż przed elementem. Lekser zna teraz znak `@` (`OPS1`),
+  a atrybuty są konsumowane przed parserem (`features.applyWith`, `features.stripAttrs`), więc parser ich nie widzi.
+- Edycja ma teraz realne znaczenie składniowe: w `0.1` użycie `@when` to błąd z podpowiedzią („wymaga edycji 0.2”), w `0.2` składnia jest dozwolona.
+- zlint: Z060 (błędny `@when`, także zły kształt atrybutu) i Z061 (nieznany atrybut); lint parsuje źródło po `stripAttrs`.
+- Testy `tests/features_test.zsharp` przepisane (41 asercji, `.out` odtworzony). Wersje komponentów bez zmian.
+
+## Sesja „edycje, cechy, .build, Std.Sh POSIX, plan runtime'u w Z#”
+- **Numeracja wersji** (`docs/VERSIONING.md`): Z# / zsi / zzc = 0.2.0, zsc / zst = 0.1.0, Z# Tools (zfmt, zlint, ztest, zls, zdoc) = 0.0.1.
+  Napisy `--version`, `Z#.toml`, wrapper `z#` (0.2.0) i workflowy ujednolicone. Wersje zsi i zzc w `--version` zmieniono z 0.3.0 na 0.2.0 (świadoma decyzja).
+- **Edycje** (`lib/edition.zsharp`, `docs/EDITIONS.md`): `[package].edition = "0.2"`, wersje a nie daty; brak klucza = `0.1`; walidacja formatu/znanych/nowszych.
+- **Cechy** (`[features]` w manifeście, `manifest.resolve_features`, `lib/features.zsharp`, `docs/FEATURES.md`): `default`, zależności przechodnie, wykrywanie cykli,
+  `--features/-F`, `--no-default-features`, `--all-features`; kompilacja warunkowa `@when(...)` (klucze feature/flag/os/arch/profile/backend/edition; `not/all/any`),
+  włączana od edycji 0.2. Hook `features.load/apply` w `zsi`, `zsc`, `zzc` i linkerze modułów (`lib/link.zsharp`); cache `zsi --native` uwzględnia konfigurację.
+- **Skrypt `.build`** (`lib/buildscript.zsharp`, `docs/BUILD.md`): dyrektywy `z#:feature/flag/env/module/link-lib/link-search/link-arg/rerun-if-changed/rerun-if-env-changed/warning/error`,
+  cache wyniku, `ZS_EXTRA_MEMBERS` (człony `Workspace.*` z generowanych plików).
+- **Wrapper `z#` 0.2.0**: polecenia `features`, `edition`, `prebuild`; flagi cech przy `build/run/check/test`; `new/init --build`; scaffold z `edition` i `[features]`; `doctor` pokazuje edycję.
+- **zlint**: reguły Z060 (błędny `@when`) i Z061 (nieznany atrybut).
+- **Std.Sh**: ~85 nowych funkcji POSIX bez wywoływania poleceń (zob. `docs/STDLIB.md`); `touch`/`cat` rozszerzone zgodnie wstecznie; naprawiony `isLink` (runtime zwraca `kind = "link"`).
+  Wkompilowane źródła Std (`lib/embedded.zsharp`) zregenerowane.
+- **Runtime w Z#**: `docs/RUNTIME.md` (etapy 0.2–0.5), inwentarz `runtime/PORT.toml` (157 funkcji), `scripts/runtime_status.zsharp` (`--check`, `--write`).
+- **CI**: `.github/workflows/build.yml` (Z-Sharp: `zzc wrapper/src/main.zsharp`; Z-Sharp-Tools: macierz 5 narzędzi), `check.yml` poprawiony (generator embedded to teraz `zsi scripts/gen-embedded-rt.zsharp --check`).
+- **Testy**: `tests/features_test.zsharp` (39 asercji), `tests/std/sh_posix.zsharp`.
+- **Runtime w Z# — faza 1 (start)**: 18 wbudowanych (`in_array`, `keys`, `values`, `range`, `reverse`, `to_hex`, `is_digit/alpha/alnum/space/hex_digit`, `repeat`, `array_slice`, `pad_left/right`, `contains`, `starts_with`, `ends_with`) ma wersję w Z# (`lib/prelude.zsharp`), włączaną `ZS_RT=z`; domyślnie nadal C. Linker domyka zależności prelude (`prelude_pass`). Test parytetu `tests/rt_parity.zsharp`, zadanie CI `rt-parity`, inwentarz: 21 pozycji `both`. Wersje komponentów bez zmian.
+- **Uwaga**: zmiany napisano bez dostępu do toolchaina Z# (nie ma w środowisku stage0/zsi) — zweryfikowano statycznie (balans składni, nazwy funkcji, symulacja algorytmu zakresów, YAML) i testy `.out` wyprowadzono ręcznie; pierwszy przebieg CI jest właściwą weryfikacją.
+
 ## Sesja „skrypty w Z#, poprawki interpretera”
 - **Skrypty przepisane na Z#** (miały rozszerzenie `.zsharp`, ale zawierały bash/Python): `tests/run_conformance.zsharp` (dawny `.sh`),
   `scripts/gen-embedded-rt.zsharp` i `scripts/gen-unicode-tables.zsharp` (dawne `.py`), `zsi-main/tests/run.zsharp`, `zzc-main/tests/run.zsharp`.
