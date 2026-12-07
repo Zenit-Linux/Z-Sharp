@@ -1,0 +1,39 @@
+import Std.Sh;
+
+# POSIX w Std.Sh: gotowe funkcje zamiast wywoływania poleceń (mkdir, touch, cat, cp, mv, rm, chmod, find, diff, tr, ...)
+$d = Sh.mktemp("sht-", true);
+Sh.mkdirp($d . "/a/b");
+echo Sh.isDir($d . "/a/b");
+try { Sh.mkdir($d . "/x/y"); } catch (Exception $e) { echo "mkdir: błąd"; }
+Sh.write($d . "/a/f.txt", "b\na\nb\n");
+Sh.touch($d . "/a/empty");
+echo Sh.ls($d . "/a");
+echo Sh.cat($d . "/a/f.txt", $d . "/a/f.txt") === "b\na\nb\nb\na\nb\n";
+echo Sh.sortLines(Sh.linesOf($d . "/a/f.txt"), ["unique" => true]);
+$g = Sh.cp($d . "/a/f.txt", $d . "/a/g.txt");
+echo Sh.cmp($d . "/a/f.txt", $g);
+Sh.mv($g, $d . "/b.txt");
+echo Sh.exists($g), Sh.exists($d . "/b.txt");
+Sh.chmod($d . "/b.txt", "644");
+Sh.chmod($d . "/b.txt", "u+x,go-w");
+echo Sh.modeOctal(Sh.mode($d . "/b.txt")), Sh.modeSymbolic(Sh.mode($d . "/b.txt"));
+echo count(Sh.findFiles($d, ["type" => "f"]));
+Sh.rm($d . "/a", ["recursive" => true]);
+echo Sh.exists($d . "/a");
+Sh.rm($d . "/nope", ["force" => true]);
+try { Sh.rm($d . "/nope"); } catch (Exception $e) { echo "rm: błąd"; }
+Sh.rm($d, ["recursive" => true]);
+echo Sh.exists($d);
+
+echo Sh.tr("hello world", "a-y", "b-z");
+echo Sh.tr("aabbcc", "abc", "", ["squeeze" => true]);
+echo Sh.tr("a1b2", "0-9", "", ["delete" => true]);
+echo Sh.seq(3), Sh.seq(10, 0, -5);
+$u = Sh.uniqCount(["a", "a", "b"]);
+echo count($u), $u[0]["count"], $u[0]["line"];
+echo join(Sh.diff(["a", "b", "c"], ["a", "x", "c"], "A", "B"), "|");
+echo Sh.parseMode("755"), Sh.parseMode("u=rwx,go=rx"), Sh.parseMode("a+x", 420);
+echo Sh.humanSize(1536);
+echo Sh.sortLines(["10", "9", "2"], ["numeric" => true]);
+echo Sh.sortLines(["10", "9", "2"], ["numeric" => true, "reverse" => true]);
+echo Sh.rev("żółw");
