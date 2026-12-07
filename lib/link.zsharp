@@ -11,6 +11,7 @@ import Workspace.traitlit;
 import Workspace.visibility;
 import Workspace.embedded;
 import Workspace.imports;
+import Workspace.features;
 
 ##
  * Linker modułów dla backendów natywnych: łączy program wejściowy i zaimportowane moduły Z# (same funkcje)
@@ -68,9 +69,9 @@ class Linker {
             $n = substr($file, 6, strlen($file) - 6 - 7);
             $src = embedded.std_source($n);
             if ($src === null) { throw new Exception("brak wkompilowanego modułu Std." . $n); }
-            return $src;
+            return features.apply($src, $file);
         }
-        return File.read($file);
+        return features.apply(File.read($file), $file);
     }
 
     # ładuje moduł (raz); zwraca jego opis albo null
@@ -254,11 +255,21 @@ func prelude_pass($ast) {
     $want = [];
     foreach (prelude.names() as $n) { if (has_key($used, $n) && !has_key($defined, $n)) { $want[$n] = true; } }
     if (count($want) === 0) { return $ast; }
-    $out = [];
-    foreach (parser.parse(prelude.source()) as $s) {
-        $nm = $s[2][2];
-        if (has_key($want, $nm) || ($nm === "usort_rec" && has_key($want, "usort"))) { $out[] = $s; }
+    $stmts = [];
+    foreach (parser.parse(prelude.source()) as $s) { $stmts[$s[2][2]] = $s; }
+    # domknięcie zależności: funkcje prelude wywoływane przez doklejane funkcje prelude (usort_rec, zs_pad, ...)
+    $changed = true;
+    while ($changed) {
+        $changed = false;
+        foreach ($stmts as $nm => $s) {
+            if (!has_key($want, $nm)) { continue; }
+            foreach (calls_of($s, []) as $c => $t) {
+                if (has_key($stmts, $c) && !has_key($want, $c) && !has_key($defined, $c)) { $want[$c] = true; $changed = true; }
+            }
+        }
     }
+    $out = [];
+    foreach ($stmts as $nm => $s) { if (has_key($want, $nm)) { $out[] = $s; } }
     foreach ($ast as $s) { $out[] = $s; }
     return $out;
 }
