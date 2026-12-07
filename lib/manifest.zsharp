@@ -1,5 +1,7 @@
 namespace manifest;
 
+import Workspace.edition;
+
 ##
  * Parser Z#.toml w Z# — port stage0/zs-manifest (parse_toml, model manifestu, find_manifest).
  * Wartości: napis/int/float/bool → natywne; tablica → lista; tabela → TomlTable (uporządkowana mapa).
@@ -379,7 +381,9 @@ func mfail($msg) { throw new ManifestError("Z#.toml: " . $msg); }
 
 ##
  * Model manifestu (assoc): name, version, kind ("bin"|"lib"), entry, description, license,
- * members (TomlTable nazwa => ścieżka), dependencies (lista), externs (lista), memory (TomlTable), raw, dir.
+ * members (TomlTable nazwa => ścieżka), dependencies (lista), externs (lista), memory (TomlTable), raw, dir,
+ * edition (napis "MAJOR.MINOR" albo null — brak oznacza edycję domyślną, zob. Workspace.edition),
+ * build (ścieżka skryptu .build albo null), features (nazwa => lista cech), defaults (lista cech domyślnych).
 ##
 func parse($text, $dir) {
     try { $raw = parse_toml($text); }
@@ -434,12 +438,104 @@ func parse($text, $dir) {
             $externs[] = ["name" => $k, "kind" => $ek, "path" => getStr($t, "path"), "headers" => strList($t->get("headers")), "link_args" => strList($t->get("link-args"))];
         }
     }
+    $edition = getStr($pkgT, "edition");
+    if ($pkgT->has("edition") && $edition === null) { mfail("[package].edition musi być napisem, np. \"" . edition.current() . "\""); }
+    if ($edition !== null) {
+        $ee = edition.check($edition);
+        if ($ee !== null) { mfail("[package].edition: " . $ee); }
+    }
+    $build = null;
+    if ($pkgT->has("build")) {
+        $bv = $pkgT->get("build");
+        if (is_string($bv)) { $build = $bv; }
+        else if ($bv === true) { $build = ".build"; }
+        else if ($bv !== false) { mfail("[package].build musi być napisem (ścieżka skryptu) albo bool"); }
+    }
+    else if ($dir !== null && File.exists(join_path($dir, ".build"))) { $build = ".build"; }
+    $features = [];
+    $defaults = [];
+    $ft = $raw->get("features");
+    if ($ft !== null && !($ft instanceof TomlTable)) { mfail("[features] musi być tabelą: cecha = [\"inna\", ...]"); }
+    if ($ft instanceof TomlTable) {
+        foreach ($ft->sortedKeys() as $k) {
+            $fv = $ft->get($k);
+            if (!is_array($fv)) { mfail("[features]." . $k . ": oczekiwano tablicy nazw cech, jest " . typeName($fv)); }
+            foreach ($fv as $x) { if (!is_string($x)) { mfail("[features]." . $k . ": elementy muszą być napisami"); } }
+            if ($k === "default") { $defaults = $fv; continue; }
+            if (!validFeatureName($k)) { mfail("nazwa cechy `" . $k . "` jest niepoprawna (dozwolone: litery, cyfry, `_`, `-`)"); }
+            $features[$k] = $fv;
+        }
+        foreach ($features as $k => $subs) {
+            foreach ($subs as $x) { if (!has_key($features, $x)) { mfail("[features]." . $k . ": nieznana cecha `" . $x . "`"); } }
+        }
+        foreach ($defaults as $x) { if (!has_key($features, $x)) { mfail("[features].default: nieznana cecha `" . $x . "`"); } }
+        $cyc = featureCycle($features);
+        if ($cyc !== null) { mfail("[features]: cykl zależności cech wśród: " . $cyc); }
+    }
     $memory = $raw->get("memory");
     if (!($memory instanceof TomlTable)) { $memory = new TomlTable(); }
     if ($kind === "bin" && $pkgT->has("name") && getStr($pkgT, "entry") === null) { mfail("pakiet typu bin wymaga [package].entry"); }
     return ["dir" => $dir, "name" => $name, "version" => $version, "kind" => $kind, "entry" => getStr($pkgT, "entry"),
         "description" => getStr($pkgT, "description") ?? "", "license" => getStr($pkgT, "license") ?? "",
-        "members" => $members, "dependencies" => $deps, "externs" => $externs, "memory" => $memory, "raw" => $raw];
+        "members" => $members, "dependencies" => $deps, "externs" => $externs, "memory" => $memory, "raw" => $raw,
+        "edition" => $edition, "build" => $build, "features" => $features, "defaults" => $defaults];
+}
+
+func validFeatureName($s) {
+    if ($s === "") { return false; }
+    foreach (chars($s) as $c) { if (!isBare($c)) { return false; } }
+    return true;
+}
+
+##
+ * Cykl w grafie cech: zwraca napis z nazwami cech uwikłanych w cykl albo null (eliminacja liści, bez rekurencji).
+##
+func featureCycle($features) {
+    $done = [];
+    $changed = true;
+    while ($changed) {
+        $changed = false;
+        foreach ($features as $k => $subs) {
+            if (has_key($done, $k)) { continue; }
+            $ok = true;
+            foreach ($subs as $x) { if (!has_key($done, $x)) { $ok = false; break; } }
+            if ($ok) { $done[$k] = true; $changed = true; }
+        }
+    }
+    $left = [];
+    foreach ($features as $k => $subs) { if (!has_key($done, $k)) { $left[] = $k; } }
+    return count($left) === 0 ? null : join($left, ", ");
+}
+
+##
+ * Zbiór włączonych cech (posortowana lista nazw) dla żądanych cech $requested, z domyślnymi (chyba że $noDefault)
+ * albo wszystkimi ($all). Włączenie cechy włącza rekurencyjnie jej zależności. Nieznana cecha => ManifestError.
+##
+func resolve_features($m, $requested, $noDefault = false, $all = false) {
+    $feat = $m["features"];
+    $queue = [];
+    if ($all) { foreach ($feat as $k => $v) { $queue[] = $k; } }
+    else {
+        if (!$noDefault) { foreach ($m["defaults"] as $d) { $queue[] = $d; } }
+        foreach ($requested as $r) { $queue[] = $r; }
+    }
+    $on = [];
+    $i = 0;
+    while ($i < count($queue)) {
+        $f = $queue[$i];
+        $i++;
+        if (has_key($on, $f)) { continue; }
+        if (!has_key($feat, $f)) {
+            $names = [];
+            foreach ($feat as $k => $v) { $names[] = $k; }
+            throw new ManifestError("Z#.toml: nieznana cecha `" . $f . "` (dostępne: " . (count($names) === 0 ? "brak" : join(sort($names), ", ")) . ")");
+        }
+        $on[$f] = true;
+        foreach ($feat[$f] as $sub) { $queue[] = $sub; }
+    }
+    $out = [];
+    foreach ($on as $k => $v) { $out[] = $k; }
+    return sort($out);
 }
 
 func strList($v) {
@@ -467,7 +563,23 @@ func find_manifest($start) {
     }
 }
 
+##
+ * Dodatkowe człony `Workspace.<nazwa>` dostarczone przez skrypt .build (zmienna ZS_EXTRA_MEMBERS = "nazwa=ścieżka;nazwa2=ścieżka2").
+##
+func extra_members() {
+    $out = [];
+    $e = System.env("ZS_EXTRA_MEMBERS");
+    if ($e === null || $e === "") { return $out; }
+    foreach (split($e, ";") as $pair) {
+        $i = index_of($pair, "=");
+        if ($i > 0) { $out[substr($pair, 0, $i)] = substr($pair, $i + 1); }
+    }
+    return $out;
+}
+
 func member_path($m, $name) {
+    $ex = extra_members();
+    if (has_key($ex, $name)) { return $ex[$name]; }
     $p = $m["members"]->get($name);
     return $p === null ? null : join_path($m["dir"], $p);
 }
@@ -480,6 +592,13 @@ func report($root, $m) {
     $out[] = "manifest: " . $root . "/Z#.toml";
     $out[] = "pakiet:   " . ($m["name"] === "" ? "-" : $m["name"]) . " " . $m["version"] . " (" . ($m["kind"] === "bin" ? "Bin" : "Lib") . ")"
         . ($m["entry"] !== null ? ", entry=" . $m["entry"] : "");
+    if ($m["edition"] !== null) { $out[] = "edycja:   " . $m["edition"]; }
+    if (count($m["features"]) > 0) {
+        $fl = [];
+        foreach ($m["features"] as $k => $v) { $fl[] = (in_array($k, $m["defaults"]) ? "*" : "") . $k; }
+        $out[] = "cechy:    " . join(sort($fl), ", ") . "  (* = domyślna)";
+    }
+    if ($m["build"] !== null) { $out[] = "build:    " . $m["build"]; }
     $bad = 0;
     foreach ($m["members"]->sortedKeys() as $name) {
         $p = $m["members"]->get($name);
