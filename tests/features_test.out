@@ -1,0 +1,42 @@
+ok   edition: parse
+ok   edition: porównanie numeryczne
+ok   edition: satisfies
+ok   edition: check
+ok   edition: atrybuty od 0.2
+ok   edition: domyślna dla manifestu bez klucza
+ok   manifest: edycja
+ok   manifest: build = false wyłącza skrypt
+ok   manifest: cechy i domyślne
+ok   features: domyślne
+ok   features: zależności przechodnie
+ok   features: --no-default-features
+ok   features: --all-features
+ok   manifest: brak edycji i cech
+ok   manifest: nieznana cecha przy wyborze
+ok   manifest: zła edycja
+ok   manifest: nieznana cecha w zależnościach
+ok   manifest: cykl cech
+ok   manifest: zła nazwa cechy
+ok   manifest: domyślna cecha musi istnieć
+ok   when: feature
+ok   when: flaga skrótem i kluczem
+ok   when: profil, backend, edycja
+ok   when: os i arch
+ok   when: not/all/any
+ok   when: błędy składni
+ok   when: validatePred
+ok   when: attrAt
+ok   when: stripAttrs zdejmuje tylko atrybut
+ok   apply: liczba linii bez zmian
+ok   apply: usuwa wyłączone elementy
+ok   apply: zachowuje włączone elementy
+ok   apply: źródła bez atrybutów i `@` w napisach bez zmian
+ok   apply: w edycji 0.1 atrybut jest błędem z podpowiedzią
+ok   apply: błąd bez elementu
+ok   apply: błędny warunek niesie numer linii
+ok   .build: cechy, flagi, env
+ok   .build: linker i rerun
+ok   .build: ostrzeżenia i nieznane
+ok   .build: błędy
+ok   .build: nazwa zmiennej cechy
+wynik: 0 niepowodzeń
