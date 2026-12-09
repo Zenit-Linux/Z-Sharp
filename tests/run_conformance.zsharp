@@ -1,6 +1,6 @@
 #!/usr/bin/env zsi
 ##
- * Testy zgodności: tests/conformance/*.zsharp (+ m3, m4, std, conc, uni) uruchamiane wybraną drogą i porównywane
+ * Testy zgodności: tests/conformance/*.zsharp (+ m3, m4, std, conc, uni, raw) uruchamiane wybraną drogą i porównywane
  * z zapisanymi .out/.rc.
  *
  * Użycie: zsi tests/run_conformance.zsharp <zsc|zzc|zsi|zst-js|zst-php|zst-cpp|zst-rust> [filtr]
@@ -9,14 +9,14 @@
  *
  * Przepisane z bash (dawny run_conformance.sh) na Z#; te same reguły wyboru testów:
  *   - test = X.zsharp z istniejącym X.out; oczekiwany kod wyjścia z X.rc (domyślnie 0)
- *   - net_client pomijany (wymaga zewnętrznego serwera), conc/ i uni/ tylko dla zsc i zzc,
+ *   - net_client pomijany (wymaga zewnętrznego serwera), conc/, uni/ i raw/ tylko dla zsc i zzc,
  *     regex pomijany w trybie zsi (znane ograniczenie: brak GC w interpreterze)
  *   - program uruchamiany w katalogu testu, bez stdin (/dev/null), z limitem czasu
 ##
 import Std.Os;
 import Std.Path;
 
-func testDirs() { return ["conformance", "m3", "m4", "std", "conc", "uni"]; }
+func testDirs() { return ["conformance", "m3", "m4", "std", "conc", "uni", "raw"]; }
 
 # uruchamia polecenie w katalogu $dir ze stdin z /dev/null i limitem czasu (jak `timeout N cmd </dev/null`);
 # przekroczenie limitu daje status 124
@@ -46,7 +46,7 @@ func skipped($f, $name, $mode): bool {
     if ($name === "net_client") { return true; }
     # interpreter drzewa nie ma GC: katastrofalny backtracking w tests/std/regex przekracza pamięć (zob. README zsi) — tylko --jit/--native
     if ($mode === "zsi" && $name === "regex") { echo "skip zsi regex (brak GC w interpreterze; uruchom przez zsc/zzc)"; return true; }
-    if (contains($f, "/conc/") || contains($f, "/uni/")) { return $mode !== "zsc" && $mode !== "zzc"; }
+    if (contains($f, "/conc/") || contains($f, "/uni/") || contains($f, "/raw/")) { return $mode !== "zsc" && $mode !== "zzc"; }
     return false;
 }
 
