@@ -1,0 +1,30 @@
+# Parytet System/File/Directory (faza 2, docs/RUNTIME.md): wynik MUSI być identyczny dla runtime'u C (domyślnie) i dla warstwy Z#
+# na Raw.syscall (ZS_RT=z, runtime/z/sys.zsharp). Linux. CI uruchamia ten test w obu trybach i porównuje z rt_sys_parity.out.
+$d = "/tmp/zs_rt_sys_" . System.pid();
+Directory.create($d . "/a/b");
+echo Directory.exists($d), Directory.exists($d . "/a/b"), Directory.exists($d . "/nope"), File.exists($d);
+File.write($d . "/f.txt", "zażółć\n");
+File.append($d . "/f.txt", 42);
+echo strlen(File.read($d . "/f.txt")), File.exists($d . "/f.txt"), Directory.exists($d . "/f.txt");
+echo trim(File.read($d . "/f.txt"));
+File.rename($d . "/f.txt", $d . "/g.txt");
+echo File.exists($d . "/f.txt"), File.exists($d . "/g.txt");
+File.write($d . "/z", "1");
+File.write($d . "/B", "1");
+File.write($d . "/10", "1");
+File.write($d . "/9", "1");
+echo join(Directory.list($d), ",");
+$s = File.stat($d . "/g.txt");
+echo $s["kind"], $s["size"], $s["mode"] > 0;
+echo File.stat($d . "/nope") === null;
+File.symlink("g.txt", $d . "/l");
+echo File.readlink($d . "/l"), File.stat($d . "/l")["kind"];
+try { File.read($d . "/nope"); } catch (Exception $e) { echo replace($e->getMessage(), $d, "D"); }
+try { Directory.remove($d . "/a"); } catch (Exception $e) { echo replace($e->getMessage(), $d, "D"); }
+Directory.remove($d . "/a/b");
+Directory.remove($d . "/a");
+echo Directory.exists($d . "/a");
+foreach (Directory.list($d) as $n) { File.delete($d . "/" . $n); }
+Directory.remove($d);
+echo Directory.exists($d);
+echo System.pid() > 0, strlen(System.cwd()) > 0, System.nowNanos() > 1000000000000000000, System.time() > 1000000000.0;
