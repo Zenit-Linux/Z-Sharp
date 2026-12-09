@@ -2,7 +2,8 @@
 ##
  * Postęp przepisywania runtime'u z C na Z# (cel 0.5: 100% runtime'u napisane w Z#; zob. docs/RUNTIME.md).
  *
- * Źródłem prawdy jest inwentarz `runtime/PORT.toml`: dla każdego obszaru lista funkcji [nazwa, status], gdzie status to
+ * Źródłem prawdy jest inwentarz `runtime/PORT.toml` (albo `runtime/PORT.md` — ta sama treść TOML, gdy plik ma tę nazwę): dla każdego obszaru
+ * lista funkcji [nazwa, status], gdzie status to
  *   "c"    — tylko w runtime C (runtime/native/zs_rt.c),
  *   "both" — jest wersja w Z# i wersja w C; parytet sprawdzają testy (tests/runtime_parity),
  *   "z"    — przepisane na Z#, wersja C usunięta.
@@ -12,7 +13,10 @@
  *   --check      kod 1, gdy zs_rt.c definiuje funkcję spoza inwentarza albo inwentarz zawiera funkcję, której nie ma w C
  *                (status "z" jest wyjątkiem: taka funkcja nie musi już istnieć w C)
  *   --write      odtwarza inwentarz z zs_rt.c, zachowując dotychczasowe statusy; nowe funkcje dostają "c"
- * Skanowanie jest przybliżone: szuka definicji `V m_*(...) {` i `V b_*(...) {` (makra generujące funkcje nie są widoczne).
+ * Skanowanie inwentarza jest przybliżone: szuka definicji `V m_*(...) {` i `V b_*(...) {` (makra generujące funkcje nie są widoczne).
+ * Osobno raportuje (bez wpływu na --check) to, czego inwentarz nie obejmuje, a co też trzeba przepisać na Z#: makra `#define`
+ * generujące funkcje m_/b_ oraz wewnętrzne API runtime'u (zv_*, zs_*, zm_*, zl_*, s_*: wartości, operatory, ZAMM, wyjątki, echo).
+ * Obszar `raw` (moduł Raw: surowa pamięć i syscall) to prymitywy, które docelowo zastąpią intrinsiki kompilatora — nie są „przepisywane”.
 ##
 import Std.Os;
 import Std.Path;
@@ -75,12 +79,12 @@ func areaOf($name) {
 
 func phaseOf($area) {
     if ($area === "builtins") { return 1; }
-    if (in_array($area, ["system", "file", "directory", "process"])) { return 2; }
+    if (in_array($area, ["system", "file", "directory", "process", "raw"])) { return 2; }
     return 3;
 }
 
 func inventory($root) {
-    $t = Toml.decode(Os.readFile($root . "/runtime/PORT.toml"));
+    $t = Toml.decode(Os.readFile(invPath($root)));
     $inv = [];
     foreach ($t["area"] as $area => $a) {
         $fs = [];
@@ -88,6 +92,32 @@ func inventory($root) {
         $inv[$area] = ["phase" => $a["phase"], "functions" => $fs];
     }
     return $inv;
+}
+
+# plik inwentarza: PORT.toml, a gdy go nie ma — PORT.md
+func invPath($root) {
+    if (Os.isFile($root . "/runtime/PORT.toml")) { return $root . "/runtime/PORT.toml"; }
+    if (Os.isFile($root . "/runtime/PORT.md")) { return $root . "/runtime/PORT.md"; }
+    return $root . "/runtime/PORT.toml";
+}
+
+# wewnętrzne API runtime'u poza inwentarzem: [liczba funkcji z prefiksem zv_/zs_/zm_/zl_/s_, liczba makr generujących m_/b_]
+func internalReport($src) {
+    $fns = 0;
+    $macros = 0;
+    foreach (split($src, "\n") as $l) {
+        if (starts_with($l, "#define") && (contains($l, "V m_") || contains($l, "V b_"))) { $macros++; continue; }
+        if (!(starts_with($l, "V ") || starts_with($l, "void ") || starts_with($l, "int ") || starts_with($l, "int64_t ") || starts_with($l, "uint32_t ") || starts_with($l, "const char *"))) { continue; }
+        $p = index_of($l, "(");
+        if ($p < 0 || !contains($l, "{")) { continue; }
+        $e = $p;
+        while ($e > 0 && isIdent(substr($l, $e - 1, 1))) { $e--; }
+        $name = substr($l, $e, $p - $e);
+        foreach (["zv_", "zs_", "zm_", "zl_", "s_"] as $pre) {
+            if (starts_with($name, $pre)) { $fns++; break; }
+        }
+    }
+    return [$fns, $macros];
 }
 
 func percent($a, $b) { return $b === 0 ? 100 : intval($a * 100 / $b); }
@@ -115,7 +145,7 @@ func writeInventory($root, $inv, $cNames) {
         $out[] = "]";
         $out[] = "";
     }
-    Os.writeFile($root . "/runtime/PORT.toml", join($out, "\n"));
+    Os.writeFile(invPath($root), join($out, "\n"));
 }
 
 func main(): int {
@@ -125,7 +155,7 @@ func main(): int {
     $inv = inventory($root);
     if (in_array("--write", $args)) {
         writeInventory($root, $inv, $cNames);
-        echo "zapisano runtime/PORT.toml (" . count($cNames) . " funkcji w C)";
+        echo "zapisano " . invPath($root) . " (" . count($cNames) . " funkcji w C)";
         return 0;
     }
     $inC = [];
@@ -155,6 +185,8 @@ func main(): int {
     $zl = Scripts.loc(Scripts.filesIn($root . "/runtime", ".zsharp"));
     $cl = Scripts.loc(array_merge_lists(Scripts.filesIn($root . "/runtime/native", ".c"), Scripts.filesIn($root . "/runtime/include", ".h")));
     echo "linie: runtime w Z# " . $zl . ", runtime w C " . $cl . " (cel 0.5: C = 0 poza minimalnym startem)";
+    $ir = internalReport(Os.readFile($root . "/runtime/native/zs_rt.c"));
+    echo "poza inwentarzem (do przepisania w fazach 2-3): wewnętrzne API runtime'u (zv_/zs_/zm_/zl_/s_) " . $ir[0] . " funkcji, makra generujące m_/b_ " . $ir[1] . "; dane: runtime/native/zs_unicode.inc";
     if (count($missing) > 0) { echo "poza inwentarzem (uruchom --write): " . join($missing, ", "); }
     if (count($stale) > 0) { echo "w inwentarzu, a brak w C: " . join($stale, ", "); }
     if (in_array("--check", $args) && (count($missing) > 0 || count($stale) > 0)) { return 1; }
