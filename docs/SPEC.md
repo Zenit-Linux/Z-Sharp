@@ -1188,3 +1188,8 @@ Szczegóły, które różniły się od dawnego interpretera:
 - **Napisy**: bajty UTF-8; `strlen`/`substr`/`index_of`/indeksowanie po bajtach, wynik `substr` jest poprawiany do poprawnego UTF-8 (jak `from_utf8_lossy`).
 - **`Process.run`** nieistniejącego polecenia: `status` 127 i komunikat w `stderr`.
 - **`Socket.*`, `Task.*`, `Channel.*`, `Ucd.*`**: dostępne w `zsc`/`zzc` (i w `zsi --native/--jit`); w celach `zst` → błąd kompilacji/wykonania. `Socket.tlsConnect` wymaga `libssl` (OpenSSL 3) w systemie.
+- **`Raw.*`** (surowa pamięć i wywołania systemowe; fundament runtime'u w Z#, [RUNTIME.md](RUNTIME.md)): dostępne w `zsc`/`zzc` (i `zsi --native/--jit`, interpreter drzewa deleguje), w celach `zst` → błąd. Adresy to liczby całkowite, moduł jest „unsafe” (zły adres = SIGSEGV; chroni tylko przed adresami < 4096).
+  `Raw.alloc(n)` (wyzerowana pamięć) · `Raw.free(p)` · `Raw.load8/16/32/64(p)` (bez znaku; `load64` ze znakiem) · `Raw.load32s(p)` · `Raw.loadf(p)` (double) ·
+  `Raw.store8/16/32/64(p, v)` (obcina) · `Raw.storef(p, x)` · `Raw.bits(x)` / `Raw.fromBits(n)` (wzorzec bitów double) · `Raw.copy(dst, src, n)` (memmove) · `Raw.fill(p, bajt, n)` ·
+  `Raw.putStr(p, s)` (bajty + NUL, zwraca długość) · `Raw.getStr(p, n)` (`n < 0` = do NUL) ·
+  `Raw.syscall(nr, a1..a6)` (zawsze 7 argumentów; wynik jak w jądrze: `>= 0` albo `-errno`; Linux x86-64 i aarch64 bez libc, inaczej `syscall(3)`).
