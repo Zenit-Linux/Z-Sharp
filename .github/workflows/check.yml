@@ -45,7 +45,19 @@ jobs:
         run: |
           zsc run tests/rt_parity.zsharp | diff - tests/rt_parity.out
           ZS_RT=z zsc run tests/rt_parity.zsharp | diff - tests/rt_parity.out
+          zsc run tests/rt_sys_parity.zsharp | diff - tests/rt_sys_parity.out
+          ZS_RT=z zsc run tests/rt_sys_parity.zsharp | diff - tests/rt_sys_parity.out
+          zsc run tests/rt_ucd_parity.zsharp | diff - tests/rt_ucd_parity.out
+          ZS_RT=z zsc run tests/rt_ucd_parity.zsharp | diff - tests/rt_ucd_parity.out
+          zsc run tests/rt_num_parity.zsharp | diff - tests/rt_num_parity.out
+          ZS_RT=z zsc run tests/rt_num_parity.zsharp | diff - tests/rt_num_parity.out
       - name: zzc — jw.
         run: |
           zzc tests/rt_parity.zsharp -o /tmp/rt_c && /tmp/rt_c | diff - tests/rt_parity.out
           ZS_RT=z zzc tests/rt_parity.zsharp -o /tmp/rt_z && /tmp/rt_z | diff - tests/rt_parity.out
+          zzc tests/rt_sys_parity.zsharp -o /tmp/rts_c && /tmp/rts_c | diff - tests/rt_sys_parity.out
+          ZS_RT=z zzc tests/rt_sys_parity.zsharp -o /tmp/rts_z && /tmp/rts_z | diff - tests/rt_sys_parity.out
+          zzc tests/rt_ucd_parity.zsharp -o /tmp/rt_ucd_parity_c && /tmp/rt_ucd_parity_c | diff - tests/rt_ucd_parity.out
+          ZS_RT=z zzc tests/rt_ucd_parity.zsharp -o /tmp/rt_ucd_parity_z && /tmp/rt_ucd_parity_z | diff - tests/rt_ucd_parity.out
+          zzc tests/rt_num_parity.zsharp -o /tmp/rt_num_parity_c && /tmp/rt_num_parity_c | diff - tests/rt_num_parity.out
+          ZS_RT=z zzc tests/rt_num_parity.zsharp -o /tmp/rt_num_parity_z && /tmp/rt_num_parity_z | diff - tests/rt_num_parity.out
