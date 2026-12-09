@@ -127,6 +127,12 @@ V m_Socket_setTimeout(V, V); V m_Socket_udpBind(V, V); V m_Socket_sendTo(V, V, V
 V m_Socket_tlsConnect(V, V, V); V m_Socket_readBytes(V, V); V m_Socket_writeBytes(V, V);
 V m_Socket_localAddr(V); V m_Socket_peerAddr(V);
 
+/* Raw: surowa pamięć i wywołania systemowe (adresy = liczby całkowite) */
+V m_Raw_alloc(V); V m_Raw_free(V); V m_Raw_load8(V); V m_Raw_load16(V); V m_Raw_load32(V); V m_Raw_load32s(V); V m_Raw_load64(V); V m_Raw_loadf(V);
+V m_Raw_store8(V, V); V m_Raw_store16(V, V); V m_Raw_store32(V, V); V m_Raw_store64(V, V); V m_Raw_storef(V, V);
+V m_Raw_bits(V); V m_Raw_fromBits(V); V m_Raw_copy(V, V, V); V m_Raw_fill(V, V, V); V m_Raw_putStr(V, V); V m_Raw_getStr(V, V);
+V m_Raw_syscall(V, V, V, V, V, V, V);
+
 /* pomocniki backendu LLVM */
 V zl_float_lit(const char *s);
 void zl_try_enter(ZsHandler *h);
