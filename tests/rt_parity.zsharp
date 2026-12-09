@@ -11,3 +11,12 @@ echo join(array_slice([1, 2, 3, 4, 5], 1, 2), ","), join(array_slice([1, 2, 3, 4
 echo "[" . pad_left("7", 3, "0") . "]", "[" . pad_right("ab", 5) . "]", "[" . pad_left("żż", 4, "ó") . "]", "[" . pad_left("long", 2) . "]";
 echo contains("hello", "ell"), contains("hello", "xyz"), starts_with("hello", "he"), starts_with("he", "hello"), ends_with("hello", "llo"), ends_with("hello", "hel"), starts_with("żółw", "żó"), ends_with("żółw", "ółw");
 echo starts_with("abc", ""), ends_with("abc", "");
+echo has_key(["a" => 1, "b" => null], "b"), has_key(["a" => 1], "c"), has_key([10 => 1], "10"), has_key(["x"], 0), has_key([], "a");
+echo "[" . trim("  \t hi żó \n") . "]", "[" . trim("") . "]", "[" . trim("x") . "]", "[" . trim("   ") . "]";
+echo index_of("hello", "ll"), index_of("hello", "z"), index_of("hello", ""), index_of("żółw", "ł"), index_of("", "a"), index_of("aaa", "aa");
+echo replace("a-b-c", "-", "+"), replace("aaa", "aa", "b"), replace("abc", "", "x"), replace("żółw", "ó", "o"), replace("abc", "b", "");
+echo join(split("a,b,,c", ","), "|"), count(split("", ",")), join(split("a--b", "--"), "|"), join(split("żó", ""), "|"), join(chars("añb"), "|"), count(split(",", ","));
+echo join([1, "a", 2.5, true, null], "-"), join(["x"], ","), join([], ","), join([1, 2], 0);
+echo join(sort([3, 1, 2]), ","), join(sort(["b", "a", "B", "ż", "10", "9"]), ","), join(sort([2.5, 1, 3]), ",");
+echo join(push([1], 2), ","), count(push([], "x"));
+echo ord("A"), ord("ż"), ord("😀"), chr(65), chr(380), chr(128512), chr(-1) === "", chr(55296) === "";
