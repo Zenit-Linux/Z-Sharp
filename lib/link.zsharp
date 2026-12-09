@@ -153,7 +153,7 @@ func link($ast, $file) {
     $tl = traitlit.desugar($sl["ast"]);
     foreach ($tl["errors"] as $e) { $lk->errors[] = [$e[0], $e[1], $e[2], $file]; }
     foreach (visibility.check($tl["ast"]) as $e) { $lk->errors[] = [$e[0], $e[1], $e[2], $file]; }
-    $all = prelude_pass($tl["ast"]);
+    $all = prelude_pass(module_pass($tl["ast"]));
     $all = spreadlit.desugar($all);
     $all = matchlit.desugar($all);
     $ds = classes.desugar($all);
@@ -243,6 +243,32 @@ func calls_of($x, $acc) {
     if (parser.isNode($x) && $x[0] === ":Call" && $x[2][0] === ":Name") { $acc[$x[2][2]] = true; }
     foreach ($x as $v) { $acc = calls_of($v, $acc); }
     return $acc;
+}
+
+##
+ * ZS_RT=z: wywołania modułów przepisanych na Z# (prelude.portedModules(): System.pid, File.read, Directory.list...) zamienia na wywołania
+ * funkcji zsm_<Moduł>_<nazwa> z runtime/z/sys.zsharp; ich definicje dokleja zaraz potem prelude_pass. W trybie domyślnym (c) nic nie zmienia.
+ * Węzły: Call e [Arg...] z e = Dot (Name moduł) funkcja → Call (Name zsm_...) [Arg...] (linia zachowana).
+##
+func module_pass($ast) {
+    if (prelude.mode() !== "z") { return $ast; }
+    $map = [];
+    foreach (prelude.portedModules() as $q) { $map[$q] = prelude.moduleFnName($q); }
+    return module_rw($ast, $map);
+}
+
+func module_rw($x, $map) {
+    if (!is_array($x)) { return $x; }
+    if (parser.isNode($x) && $x[0] === ":Call") {
+        $c = $x[2];
+        if (parser.isNode($c) && $c[0] === ":Dot" && parser.isNode($c[2]) && $c[2][0] === ":Name" && is_string($c[3])) {
+            $k = $c[2][2] . "." . $c[3];
+            if (has_key($map, $k)) { $x[2] = [":Name", $c[1], $map[$k]]; }
+        }
+    }
+    $o = [];
+    foreach ($x as $k => $v) { $o[$k] = module_rw($v, $map); }
+    return $o;
 }
 
 ##
