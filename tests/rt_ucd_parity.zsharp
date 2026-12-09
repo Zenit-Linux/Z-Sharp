@@ -1,0 +1,11 @@
+# Parytet Ucd/upper/lower (faza 3, docs/RUNTIME.md): wynik MUSI być identyczny dla runtime'u C (domyślnie) i dla Z# (ZS_RT=z, runtime/z/ucd.zsharp).
+echo Ucd.upper("zażółć gęślą jaźń"), Ucd.lower("ŻÓŁĆ ÅNGSTRÖM İ"), Ucd.fold("Straße ǅ ΑΣ");
+echo upper("zażółć ß ǆ"), lower("ŻÓŁW ΣΑΣ"), upper("abc"), lower("ABC");
+echo strlen(Ucd.normalize("é", "NFC")), strlen(Ucd.normalize("é", "NFD")), strlen(Ucd.normalize("é", "NFD"));
+echo strlen(Ucd.normalize("한", "NFC")), strlen(Ucd.normalize("한", "NFD")), Ucd.normalize("한", "NFD") === "한";
+echo Ucd.normalize("ạ̇", "NFC") === Ucd.normalize("ạ̇", "NFC"), Ucd.normalize("ﬃ", "NFC");
+echo Ucd.combining(768), Ucd.combining(65), Ucd.combining(0x0323), Ucd.combining(-1);
+echo Ucd.category(65), Ucd.category(97), Ucd.category(0x20), Ucd.category(0x0661), Ucd.category(0x4E2D), Ucd.category(0x10FFFF), Ucd.category(0x110000), Ucd.category(-5);
+echo Ucd.version();
+try { Ucd.normalize("a", "NFKC"); } catch (Exception $e) { echo $e->getMessage(); }
+try { Ucd.upper(5); } catch (Exception $e) { echo $e->getMessage(); }
