@@ -1,0 +1,27 @@
+# Moduł Raw: surowa pamięć i wywołania systemowe (tylko zsc/zzc). Adresy to liczby całkowite.
+$p = Raw.alloc(64);
+Raw.store64($p, 1234605616436508552);
+echo Raw.load8($p), Raw.load16($p), Raw.load32($p), Raw.load64($p);
+Raw.store32($p, -1);
+echo Raw.load32($p), Raw.load32s($p), Raw.load8($p + 3);
+Raw.store8($p, 511);
+echo Raw.load8($p);
+Raw.storef($p, 3.5);
+echo Raw.loadf($p) === 3.5, Raw.bits(1.0), Raw.fromBits(4611686018427387904) === 2.0;
+echo Raw.putStr($p, "zażółć"), Raw.getStr($p, -1), Raw.getStr($p, 2);
+$q = Raw.alloc(16);
+Raw.copy($q, $p, 10);
+Raw.fill($q + 10, 65, 3);
+echo Raw.getStr($q, -1), Raw.getStr($q, 13);
+echo Raw.syscall(39, 0, 0, 0, 0, 0, 0) === System.pid();
+$path = Raw.alloc(32);
+Raw.putStr($path, "/definitely/not/here");
+echo Raw.syscall(21, $path, 0, 0, 0, 0, 0);
+$m = Raw.syscall(9, 0, 8192, 3, 34, -1, 0);
+Raw.store64($m, 42);
+echo $m > 4096, Raw.load64($m);
+Raw.syscall(11, $m, 8192, 0, 0, 0, 0);
+try { Raw.load8(8); } catch (Exception $e) { echo $e->getMessage(); }
+Raw.free($p);
+Raw.free($q);
+Raw.free($path);
