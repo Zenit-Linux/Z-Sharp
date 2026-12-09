@@ -12,7 +12,7 @@ klient HTTPS/TLS i bajtowe sockety w `Std.Net`, dynamiczny Huffman w `Std.Gzip`,
 - **Edycje** (`edition = "0.2"`; wersje języka, nie daty) — `docs/EDITIONS.md`.
 - **Skrypt `.build`** (jak `build.rs`: dyrektywy `z#:feature=`, `z#:flag=`, `z#:link-lib=`, ...) — `docs/BUILD.md`.
 - **`Std.Sh` z ponad 80 gotowymi funkcjami POSIX** (`mkdir`, `rm`, `cp`, `mv`, `touch`, `cat`, `ls`, `findFiles`, `chmod`, `tr`, `diff`, ...) zamiast wywoływania poleceń — `docs/STDLIB.md`.
-- **Przepisywanie runtime'u C → Z#** (cel 0.5: 100% w Z#): faza 1 ruszyła — 18 wbudowanych ma wersję w Z# (`ZS_RT=z`, test parytetu `tests/rt_parity.zsharp`); plan i pomiar: `docs/RUNTIME.md`, `scripts/runtime_status.zsharp`.
+- **Przepisywanie runtime'u C → Z#** (cel 0.5: 100% w Z#): fazy 1–2 ruszyły — 36 pozycji wbudowanych oraz 35 funkcji modułów (`System`/`File`/`Directory` na nowym module `Raw`, `Ucd`, `Math`) mają wersję w Z# (`ZS_RT=z`, testy parytetu `tests/rt_parity`, `rt_sys_parity`, `rt_ucd_parity`, `rt_num_parity`); plan i pomiar: `docs/RUNTIME.md`, `scripts/runtime_status.zsharp`.
 - Workflow `.github/workflows/build.yml` buduje wrapper: `zzc wrapper/src/main.zsharp -o build/z#`.
 
 **Wersje komponentów** (`docs/VERSIONING.md`): Z#, zsi, zzc — 0.2.0; zsc, zst — 0.1.0; Z# Tools — 0.0.1.
