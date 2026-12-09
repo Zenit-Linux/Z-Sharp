@@ -1,0 +1,309 @@
+func zs_x86() { return System.architecture() !== "aarch64"; }
+
+# numer wywołania: [x86_64, aarch64]
+func zs_nr($name) {
+    $t = ["read" => [0, 63], "write" => [1, 64], "close" => [3, 57], "getpid" => [39, 172], "nanosleep" => [35, 101],
+          "getcwd" => [79, 17], "chdir" => [80, 49], "clock_gettime" => [228, 113], "openat" => [257, 56], "mkdirat" => [258, 34],
+          "unlinkat" => [263, 35], "renameat" => [264, 38], "faccessat" => [269, 48], "newfstatat" => [262, 79],
+          "readlinkat" => [267, 78], "symlinkat" => [266, 36], "fchmodat" => [268, 53], "getdents64" => [217, 61]];
+    $p = $t[$name] ?? null;
+    if ($p === null) { throw new Error("Raw: nieznane wywołanie systemowe " . $name); }
+    return zs_x86() ? $p[0] : $p[1];
+}
+
+func zs_sys($name, $a = 0, $b = 0, $c = 0, $d = 0, $e = 0, $f = 0) {
+    return Raw.syscall(zs_nr($name), $a, $b, $c, $d, $e, $f);
+}
+
+# kontrola argumentów: te same komunikaty i rodzaj wyjątku (Error) co zs_die w runtime C
+func zs_s($v, $fn, $pos) {
+    if (!is_string($v)) { throw new Error($fn . ": argument #" . $pos . " powinien być tekstem, jest " . typeof($v)); }
+    return $v;
+}
+func zs_i($v, $fn, $pos) {
+    if (!is_int($v)) { throw new Error($fn . ": argument #" . $pos . " powinien być liczbą całkowitą, jest " . typeof($v)); }
+    return $v;
+}
+func zs_io_die($path, $e) { throw new Error($path . ": " . zs_strerror($e)); }
+
+# napis jako C-string w pamięci surowej (zwolnić przez Raw.free)
+func zs_cpath($p) {
+    $a = Raw.alloc(strlen($p) + 1);
+    Raw.putStr($a, $p);
+    return $a;
+}
+
+# offset st_mode w struct stat: x86_64 = 24, aarch64 (generic) = 16; rozmiar bufora 256 B wystarcza dla obu
+func zs_mode_off() { return zs_x86() ? 24 : 16; }
+
+# stat/lstat: [kod, mode, size, mtime]; kod 0 = OK, inaczej errno
+func zs_stat($path, $nofollow) {
+    $a = zs_cpath($path);
+    $b = Raw.alloc(256);
+    $r = zs_sys("newfstatat", -100, $a, $b, $nofollow ? 256 : 0);
+    $out = [-$r, 0, 0, 0];
+    if ($r === 0) { $out = [0, Raw.load32($b + zs_mode_off()), Raw.load64($b + 48), Raw.load64($b + 88)]; }
+    Raw.free($a);
+    Raw.free($b);
+    return $out;
+}
+
+# zapis całego napisu do deskryptora (pętla po krótkich zapisach i EINTR); zwraca 0 albo errno
+func zs_write_all($fd, $s) {
+    $n = strlen($s);
+    if ($n === 0) { return 0; }
+    $buf = Raw.alloc($n + 1);
+    Raw.putStr($buf, $s);
+    $off = 0;
+    $err = 0;
+    while ($off < $n) {
+        $w = zs_sys("write", $fd, $buf + $off, $n - $off);
+        if ($w === -4) { continue; }
+        if ($w < 0) { $err = -$w; break; }
+        $off = $off + $w;
+    }
+    Raw.free($buf);
+    return $err;
+}
+
+# [errno, tekst]: czyta cały plik; jak fread w C błąd odczytu po otwarciu kończy czytanie (np. katalog daje "")
+func zs_slurp($path) {
+    $a = zs_cpath($path);
+    $fd = zs_sys("openat", -100, $a, 524288, 0);
+    Raw.free($a);
+    if ($fd < 0) { return [-$fd, ""]; }
+    $cap = 65536;
+    $buf = Raw.alloc($cap);
+    $out = "";
+    while (true) {
+        $n = zs_sys("read", $fd, $buf, $cap);
+        if ($n === -4) { continue; }
+        if ($n <= 0) { break; }
+        $out .= Raw.getStr($buf, $n);
+    }
+    zs_sys("close", $fd);
+    Raw.free($buf);
+    return [0, $out];
+}
+
+func zs_put($p, $d, $append, $fn) {
+    zs_s($p, $fn, 1);
+    $t = strval($d);
+    $a = zs_cpath($p);
+    $fl = $append ? 524288 + 1 + 64 + 1024 : 524288 + 1 + 64 + 512;
+    $fd = zs_sys("openat", -100, $a, $fl, 438);
+    Raw.free($a);
+    if ($fd < 0) { zs_io_die($p, -$fd); }
+    zs_write_all($fd, $t);
+    zs_sys("close", $fd);
+    return null;
+}
+
+# ───────── System ─────────
+func zsm_System_pid() { return zs_sys("getpid"); }
+
+func zsm_System_cwd() {
+    $b = Raw.alloc(4096);
+    $r = zs_sys("getcwd", $b, 4096);
+    if ($r < 0) { Raw.free($b); zs_io_die("System.cwd", -$r); }
+    $s = Raw.getStr($b, -1);
+    Raw.free($b);
+    return $s;
+}
+
+func zsm_System_chdir($p) {
+    zs_s($p, "System.chdir", 1);
+    $a = zs_cpath($p);
+    $r = zs_sys("chdir", $a);
+    Raw.free($a);
+    if ($r < 0) { zs_io_die($p, -$r); }
+    return null;
+}
+
+# [sekundy, nanosekundy] zegara $id (0 = REALTIME, 1 = MONOTONIC)
+func zs_clock($id) {
+    $b = Raw.alloc(16);
+    zs_sys("clock_gettime", $id, $b);
+    $out = [Raw.load64($b), Raw.load64($b + 8)];
+    Raw.free($b);
+    return $out;
+}
+
+func zsm_System_nowNanos() {
+    $t = zs_clock(0);
+    return $t[0] * 1000000000 + $t[1];
+}
+
+func zsm_System_time() {
+    $t = zs_clock(0);
+    return floatval($t[0]) + floatval($t[1]) / floatval(1000000000);
+}
+
+func zsm_System_hostname() {
+    foreach (["/proc/sys/kernel/hostname", "/etc/hostname"] as $f) {
+        $r = zs_slurp($f);
+        if ($r[0] === 0) { return trim($r[1]); }
+    }
+    return "";
+}
+
+# ───────── File ─────────
+func zsm_File_read($p) {
+    zs_s($p, "File.read", 1);
+    $r = zs_slurp($p);
+    if ($r[0] !== 0) { zs_io_die($p, $r[0]); }
+    return $r[1];
+}
+func zsm_File_write($p, $d) { return zs_put($p, $d, false, "File.write"); }
+func zsm_File_append($p, $d) { return zs_put($p, $d, true, "File.append"); }
+
+func zsm_File_exists($p) {
+    zs_s($p, "File.exists", 1);
+    $st = zs_stat($p, false);
+    return $st[0] === 0 && ($st[1] & 61440) === 32768;
+}
+
+func zsm_File_delete($p) {
+    zs_s($p, "File.delete", 1);
+    $a = zs_cpath($p);
+    $r = zs_sys("unlinkat", -100, $a, 0);
+    Raw.free($a);
+    if ($r < 0) { zs_io_die($p, -$r); }
+    return null;
+}
+
+func zsm_File_rename($x, $y) {
+    zs_s($x, "File.rename", 1);
+    zs_s($y, "File.rename", 2);
+    $a = zs_cpath($x);
+    $b = zs_cpath($y);
+    $r = zs_sys("renameat", -100, $a, -100, $b);
+    Raw.free($a);
+    Raw.free($b);
+    if ($r < 0) { zs_io_die($x, -$r); }
+    return null;
+}
+
+func zsm_File_chmod($p, $m) {
+    zs_s($p, "File.chmod", 1);
+    zs_i($m, "File.chmod", 2);
+    $a = zs_cpath($p);
+    $r = zs_sys("fchmodat", -100, $a, $m, 0);
+    Raw.free($a);
+    if ($r < 0) { zs_io_die($p, -$r); }
+    return null;
+}
+
+func zsm_File_symlink($t, $l) {
+    zs_s($t, "File.symlink", 1);
+    zs_s($l, "File.symlink", 2);
+    $a = zs_cpath($t);
+    $b = zs_cpath($l);
+    $r = zs_sys("symlinkat", $a, -100, $b);
+    Raw.free($a);
+    Raw.free($b);
+    if ($r < 0) { zs_io_die($l, -$r); }
+    return null;
+}
+
+func zsm_File_readlink($p) {
+    zs_s($p, "File.readlink", 1);
+    $a = zs_cpath($p);
+    $b = Raw.alloc(4096);
+    $r = zs_sys("readlinkat", -100, $a, $b, 4095);
+    $s = $r >= 0 ? Raw.getStr($b, $r) : "";
+    Raw.free($a);
+    Raw.free($b);
+    if ($r < 0) { zs_io_die($p, -$r); }
+    return $s;
+}
+
+# kanoniczna ścieżka przez O_PATH + /proc/self/fd (wymaga zamontowanego /proc)
+func zsm_File_realpath($p) {
+    zs_s($p, "File.realpath", 1);
+    $a = zs_cpath($p);
+    $fd = zs_sys("openat", -100, $a, 2097152 + 524288, 0);
+    Raw.free($a);
+    if ($fd < 0) { zs_io_die($p, -$fd); }
+    $lp = zs_cpath("/proc/self/fd/" . $fd);
+    $b = Raw.alloc(4096);
+    $r = zs_sys("readlinkat", -100, $lp, $b, 4095);
+    $s = $r >= 0 ? Raw.getStr($b, $r) : "";
+    Raw.free($lp);
+    Raw.free($b);
+    zs_sys("close", $fd);
+    if ($r < 0) { zs_io_die($p, -$r); }
+    return $s;
+}
+
+func zsm_File_stat($p) {
+    zs_s($p, "File.stat", 1);
+    $st = zs_stat($p, true);
+    if ($st[0] !== 0) { return null; }
+    $f = $st[1] & 61440;
+    $kind = "other";
+    if ($f === 40960) { $kind = "link"; } else if ($f === 16384) { $kind = "dir"; } else if ($f === 32768) { $kind = "file"; }
+    return ["kind" => $kind, "size" => $st[2], "mtime" => $st[3], "mode" => $st[1] & 4095];
+}
+
+# ───────── Directory ─────────
+func zsm_Directory_exists($p) {
+    zs_s($p, "Directory.exists", 1);
+    $st = zs_stat($p, false);
+    return $st[0] === 0 && ($st[1] & 61440) === 16384;
+}
+
+func zs_mkdir($p) {
+    $a = zs_cpath($p);
+    $r = zs_sys("mkdirat", -100, $a, 511);
+    Raw.free($a);
+    return $r;
+}
+
+# jak mkdir -p w C: błędy pośrednich katalogów są ignorowane, ostatni może istnieć (EEXIST)
+func zsm_Directory_create($p) {
+    zs_s($p, "Directory.create", 1);
+    $n = strlen($p);
+    for ($i = 1; $i < $n; $i++) {
+        if (substr($p, $i, 1) === "/") { zs_mkdir(substr($p, 0, $i)); }
+    }
+    $r = zs_mkdir($p);
+    if ($r < 0 && $r !== -17) { zs_io_die($p, -$r); }
+    return null;
+}
+
+func zsm_Directory_remove($p) {
+    zs_s($p, "Directory.remove", 1);
+    $a = zs_cpath($p);
+    $r = zs_sys("unlinkat", -100, $a, 512);
+    Raw.free($a);
+    if ($r < 0) { zs_io_die($p, -$r); }
+    return null;
+}
+
+# lista nazw (bez . i ..) posortowana bajtowo, przez getdents64: d_reclen u16 @16, d_name @19
+func zsm_Directory_list($p) {
+    zs_s($p, "Directory.list", 1);
+    $a = zs_cpath($p);
+    $fd = zs_sys("openat", -100, $a, 524288 + (zs_x86() ? 65536 : 16384), 0);
+    Raw.free($a);
+    if ($fd < 0) { zs_io_die($p, -$fd); }
+    $cap = 32768;
+    $buf = Raw.alloc($cap);
+    $names = [];
+    while (true) {
+        $n = zs_sys("getdents64", $fd, $buf, $cap);
+        if ($n === -4) { continue; }
+        if ($n <= 0) { break; }
+        $off = 0;
+        while ($off < $n) {
+            $len = Raw.load16($buf + $off + 16);
+            $nm = Raw.getStr($buf + $off + 19, -1);
+            if ($nm !== "." && $nm !== "..") { $names[] = $nm; }
+            $off = $off + $len;
+        }
+    }
+    zs_sys("close", $fd);
+    Raw.free($buf);
+    return sort($names);
+}
