@@ -1,7 +1,7 @@
 true false false
 a,b 1,2
 1,2,3,4 3,2,1 2
-cba wółż 3,2,1
+cba włóż 3,2,1
 ff 0 ffffffffffffffff
 true false false true true false true false true false true false
 ababab [] éé
@@ -9,3 +9,12 @@ ababab [] éé
 [007] [ab   ] [óóżż] [long]
 true false true false true false true true
 true true
+true false true true false
+[hi żó] [] [x] []
+2 -1 0 4 -1 0
+a+b+c ba abc żołw ac
+a|b||c 1 a|b ż|ó a|ñ|b 2
+1-a-2.5-true-null x  12
+1,2,3 10,9,B,a,b,ż 1,2.5,3
+1,2 1
+65 380 128512 A ż 😀 true true
