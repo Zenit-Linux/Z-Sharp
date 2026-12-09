@@ -1,0 +1,177 @@
+func zs_u8len($c) { return $c < 128 ? 1 : ($c < 224 ? 2 : ($c < 240 ? 3 : 4)); }
+
+# napis z bajtów $b[$from..$to) — dokładnie, także dla niepoprawnego UTF-8 (System.fromBytes jest stratne: zamienia je na U+FFFD)
+func zs_bytes_str($b, $from, $to) {
+    $n = $to - $from;
+    $p = Raw.alloc($n + 1);
+    for ($i = 0; $i < $n; $i++) { Raw.store8($p + $i, $b[$from + $i]); }
+    $s = Raw.getStr($p, $n);
+    Raw.free($p);
+    return $s;
+}
+
+func zs_str_from_bytes($b) { return zs_bytes_str($b, 0, count($b)); }
+
+func has_key($a, $k) {
+    zs_need_arr($a, "has_key", 1);
+    $p = [$k => true];
+    $nk = null;
+    foreach ($p as $kk => $vv) { $nk = $kk; }
+    foreach ($a as $kk => $vv) { if ($kk === $nk) { return true; } }
+    return false;
+}
+
+func trim($v) {
+    zs_need_str($v, "trim", 1);
+    $b = System.bytes($v);
+    $n = count($b);
+    $s = 0;
+    while ($s < $n && ($b[$s] === 32 || ($b[$s] >= 9 && $b[$s] <= 13))) { $s++; }
+    $e = $n;
+    while ($e > $s && ($b[$e - 1] === 32 || ($b[$e - 1] >= 9 && $b[$e - 1] <= 13))) { $e--; }
+    if ($s === 0 && $e === $n) { return $v; }
+    return zs_bytes_str($b, $s, $e);
+}
+
+# pozycja pierwszego wystąpienia (bajty) albo -1; pusty wzorzec = 0 (jak memfind w C)
+func zs_find($h, $hn, $n, $nn, $from) {
+    if ($nn === 0) { return $from <= $hn ? $from : -1; }
+    $last = $hn - $nn;
+    for ($i = $from; $i <= $last; $i++) {
+        if ($h[$i] !== $n[0]) { continue; }
+        $ok = true;
+        for ($j = 1; $j < $nn; $j++) { if ($h[$i + $j] !== $n[$j]) { $ok = false; break; } }
+        if ($ok) { return $i; }
+    }
+    return -1;
+}
+
+func index_of($a, $b) {
+    zs_need_str($a, "index_of", 1);
+    zs_need_str($b, "index_of", 2);
+    $h = System.bytes($a);
+    $n = System.bytes($b);
+    return zs_find($h, count($h), $n, count($n), 0);
+}
+
+func replace($a, $f, $t) {
+    zs_need_str($a, "replace", 1);
+    zs_need_str($f, "replace", 2);
+    zs_need_str($t, "replace", 3);
+    if ($f === "") { return $a; }
+    $h = System.bytes($a);
+    $hn = count($h);
+    $n = System.bytes($f);
+    $nn = count($n);
+    $i = 0;
+    $out = "";
+    while ($i < $hn) {
+        $p = zs_find($h, $hn, $n, $nn, $i);
+        if ($p < 0) { break; }
+        $out .= zs_bytes_str($h, $i, $p) . $t;
+        $i = $p + $nn;
+    }
+    return $out . zs_bytes_str($h, $i, $hn);
+}
+
+func zs_split_chars($s) {
+    $b = System.bytes($s);
+    $n = count($b);
+    $o = [];
+    $i = 0;
+    while ($i < $n) {
+        $l = zs_u8len($b[$i]);
+        if ($i + $l > $n) { $l = $n - $i; }
+        $o[] = zs_bytes_str($b, $i, $i + $l);
+        $i = $i + $l;
+    }
+    return $o;
+}
+
+func split($a, $sep) {
+    zs_need_str($a, "split", 1);
+    zs_need_str($sep, "split", 2);
+    if ($sep === "") { return zs_split_chars($a); }
+    $h = System.bytes($a);
+    $hn = count($h);
+    $n = System.bytes($sep);
+    $nn = count($n);
+    $o = [];
+    $i = 0;
+    while (true) {
+        $p = zs_find($h, $hn, $n, $nn, $i);
+        if ($p < 0) { $o[] = zs_bytes_str($h, $i, $hn); break; }
+        $o[] = zs_bytes_str($h, $i, $p);
+        $i = $p + $nn;
+    }
+    return $o;
+}
+
+func chars($a) {
+    zs_need_str($a, "chars", 1);
+    return zs_split_chars($a);
+}
+
+# ───────── operacje na wartościach: join, sort, push, ord, chr (bez dostępu do wnętrza wartości — tylko operatory języka) ─────────
+# join: elementy jak w konkatenacji (text_into); separator niebędący tekstem = brak separatora (jak w C)
+func join($a, $sep) {
+    zs_need_arr($a, "join", 1);
+    $s = is_string($sep) ? $sep : "";
+    $out = "";
+    $first = true;
+    foreach ($a as $v) {
+        if (!$first) { $out .= $s; }
+        $first = false;
+        $out .= $v;
+    }
+    return $out;
+}
+
+# sortowanie stabilne (scalanie od dołu, jak w C); porównania operatorem `<` (zv_cmp), błędy porównania z operatora
+func sort($a) {
+    zs_need_arr($a, "sort", 1);
+    $t = [];
+    foreach ($a as $v) { $t[] = $v; }
+    $n = count($t);
+    $tmp = $t;
+    for ($w = 1; $w < $n; $w = $w * 2) {
+        for ($lo = 0; $lo < $n; $lo = $lo + 2 * $w) {
+            $mid = $lo + $w < $n ? $lo + $w : $n;
+            $hi = $lo + 2 * $w < $n ? $lo + 2 * $w : $n;
+            $i = $lo;
+            $j = $mid;
+            $k = $lo;
+            while ($i < $mid && $j < $hi) {
+                if ($t[$j] < $t[$i]) { $tmp[$k] = $t[$j]; $j++; } else { $tmp[$k] = $t[$i]; $i++; }
+                $k++;
+            }
+            while ($i < $mid) { $tmp[$k] = $t[$i]; $i++; $k++; }
+            while ($j < $hi) { $tmp[$k] = $t[$j]; $j++; $k++; }
+        }
+        $t = $tmp;
+    }
+    return $t;
+}
+
+func push($a, $v) {
+    zs_need_arr($a, "push", 1);
+    $a[] = $v;
+    return $a;
+}
+
+# punkt kodowy pierwszego znaku; dla niepoprawnego UTF-8 wartość pierwszego bajtu (jak w C)
+func ord($s) {
+    zs_s($s, "ord", 1);
+    $b = System.bytes($s);
+    $n = count($b);
+    if ($n === 0) { throw new Error("ord: pusty tekst"); }
+    $d = zs_uc_dec($b, $n, 0);
+    return $d[0] > 0 ? $d[1] : $b[0];
+}
+
+# znak UTF-8 o danym punkcie kodowym; poza zakresem i zastępniki (surrogates) dają ""
+func chr($v) {
+    zs_i($v, "chr", 1);
+    if ($v >= 0 && $v < 1114112 && !($v >= 55296 && $v < 57344)) { return zs_str_from_bytes(zs_uc_enc($v)); }
+    return "";
+}
