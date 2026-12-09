@@ -1,0 +1,122 @@
+#!/usr/bin/env zsi
+##
+ * Odtwarza runtime/z/ucd_data.zsharp (tablice UCD jako dane dla runtime/z/ucd.zsharp) z runtime/native/zs_unicode.inc.
+ *
+ * Użycie: zsi scripts/gen-ucd-z.zsharp [--check]
+ *   --check    tylko porównaj z istniejącym plikiem (kod wyjścia 0 = zgodne)
+ *
+ * Każda tabela to ciąg słów 32-bitowych jako 8 cyfr szesnastkowych (A-F wielkie, najstarszy półbajt pierwszy), dzielony na odcinki
+ * <= 2000 znaków sklejane `.` (kompilatory mają kwadratowe zużycie pamięci na bardzo długich literałach).
+ * Gdy zmieni się wersja Unicode: najpierw scripts/gen-unicode-tables.zsharp (odtwarza .inc), potem ten skrypt i gen-embedded-rt.zsharp.
+##
+
+func rootDir(): string {
+    $a = System.args();
+    if (count($a) === 0) { return "."; }
+    $p = $a[0];
+    if (starts_with($p, "scripts/")) { return "."; }
+    $parts = split($p, "/scripts/");
+    if (count($parts) < 2) { return "."; }
+    return join(array_slice($parts, 0, count($parts) - 1), "/scripts/");
+}
+
+func num($t) {
+    $t = trim($t);
+    if (ends_with($t, "u")) { $t = substr($t, 0, strlen($t) - 1); }
+    if (starts_with($t, "0x") || starts_with($t, "0X")) {
+        $v = 0;
+        $n = strlen($t);
+        for ($i = 2; $i < $n; $i++) {
+            $c = ord(substr($t, $i, 1));
+            $d = $c <= 57 ? $c - 48 : ($c >= 97 ? $c - 87 : $c - 55);
+            $v = $v * 16 + $d;
+        }
+        return $v;
+    }
+    return intval($t);
+}
+
+# słowa tablicy `static const uint32_t NAZWA[]...= { ... };` (2D spłaszczone wierszami)
+func words($src, $name) {
+    $a = index_of($src, "static const uint32_t " . $name . "[]");
+    if ($a < 0) { throw new Error("gen-ucd-z: brak tablicy " . $name); }
+    $rest = substr($src, $a);
+    $b = index_of($rest, "= {");
+    $rest = substr($rest, $b + 3);
+    $e = index_of($rest, "\n};");
+    $body = substr($rest, 0, $e);
+    $body = replace(replace(replace($body, "{", ""), "}", ""), "\n", "");
+    $out = [];
+    foreach (split($body, ",") as $tok) {
+        if (trim($tok) !== "") { $out[] = num($tok); }
+    }
+    return $out;
+}
+
+func hex8($w) {
+    $d = "0123456789ABCDEF";
+    $s = "";
+    for ($i = 0; $i < 8; $i++) {
+        $s = substr($d, $w % 16, 1) . $s;
+        $w = ($w - $w % 16) / 16;
+    }
+    return $s;
+}
+
+func hexAll($ws) {
+    $parts = [];
+    foreach ($ws as $w) { $parts[] = hex8($w); }
+    return join($parts, "");
+}
+
+func build($src): string {
+    $v = index_of($src, "#define UC_VERSION \"");
+    $ver = split(substr($src, $v + 20), "\"")[0];
+    $c = index_of($src, "UC_CATNAMES[] = {");
+    $cn = split(substr($src, $c + 17), "};")[0];
+    $names = [];
+    foreach (split($cn, ",") as $t) { $names[] = "\"" . trim(replace(trim($t), "\"", "")) . "\""; }
+    $out = [];
+    $out[] = "# GENEROWANE z runtime/native/zs_unicode.inc (Unicode " . $ver . ") — nie edytuj ręcznie. Dane tablic UCD dla runtime/z/ucd.zsharp:";
+    $out[] = "# każda tabela to ciąg słów 32-bitowych zapisanych jako 8 cyfr szesnastkowych (A-F wielkie, najstarszy półbajt pierwszy).";
+    $out[] = "# Długie napisy są dzielone na odcinki <= 2000 znaków (kompilatory mają kwadratowe zużycie pamięci na bardzo długich literałach).";
+    $out[] = "# Odtworzenie: zsi scripts/gen-ucd-z.zsharp";
+    $out[] = "";
+    $out[] = "func zs_ucd_version() { return \"" . $ver . "\"; }";
+    $out[] = "";
+    $out[] = "func zs_ucd_catnames() { return [" . join($names, ", ") . "]; }";
+    $out[] = "";
+    $tabs = ["upper" => "UC_UPPER", "lower" => "UC_LOWER", "fold" => "UC_FOLD", "dix" => "UC_DECOMP_IDX", "ddata" => "UC_DECOMP_DATA",
+             "comp" => "UC_COMP", "ccc" => "UC_CCC", "cat" => "UC_CAT"];
+    foreach ($tabs as $k => $cname) {
+        $h = hexAll(words($src, $cname));
+        $pieces = [];
+        for ($i = 0; $i < strlen($h); $i = $i + 2000) { $pieces[] = "\"" . substr($h, $i, 2000) . "\""; }
+        $out[] = "func zs_ucd_hex_" . $k . "() {";
+        $out[] = "    return " . join($pieces, " .\n        ") . ";";
+        $out[] = "}\n";
+    }
+    $out[] = "func zs_ucd_hex(\$name) {";
+    foreach ($tabs as $k => $cname) {
+        $out[] = "    if (\$name === \"" . $k . "\") { return zs_ucd_hex_" . $k . "(); }";
+    }
+    $out[] = "    throw new Error(\"Ucd: nieznana tablica \" . \$name);\n}";
+    return join($out, "\n") . "\n";
+}
+
+func main(): int {
+    $check = in_array("--check", System.args());
+    $root = rootDir();
+    $new = build(File.read($root . "/runtime/native/zs_unicode.inc"));
+    $dst = $root . "/runtime/z/ucd_data.zsharp";
+    if ($check) {
+        $old = File.read($dst);
+        echo $new === $old ? "zgodne" : "RÓŻNICE";
+        return $new === $old ? 0 : 1;
+    }
+    File.write($dst, $new);
+    echo "zapisano " . $dst;
+    return 0;
+}
+
+exit(main());
