@@ -1,0 +1,9 @@
+# Parytet liczb (faza 3, docs/RUNTIME.md): Math.* oraz strval/floatval — C (domyślnie) i Z# (ZS_RT=z, runtime/z/num.zsharp) dają ten sam wynik.
+echo Math.floor(-2.5), Math.floor(2.5), Math.ceil(-2.5), Math.ceil(2.5), Math.round(2.5), Math.round(-2.5), Math.round(0.49999999999999994), Math.floor(7);
+echo Math.abs(-3), Math.abs(-2.5), Math.abs(4), Math.min(3, 2.5), Math.max(3, 2.5), Math.min("a", "b"), Math.max(1, 1.0);
+echo Math.sqrt(2), Math.sqrt(16), Math.sqrt(1e300), Math.sqrt(5e-324), Math.sqrt(0.0), Math.sqrt(3), Math.sqrt(1.0000000000000002);
+echo strval(0.1), strval(1.0 / 3), strval(100.0), strval(1e21), strval(1e-7), strval(-0.0), strval(123456789.125), strval(5e-324), strval(2.5e15);
+echo strval(7), strval(true), strval(null), strval("x");
+echo floatval("3.14"), floatval("  -2.5e3 "), floatval(".5"), floatval("1e400"), floatval("abc"), floatval("0.1") + floatval("0.2"), floatval("9007199254740993"), floatval(7), floatval("inf");
+try { Math.sqrt("x"); } catch (Exception $e) { echo $e->getMessage(); }
+try { Math.abs(null); } catch (Exception $e) { echo $e->getMessage(); }
