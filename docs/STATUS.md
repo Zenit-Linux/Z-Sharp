@@ -10,7 +10,7 @@ Legenda: ✅ działa i jest testowane · 🟡 częściowo · ❌ brak. Platforma
 | zsc / zst | 0.1.0 | | cechy + `@when` | 🟡 jw. |
 | Z# Tools | 0.0.1 | | skrypt `.build` | 🟡 jw. |
 | | | | `Std.Sh` POSIX | 🟡 jw.; test `tests/std/sh_posix` |
-| | | | runtime w Z# (cel 0.5) | 🟡 faza 1: 21/157 pozycji `both` (Z# obok C, `ZS_RT=z`), 0 `z`; plan: `docs/RUNTIME.md` |
+| | | | runtime w Z# (cel 0.5) | 🟡 fazy 1–2 (start): 71/177 pozycji `both` (Z# obok C, `ZS_RT=z`; System/File/Directory na `Raw.syscall`, Ucd i Math/strval/floatval bez libc/libm), 0 `z`; moduł `Raw` 🟡; plan: `docs/RUNTIME.md` |
 
 ## Narzędzia
 
