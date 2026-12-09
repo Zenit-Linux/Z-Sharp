@@ -1,7 +1,7 @@
 #!/usr/bin/env zsi
 ##
  * Odtwarza sekcje std_source() i rt_files() w lib/embedded.zsharp ze źródeł:
- *   stdlib/*.zsharp, runtime/native/zs_rt.c, runtime/native/zs_unicode.inc, runtime/include/zs_native.h.
+ *   stdlib/*.zsharp, runtime/native/zs_rt.c, runtime/native/zs_unicode.inc, runtime/include/zs_native.h, runtime/z/*.zsharp.
  *
  * Użycie: zsi scripts/gen-embedded-rt.zsharp [--check] [--nochunk]
  *   --check    tylko porównaj z istniejącym plikiem (kod wyjścia 0 = zgodne)
@@ -79,10 +79,29 @@ func stdSection($root, $names, $size) {
     return $out . "    return null;\n}\n\n";
 }
 
+# runtime/z/*.zsharp (runtime w Z#): kolejność alfabetyczna; dołączane na końcu rt_files()
+func zSection($root, $size) {
+    $out = "";
+    foreach (zNames($root) as $n) {
+        $out .= ",\n            \"runtime/z/" . $n . "\" => " . q(rd($root, "runtime/z/" . $n), $size);
+    }
+    return $out;
+}
+
+func zNames($root) {
+    $names = [];
+    if (!Os.isDir($root . "/runtime/z")) { return $names; }
+    foreach (Os.list($root . "/runtime/z") as $f) {
+        if (ends_with($f, ".zsharp")) { $names[] = $f; }
+    }
+    return sort($names);
+}
+
 func rtSection($root, $size) {
     return "func rt_files() {\n    return [\"runtime/native/zs_rt.c\" => " . q(rd($root, "runtime/native/zs_rt.c"), $size) .
            ",\n            \"runtime/native/zs_unicode.inc\" => " . q(rd($root, "runtime/native/zs_unicode.inc"), $size) .
-           ",\n            \"runtime/include/zs_native.h\" => " . q(rd($root, "runtime/include/zs_native.h"), $size) . "];\n}\n";
+           ",\n            \"runtime/include/zs_native.h\" => " . q(rd($root, "runtime/include/zs_native.h"), $size) .
+           zSection($root, $size) . "];\n}\n";
 }
 
 # podmienia listę w `func std_names() { return [...]; }` (pierwsze wystąpienie)
