@@ -41,7 +41,11 @@ class IrTables {
         "Task" => ["spawn" => -1, "await" => 1, "yield" => 0, "sleep" => 1, "id" => 0, "done" => 1, "count" => 0, "cancel" => 1],
         # tablice Unicode (UCD): proste odwzorowania 1:1, normalizacja NFC/NFD, klasy łączące, kategorie ogólne
         "Ucd" => ["upper" => 1, "lower" => 1, "fold" => 1, "normalize" => 2, "combining" => 1, "category" => 1, "version" => 0],
-        "Channel" => ["make" => 1, "send" => 2, "recv" => 1, "tryRecv" => 1, "close" => 1, "len" => 1, "isClosed" => 1]
+        "Channel" => ["make" => 1, "send" => 2, "recv" => 1, "tryRecv" => 1, "close" => 1, "len" => 1, "isClosed" => 1],
+        # surowa pamięć i wywołania systemowe (fundament runtime'u w Z#, docs/RUNTIME.md faza 2); adresy to liczby całkowite; tylko backendy natywne
+        "Raw" => ["alloc" => 1, "free" => 1, "load8" => 1, "load16" => 1, "load32" => 1, "load32s" => 1, "load64" => 1, "loadf" => 1,
+                  "store8" => 2, "store16" => 2, "store32" => 2, "store64" => 2, "storef" => 2, "bits" => 1, "fromBits" => 1,
+                  "copy" => 3, "fill" => 3, "putStr" => 2, "getStr" => 2, "syscall" => 7]
     ];
     const SIMPLE_TYPES = ["int", "float", "string", "bool", "array"];
 }
