@@ -1663,3 +1663,75 @@ V m_Socket_writeBytes(V h, V d) {
     }
     free(buf); return zv_null();
 }
+
+/* ───────── Raw: surowa pamięć i wywołania systemowe (fundament runtime'u w Z#, faza 2 planu docs/RUNTIME.md) ─────────
+ * Adresy to zwykłe liczby całkowite Z#. Moduł jest „unsafe”: zły adres kończy się SIGSEGV; chroni tylko przed adresami < 4096
+ * (wskaźnik zerowy). Raw.syscall na Linux x86-64 i aarch64 wykonuje instrukcję systemową bez libc; gdzie indziej wraca do syscall(3).
+ * Wynik Raw.syscall jak w jądrze: wartość >= 0 albo -errno (-4095..-1). */
+#if defined(__linux__) && !(defined(__x86_64__) || defined(__aarch64__))
+#include <sys/syscall.h>
+#endif
+static void *raw_ptr(V a, const char *fn, int pos) {
+    int64_t x = need_i(a, fn, pos);
+    if (x >= 0 && x < 4096) zs_die("%s: adres %lld jest poza zakresem (wskaźnik zerowy)", fn, (long long)x);
+    return (void *)(intptr_t)x;
+}
+V m_Raw_alloc(V n) {
+    int64_t m = need_i(n, "Raw.alloc", 1);
+    if (m < 0 || m > ((int64_t)1 << 40)) zs_die("Raw.alloc: zły rozmiar %lld", (long long)m);
+    void *p = calloc(1, m ? (size_t)m : 1); if (!p) zs_die("Raw.alloc: brak pamięci (%lld B)", (long long)m);
+    return zv_int((int64_t)(intptr_t)p);
+}
+V m_Raw_free(V p) { int64_t x = need_i(p, "Raw.free", 1); if (x != 0) free((void *)(intptr_t)x); return zv_null(); }
+V m_Raw_load8(V a) { uint8_t t; memcpy(&t, raw_ptr(a, "Raw.load8", 1), 1); return zv_int(t); }
+V m_Raw_load16(V a) { uint16_t t; memcpy(&t, raw_ptr(a, "Raw.load16", 1), 2); return zv_int(t); }
+V m_Raw_load32(V a) { uint32_t t; memcpy(&t, raw_ptr(a, "Raw.load32", 1), 4); return zv_int(t); }
+V m_Raw_load32s(V a) { int32_t t; memcpy(&t, raw_ptr(a, "Raw.load32s", 1), 4); return zv_int(t); }
+V m_Raw_load64(V a) { int64_t t; memcpy(&t, raw_ptr(a, "Raw.load64", 1), 8); return zv_int(t); }
+V m_Raw_loadf(V a) { double t; memcpy(&t, raw_ptr(a, "Raw.loadf", 1), 8); return zv_float(t); }
+V m_Raw_store8(V a, V v) { uint8_t t = (uint8_t)need_i(v, "Raw.store8", 2); memcpy(raw_ptr(a, "Raw.store8", 1), &t, 1); return zv_null(); }
+V m_Raw_store16(V a, V v) { uint16_t t = (uint16_t)need_i(v, "Raw.store16", 2); memcpy(raw_ptr(a, "Raw.store16", 1), &t, 2); return zv_null(); }
+V m_Raw_store32(V a, V v) { uint32_t t = (uint32_t)need_i(v, "Raw.store32", 2); memcpy(raw_ptr(a, "Raw.store32", 1), &t, 4); return zv_null(); }
+V m_Raw_store64(V a, V v) { int64_t t = need_i(v, "Raw.store64", 2); memcpy(raw_ptr(a, "Raw.store64", 1), &t, 8); return zv_null(); }
+V m_Raw_storef(V a, V v) { double t = need_f(v, "Raw.storef", 2); memcpy(raw_ptr(a, "Raw.storef", 1), &t, 8); return zv_null(); }
+V m_Raw_bits(V f) { double d = need_f(f, "Raw.bits", 1); int64_t t; memcpy(&t, &d, 8); return zv_int(t); }
+V m_Raw_fromBits(V i) { int64_t t = need_i(i, "Raw.fromBits", 1); double d; memcpy(&d, &t, 8); return zv_float(d); }
+V m_Raw_copy(V dst, V src, V n) {
+    int64_t m = need_i(n, "Raw.copy", 3); if (m < 0) zs_die("Raw.copy: ujemna długość");
+    if (m > 0) memmove(raw_ptr(dst, "Raw.copy", 1), raw_ptr(src, "Raw.copy", 2), (size_t)m);
+    return zv_null();
+}
+V m_Raw_fill(V a, V b, V n) {
+    int64_t m = need_i(n, "Raw.fill", 3); if (m < 0) zs_die("Raw.fill: ujemna długość");
+    if (m > 0) memset(raw_ptr(a, "Raw.fill", 1), (int)(need_i(b, "Raw.fill", 2) & 255), (size_t)m);
+    return zv_null();
+}
+V m_Raw_putStr(V a, V s) {   /* bajty napisu + NUL pod adres; zwraca długość w bajtach (bez NUL) */
+    if (s.tag != ZS_STR) zs_die("Raw.putStr: argument #2 powinien być tekstem, jest %s", zv_tn(s));
+    char *p = raw_ptr(a, "Raw.putStr", 1); memcpy(p, s.u.s->d, (size_t)s.u.s->len); p[s.u.s->len] = 0;
+    return zv_int(s.u.s->len);
+}
+V m_Raw_getStr(V a, V n) {   /* napis z n bajtów spod adresu; n < 0 = do pierwszego NUL */
+    const char *p = raw_ptr(a, "Raw.getStr", 1); int64_t m = need_i(n, "Raw.getStr", 2);
+    if (m < 0) m = (int64_t)strlen(p);
+    return zv_strn(p, m);
+}
+V m_Raw_syscall(V nr, V a1, V a2, V a3, V a4, V a5, V a6) {
+    int64_t n = need_i(nr, "Raw.syscall", 1), a = need_i(a1, "Raw.syscall", 2), b = need_i(a2, "Raw.syscall", 3), c = need_i(a3, "Raw.syscall", 4),
+            d = need_i(a4, "Raw.syscall", 5), e = need_i(a5, "Raw.syscall", 6), f = need_i(a6, "Raw.syscall", 7);
+    fflush(stdout);   /* bufor wyjścia runtime'u musi być oddany przed wywołaniem, które może pisać/forkować/kończyć proces */
+#if defined(__linux__) && defined(__x86_64__)
+    register int64_t r10 __asm__("r10") = d; register int64_t r8 __asm__("r8") = e; register int64_t r9 __asm__("r9") = f; int64_t ret;
+    __asm__ volatile ("syscall" : "=a"(ret) : "a"(n), "D"(a), "S"(b), "d"(c), "r"(r10), "r"(r8), "r"(r9) : "rcx", "r11", "memory");
+    return zv_int(ret);
+#elif defined(__linux__) && defined(__aarch64__)
+    register int64_t x8 __asm__("x8") = n; register int64_t x0 __asm__("x0") = a; register int64_t x1 __asm__("x1") = b; register int64_t x2 __asm__("x2") = c;
+    register int64_t x3 __asm__("x3") = d; register int64_t x4 __asm__("x4") = e; register int64_t x5 __asm__("x5") = f;
+    __asm__ volatile ("svc 0" : "+r"(x0) : "r"(x8), "r"(x1), "r"(x2), "r"(x3), "r"(x4), "r"(x5) : "memory", "cc");
+    return zv_int(x0);
+#elif defined(__linux__)
+    long r = syscall((long)n, a, b, c, d, e, f); return zv_int(r == -1 ? -(int64_t)errno : (int64_t)r);
+#else
+    (void)n; (void)a; (void)b; (void)c; (void)d; (void)e; (void)f; zs_die("Raw.syscall: dostępne tylko na Linuksie"); return zv_null();
+#endif
+}
