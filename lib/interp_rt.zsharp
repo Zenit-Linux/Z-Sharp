@@ -370,6 +370,68 @@ func module($m, $f, $a) {
             if ($n === 0) { return Ucd.version(); }
         }
     }
+    if ($m === "Raw") {
+        if ($f === "alloc") {
+            if ($n === 1) { return Raw.alloc($a[0]); }
+        }
+        if ($f === "free") {
+            if ($n === 1) { return Raw.free($a[0]); }
+        }
+        if ($f === "load8") {
+            if ($n === 1) { return Raw.load8($a[0]); }
+        }
+        if ($f === "load16") {
+            if ($n === 1) { return Raw.load16($a[0]); }
+        }
+        if ($f === "load32") {
+            if ($n === 1) { return Raw.load32($a[0]); }
+        }
+        if ($f === "load32s") {
+            if ($n === 1) { return Raw.load32s($a[0]); }
+        }
+        if ($f === "load64") {
+            if ($n === 1) { return Raw.load64($a[0]); }
+        }
+        if ($f === "loadf") {
+            if ($n === 1) { return Raw.loadf($a[0]); }
+        }
+        if ($f === "store8") {
+            if ($n === 2) { return Raw.store8($a[0], $a[1]); }
+        }
+        if ($f === "store16") {
+            if ($n === 2) { return Raw.store16($a[0], $a[1]); }
+        }
+        if ($f === "store32") {
+            if ($n === 2) { return Raw.store32($a[0], $a[1]); }
+        }
+        if ($f === "store64") {
+            if ($n === 2) { return Raw.store64($a[0], $a[1]); }
+        }
+        if ($f === "storef") {
+            if ($n === 2) { return Raw.storef($a[0], $a[1]); }
+        }
+        if ($f === "bits") {
+            if ($n === 1) { return Raw.bits($a[0]); }
+        }
+        if ($f === "fromBits") {
+            if ($n === 1) { return Raw.fromBits($a[0]); }
+        }
+        if ($f === "copy") {
+            if ($n === 3) { return Raw.copy($a[0], $a[1], $a[2]); }
+        }
+        if ($f === "fill") {
+            if ($n === 3) { return Raw.fill($a[0], $a[1], $a[2]); }
+        }
+        if ($f === "putStr") {
+            if ($n === 2) { return Raw.putStr($a[0], $a[1]); }
+        }
+        if ($f === "getStr") {
+            if ($n === 2) { return Raw.getStr($a[0], $a[1]); }
+        }
+        if ($f === "syscall") {
+            if ($n === 7) { return Raw.syscall($a[0], $a[1], $a[2], $a[3], $a[4], $a[5], $a[6]); }
+        }
+    }
     if ($m === "Task" || $m === "Channel") {
         throw new Error($m . "." . $f . ": współbieżność kooperacyjna (Task/Channel) działa tylko w backendach natywnych — użyj `zsi --jit` albo `zsi --native`");
     }
