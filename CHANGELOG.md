@@ -1,5 +1,21 @@
 # Zmiany (wersja Z# 0.2.0)
 
+## Runtime w Z# — fazy 1–2: moduł `Raw`, warstwa na syscallach, kolejne wbudowane (wersje komponentów bez zmian)
+- **Moduł `Raw`** (`runtime/native/zs_rt.c`, `zs_native.h`, `IrTables.MODULES`, delegacja w `lib/interp_rt.zsharp`): surowa pamięć i `Raw.syscall` (instrukcja systemowa bez libc na x86-64/aarch64). Test `tests/raw/raw_basic.zsharp`
+  (katalog `raw` dodany do `tests/run_conformance.zsharp`, tylko zsc/zzc). Dodatkowo C zweryfikowano harnessem gcc (także ASan/UBSan).
+- **`runtime/z/`** (nowe): `errno.zsharp`, `builtins.zsharp` (`has_key`, `trim`, `index_of`, `replace`, `split`, `chars` — status `both`), `sys.zsharp` (`System.pid/cwd/chdir/nowNanos/time/hostname`,
+  `File.read/write/append/exists/delete/rename/chmod/symlink/readlink/realpath/stat`, `Directory.exists/create/remove/list` na `Raw.syscall` — status `both`).
+- **Linker**: `module_pass` (`lib/link.zsharp`) podmienia przy `ZS_RT=z` wywołania modułów na `zsm_*`; `lib/prelude.zsharp`: `portedModules()`, `zSource()`, `ZS_RT_Z=KATALOG`; tryb domyślny bez zmian.
+- **Inwentarz**: `runtime/PORT.md` 177 funkcji (48 `both`, nowy obszar `raw`); `scripts/runtime_status.zsharp` rozpoznaje `PORT.toml` i `PORT.md` oraz raportuje wewnętrzne API poza inwentarzem.
+- **Generator embedded** (`scripts/gen-embedded-rt.zsharp`) dołącza `runtime/z/*.zsharp`; `lib/embedded.zsharp` zregenerowane (zgodność sprawdzona bajt w bajt portem generatora).
+- **Testy/CI**: `tests/rt_parity.zsharp` (+5 linii), `tests/rt_sys_parity.zsharp`, `.github/workflows/check.yml` (parytet System/File/Directory w zsc i zzc).
+- **Faza 3 (Unicode i liczby)**: `runtime/z/ucd.zsharp` + `ucd_data.zsharp` (tablice UCD jako dane; generator `scripts/gen-ucd-z.zsharp`), `runtime/z/num.zsharp` (`Math.floor/ceil/round/abs/min/max/sqrt`, `strval(float)`, `floatval(tekst)` na liczbach dużej precyzji),
+  `runtime/z/builtins.zsharp` rozszerzone o `upper`, `lower`, `join`, `sort`, `push`, `ord`, `chr`. Inwentarz: 71 z 177 w stanie `both`. Testy: `tests/rt_ucd_parity`, `tests/rt_num_parity`, rozszerzony `tests/rt_parity`.
+- **Poprawka istniejącego błędu**: `tests/rt_parity.out` oczekiwało `wółż` dla `reverse("żółw")`; runtime C zwraca (poprawnie) `włóż`.
+- **Weryfikacja**: wszystkie pliki `runtime/z/*.zsharp` uruchomiono interpreterem podzbioru Z# (Python) na prawdziwym runtime'ie C (ctypes) i porównano wyniki: m.in. ~105 tys. porównań Ucd (wszystkie krańce tablic), ~1,1 tys. float→tekst, ~1,2 tys. tekst→float, ~7,5 tys. Math, ~20 tys. wbudowanych tekstowych, ~2 tys. join/sort/push/ord/chr, 57 operacji na plikach. Mutacja kodu jest wykrywana.
+- **Uwaga**: brak toolchaina Z# w środowisku (archiwa nie zawierają ziarna ani binarek) — kod Z# zweryfikowano statycznie (balans składni), logikę syscalli modelem w Pythonie na prawdziwych wywołaniach jądra,
+  a C harnessem gcc; pliki `.out` wyprowadzono ręcznie. Pierwsze uruchomienie `rt-parity` w CI jest właściwym testem.
+
 ## Zmiana składni atrybutów: `@when(...)` zamiast `#[when(...)]`
 - Komentarze w Z# są zawsze `#` (jednoliniowe), `##` (dokumentacyjne) i `#( )#` (wieloliniowe) — `#[...]` nie ma już żadnego znaczenia.
 - Atrybut kompilacji warunkowej to osobna składnia: `@when(WARUNEK)` w linii tuż przed elementem. Lekser zna teraz znak `@` (`OPS1`),
