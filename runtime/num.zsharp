@@ -221,7 +221,7 @@ func zs_dec_to_float($D, $nd, $E, $neg) {
 }
 
 func zs_ascii_lower($s) {
-    $b = System.bytes($s);
+    $b = zsm_System_bytes($s);
     $n = count($b);
     for ($i = 0; $i < $n; $i++) { if ($b[$i] >= 65 && $b[$i] <= 90) { $b[$i] = $b[$i] + 32; } }
     return zs_str_from_bytes($b);
@@ -229,7 +229,7 @@ func zs_ascii_lower($s) {
 
 # [ok, wartość]: pełne dopasowanie gramatyki strtod do napisu bez białych znaków na brzegach
 func zs_parse_float($s) {
-    $b = System.bytes($s);
+    $b = zsm_System_bytes($s);
     $n = count($b);
     $i = 0;
     $neg = false;
@@ -313,7 +313,7 @@ func zs_f2i($x) {
     $bits = Raw.bits($x);
     $be = ($bits >> 52) & 2047;
     if ($be >= 1023 + 63) { return -9223372036854775807 - 1; }
-    return intval($x);
+    return zs_trunc($x);
 }
 
 func zsm_Math_floor($v) {
@@ -396,3 +396,107 @@ func zsm_Math_sqrt($v) {
     while ($r > $one && !zs_sqrt_gt($y, $r - $ulp, $ulp, $tiny)) { $r = $r - $ulp; }
     return Raw.fromBits(Raw.bits($r) + ($kk + $adj) * 4503599627370496);
 }
+
+# ───────── intval / boolval ─────────
+
+# obcięcie double do int64 (|x| < 2^63, nie NaN) na samych bitach (bez rzutowania)
+func zs_trunc($x) {
+    $bits = Raw.bits($x);
+    $e = (($bits >> 52) & 2047) - 1023;
+    if ($e < 0) { return 0; }
+    $m = ($bits & 4503599627370495) + 4503599627370496;
+    $v = $e >= 52 ? $m << ($e - 52) : $m >> (52 - $e);
+    return $bits < 0 ? -$v : $v;
+}
+
+func zs_ws($c) { return $c === 32 || ($c >= 9 && $c <= 13); }
+
+func zs_hexval($c) {
+    if ($c >= 48 && $c <= 57) { return $c - 48; }
+    if ($c >= 97 && $c <= 102) { return $c - 87; }
+    if ($c >= 65 && $c <= 70) { return $c - 55; }
+    return -1;
+}
+
+# strtod dla zapisu "[+-]0x<cyfry hex>" (bez części ułamkowej i wykładnika) rzutowane na int64 jak w C na x86-64:
+# wartość zaokrąglana do 53 bitów (do parzystej), poza zakresem int64 = INT64_MIN. [ok, wartość]; zapisy z '.' lub 'p' nie są obsługiwane
+func zs_hex_int($b, $s, $e) {
+    $i = $s;
+    $neg = false;
+    if ($i < $e && ($b[$i] === 43 || $b[$i] === 45)) { $neg = $b[$i] === 45; $i++; }
+    if ($e - $i < 3 || $b[$i] !== 48 || ($b[$i + 1] !== 120 && $b[$i + 1] !== 88)) { return [false, 0]; }
+    $i = $i + 2;
+    while ($i < $e && $b[$i] === 48 && $i + 1 < $e) { $i++; }
+    $nd = $e - $i;
+    for ($k = $i; $k < $e; $k++) { if (zs_hexval($b[$k]) < 0) { return [false, 0]; } }
+    $min = -9223372036854775807 - 1;
+    if ($nd > 16 || ($nd === 16 && zs_hexval($b[$i]) >= 8)) { return [true, $min]; }
+    $m = 0;
+    for ($k = $i; $k < $e; $k++) { $m = $m * 16 + zs_hexval($b[$k]); }
+    $bl = 0;
+    $t = $m;
+    while ($t > 0) { $bl++; $t = $t >> 1; }
+    if ($bl > 53) {
+        $sh = $bl - 53;
+        $q = $m >> $sh;
+        $rem = $m & ((1 << $sh) - 1);
+        $half = 1 << ($sh - 1);
+        if ($rem > $half || ($rem === $half && ($q & 1) === 1)) { $q++; }
+        $m = $q << $sh;
+        if ($m < 0) { return [true, $min]; }
+    }
+    return [true, $neg ? -$m : $m];
+}
+
+# napis -> int jak b_intval w C: strtoll (dziesiętnie, cały obcięty napis), a gdy się nie uda strtod i obcięcie (NaN = 0)
+func zs_intval_str($v) {
+    $b = zsm_System_bytes($v);
+    $n = count($b);
+    $s = 0;
+    while ($s < $n && zs_ws($b[$s])) { $s++; }
+    $e = $n;
+    while ($e > $s && zs_ws($b[$e - 1])) { $e--; }
+    $tl = $e - $s;
+    $z = $s;
+    while ($z < $e && $b[$z] !== 0) { $z++; }
+    if ($z === $s) { return 0; }
+    $i = $s;
+    $neg = false;
+    if ($b[$i] === 43 || $b[$i] === 45) { $neg = $b[$i] === 45; $i++; }
+    $d0 = $i;
+    $acc = 0;
+    $ovf = false;
+    while ($i < $z && $b[$i] >= 48 && $b[$i] <= 57) {
+        $d = $b[$i] - 48;
+        if ($acc < -922337203685477580 || ($acc === -922337203685477580 && $d > 8)) { $ovf = true; } else { $acc = $acc * 10 - $d; }
+        $i++;
+    }
+    if ($i === $z && $i > $d0 && !$ovf) {
+        if ($neg) { return $acc; }
+        if ($acc !== -9223372036854775807 - 1) { return -$acc; }
+    }
+    $h = zs_hex_int($b, $s, $z);
+    if ($h[0]) { return $h[1]; }
+    $p = zs_parse_float(zs_bytes_str($b, $s, $z));
+    if (!$p[0]) { return 0; }
+    $bits = Raw.bits($p[1]);
+    if ((($bits >> 52) & 2047) === 2047 && ($bits & 4503599627370495) !== 0) { return 0; }
+    return zs_f2i($p[1]);
+}
+
+func intval($v) {
+    if (is_int($v)) { return $v; }
+    if (is_float($v)) {
+        $bits = Raw.bits($v);
+        $be = ($bits >> 52) & 2047;
+        if ($be === 2047 && ($bits & 4503599627370495) !== 0) { return 0; }
+        if ($be >= 1086) { return $bits < 0 ? -9223372036854775807 - 1 : 9223372036854775807; }
+        return zs_trunc($v);
+    }
+    if (is_bool($v)) { return $v ? 1 : 0; }
+    if ($v === null) { return 0; }
+    if (is_string($v)) { return zs_intval_str($v); }
+    throw new Error("intval: nie można przekonwertować " . typeof($v));
+}
+
+func boolval($v) { return $v ? true : false; }
