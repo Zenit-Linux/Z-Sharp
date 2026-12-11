@@ -1,0 +1,762 @@
+func zs_net_base() { return 1048576; }
+
+func zs_net_c($h) { return is_int($h) && $h < 1048576; }
+
+func zs_net_add($fd, $kind) {
+    $t = zs_sget("zs_net");
+    if ($t === null) { $t = []; }
+    $t[] = [$fd, $kind];
+    zs_sset("zs_net", $t);
+    return 1048576 + count($t);
+}
+
+# [fd, rodzaj (1 tcp, 2 nasłuch, 3 udp)] albo wyjątek jak net_get w C
+func zs_net_get($h, $fn) {
+    zs_i($h, $fn, 1);
+    $t = zs_sget("zs_net");
+    $i = $h - 1048576;
+    if ($t === null || $i < 1 || $i > count($t) || $t[$i - 1][0] < 0) { throw new Error($fn . ": niepoprawny uchwyt sieciowy " . $h); }
+    return $t[$i - 1];
+}
+
+func zs_net_drop($h) {
+    $t = zs_sget("zs_net");
+    $i = $h - 1048576;
+    $t[$i - 1] = [-1, $t[$i - 1][1]];
+    zs_sset("zs_net", $t);
+    return null;
+}
+
+# ───────── zapis i odczyt adresów ─────────
+
+func zs_hex($n) {
+    if ($n === 0) { return "0"; }
+    $d = "0123456789abcdef";
+    $o = "";
+    while ($n > 0) { $o = substr($d, $n & 15, 1) . $o; $n = $n >> 4; }
+    return $o;
+}
+
+func zs_ip4_text($b, $o) { return $b[$o] . "." . $b[$o + 1] . "." . $b[$o + 2] . "." . $b[$o + 3]; }
+
+# jak inet_ntop z glibc
+func zs_ip_text($b) {
+    if (count($b) === 4) { return zs_ip4_text($b, 0); }
+    $w = [];
+    for ($i = 0; $i < 8; $i++) { $w[] = $b[$i * 2] * 256 + $b[$i * 2 + 1]; }
+    $bb = -1;
+    $bl = 0;
+    $cb = -1;
+    $cl = 0;
+    for ($i = 0; $i < 8; $i++) {
+        if ($w[$i] === 0) {
+            if ($cb === -1) { $cb = $i; $cl = 1; } else { $cl++; }
+        } else if ($cb !== -1) {
+            if ($bb === -1 || $cl > $bl) { $bb = $cb; $bl = $cl; }
+            $cb = -1;
+        }
+    }
+    if ($cb !== -1 && ($bb === -1 || $cl > $bl)) { $bb = $cb; $bl = $cl; }
+    if ($bb !== -1 && $bl < 2) { $bb = -1; }
+    $o = "";
+    for ($i = 0; $i < 8; $i++) {
+        if ($bb !== -1 && $i >= $bb && $i < $bb + $bl) {
+            if ($i === $bb) { $o .= ":"; }
+            continue;
+        }
+        if ($i !== 0) { $o .= ":"; }
+        if ($i === 6 && $bb === 0 && ($bl === 6 || ($bl === 7 && $w[7] !== 1) || ($bl === 5 && $w[5] === 65535))) {
+            $o .= zs_ip4_text($b, 12);
+            break;
+        }
+        $o .= zs_hex($w[$i]);
+    }
+    if ($bb !== -1 && $bb + $bl === 8) { $o .= ":"; }
+    return $o;
+}
+
+# liczba z zapisu dziesiętnego, 0x.. (hex) albo 0.. (ósemkowego); -1 przy błędzie
+func zs_num_base($x) {
+    $b = zsm_System_bytes($x);
+    $n = count($b);
+    if ($n === 0) { return -1; }
+    $base = 10;
+    $i = 0;
+    if ($n > 2 && $b[0] === 48 && ($b[1] === 120 || $b[1] === 88)) { $base = 16; $i = 2; }
+    else if ($n > 1 && $b[0] === 48) { $base = 8; $i = 1; }
+    $v = 0;
+    while ($i < $n) {
+        $d = zs_hexval($b[$i]);
+        if ($d < 0 || $d >= $base) { return -1; }
+        $v = $v * $base + $d;
+        if ($v > 4294967295) { return -1; }
+        $i++;
+    }
+    return $v;
+}
+
+# IPv4 jak inet_aton (a, a.b, a.b.c, a.b.c.d); $strict = tylko cztery części dziesiętne (końcówka IPv6)
+func zs_ip4_parse($s, $strict) {
+    $p = split($s, ".");
+    $n = count($p);
+    if ($n < 1 || $n > 4 || ($strict && $n !== 4)) { return null; }
+    $v = [];
+    foreach ($p as $x) {
+        $y = zs_num_base($x);
+        if ($y < 0) { return null; }
+        if ($strict && ($y > 255 || (strlen($x) > 1 && substr($x, 0, 1) === "0"))) { return null; }
+        $v[] = $y;
+    }
+    $o = [];
+    for ($i = 0; $i < $n - 1; $i++) {
+        if ($v[$i] > 255) { return null; }
+        $o[] = $v[$i];
+    }
+    $last = $v[$n - 1];
+    $k = 5 - $n;
+    if ($last >= 1 << (8 * $k)) { return null; }
+    for ($j = $k - 1; $j >= 0; $j--) { $o[] = ($last >> (8 * $j)) & 255; }
+    return $o;
+}
+
+# słowa 16-bitowe z "a:b:c" (bez "::"); ostatni człon może być zapisem IPv4
+func zs_ip6_words($s) {
+    if ($s === "") { return []; }
+    $parts = split($s, ":");
+    $n = count($parts);
+    $w = [];
+    for ($i = 0; $i < $n; $i++) {
+        $p = $parts[$i];
+        if ($i === $n - 1 && index_of($p, ".") >= 0) {
+            $v = zs_ip4_parse($p, true);
+            if ($v === null) { return null; }
+            $w[] = $v[0] * 256 + $v[1];
+            $w[] = $v[2] * 256 + $v[3];
+            continue;
+        }
+        if ($p === "" || strlen($p) > 4) { return null; }
+        $x = 0;
+        foreach (zsm_System_bytes($p) as $c) {
+            $d = zs_hexval($c);
+            if ($d < 0) { return null; }
+            $x = $x * 16 + $d;
+        }
+        $w[] = $x;
+    }
+    return $w;
+}
+
+func zs_ip6_parse($s) {
+    $i = index_of($s, "::");
+    $w = null;
+    if ($i < 0) {
+        $w = zs_ip6_words($s);
+        if ($w === null || count($w) !== 8) { return null; }
+    } else {
+        $head = substr($s, 0, $i);
+        $tail = substr($s, $i + 2);
+        if (index_of($tail, "::") >= 0) { return null; }
+        $a = zs_ip6_words($head);
+        $b = zs_ip6_words($tail);
+        if ($a === null || $b === null || count($a) + count($b) > 7) { return null; }
+        $w = $a;
+        for ($k = count($a) + count($b); $k < 8; $k++) { $w[] = 0; }
+        foreach ($b as $x) { $w[] = $x; }
+    }
+    $o = [];
+    foreach ($w as $x) { $o[] = $x >> 8; $o[] = $x & 255; }
+    return $o;
+}
+
+# lista bajtów (4 albo 16) albo null
+func zs_ip_parse($s) {
+    if (index_of($s, ":") >= 0) { return zs_ip6_parse($s); }
+    return zs_ip4_parse($s, false);
+}
+
+# priorytet docelowy wg RFC 6724 (reguła 6)
+func zs_addr_prec($b) {
+    if (count($b) === 4) { return 35; }
+    $z = true;
+    for ($i = 0; $i < 15; $i++) { if ($b[$i] !== 0) { $z = false; break; } }
+    if ($z && $b[15] === 1) { return 50; }
+    $z = true;
+    for ($i = 0; $i < 10; $i++) { if ($b[$i] !== 0) { $z = false; break; } }
+    if ($z && $b[10] === 255 && $b[11] === 255) { return 35; }
+    if ($b[0] === 32 && $b[1] === 2) { return 30; }
+    if ($b[0] === 32 && $b[1] === 1 && $b[2] === 0 && $b[3] === 0) { return 5; }
+    if (($b[0] & 254) === 252) { return 3; }
+    if ($b[0] === 254 && ($b[1] & 192) === 192) { return 1; }
+    if ($b[0] === 63 && $b[1] === 254) { return 1; }
+    $z = true;
+    for ($i = 0; $i < 12; $i++) { if ($b[$i] !== 0) { $z = false; break; } }
+    if ($z) { return 1; }
+    return 40;
+}
+
+func zs_sort_addrs($l) {
+    $o = [];
+    foreach ([50, 40, 35, 30, 5, 3, 1] as $p) {
+        foreach ($l as $a) { if (zs_addr_prec($a) === $p) { $o[] = $a; } }
+    }
+    return $o;
+}
+
+func zs_cfg_path($var, $def) {
+    $p = zsm_System_env($var);
+    return $p === null || $p === "" ? $def : $p;
+}
+
+# adresy z pliku hosts dla nazwy (bez rozróżniania wielkości liter)
+func zs_hosts_lookup($name) {
+    $r = zs_slurp(zs_cfg_path("ZS_HOSTS", "/etc/hosts"));
+    $o = [];
+    if ($r[0] !== 0) { return $o; }
+    $want = lower($name);
+    foreach (split($r[1], "\n") as $line) {
+        $h = index_of($line, "#");
+        if ($h >= 0) { $line = substr($line, 0, $h); }
+        $tok = [];
+        foreach (split(replace($line, "\t", " "), " ") as $t) { if ($t !== "") { $tok[] = $t; } }
+        if (count($tok) < 2) { continue; }
+        $a = zs_ip_parse($tok[0]);
+        if ($a === null) { continue; }
+        for ($i = 1; $i < count($tok); $i++) {
+            if (lower($tok[$i]) === $want) { $o[] = $a; break; }
+        }
+    }
+    return $o;
+}
+
+# ───────── pomocnicze wywołania systemowe ─────────
+
+# ppoll na jednym deskryptorze: > 0 gotowy, 0 limit czasu, < 0 -errno ($ms < 0 = bez limitu)
+func zs_poll1($fd, $events, $ms) {
+    $pf = Raw.alloc(8);
+    Raw.store32($pf, $fd);
+    Raw.store16($pf + 4, $events);
+    Raw.store16($pf + 6, 0);
+    $ts = 0;
+    if ($ms >= 0) {
+        $ts = Raw.alloc(16);
+        Raw.store64($ts, intval($ms / 1000));
+        Raw.store64($ts + 8, ($ms % 1000) * 1000000);
+    }
+    $r = zs_sys("ppoll", $pf, 1, $ts, 0, 8);
+    Raw.free($pf);
+    if ($ts !== 0) { Raw.free($ts); }
+    return $r;
+}
+
+# limit odbioru z SO_RCVTIMEO (ms; 0 = brak)
+func zs_rcvtimeo($fd) {
+    $b = Raw.alloc(24);
+    Raw.store32($b + 16, 16);
+    $r = zs_sys("getsockopt", $fd, 1, 20, $b, $b + 16);
+    $ms = 0;
+    if ($r === 0) { $ms = Raw.load64($b) * 1000 + intval(Raw.load64($b + 8) / 1000); }
+    Raw.free($b);
+    return $ms;
+}
+
+func zs_setopt($fd, $level, $opt, $val) {
+    $b = Raw.alloc(8);
+    Raw.store32($b, $val);
+    $r = zs_sys("setsockopt", $fd, $level, $opt, $b, 4);
+    Raw.free($b);
+    return $r;
+}
+
+func zs_set_tmo($fd, $ms) {
+    $b = Raw.alloc(16);
+    Raw.store64($b, $ms > 0 ? intval($ms / 1000) : 0);
+    Raw.store64($b + 8, $ms > 0 ? ($ms % 1000) * 1000 : 0);
+    zs_sys("setsockopt", $fd, 1, 20, $b, 16);
+    zs_sys("setsockopt", $fd, 1, 21, $b, 16);
+    Raw.free($b);
+    return null;
+}
+
+# jak zs_task_wait_fd w C: bez zadań blokuje samo wywołanie, z zadaniami oddaje sterowanie do czasu gotowości (albo limitu odbioru)
+func zs_wait_fd($fd, $events) {
+    if (Task.count() === 0) { return null; }
+    if (zs_poll1($fd, $events, 0) > 0) { return null; }
+    $tmo = zs_rcvtimeo($fd);
+    $t0 = zsm_System_monotonic();
+    while (true) {
+        System.sleep(1);
+        if (zs_poll1($fd, $events, 0) > 0) { return null; }
+        if ($tmo > 0 && zsm_System_monotonic() - $t0 >= $tmo * 1000000) { return null; }
+    }
+    return null;
+}
+
+# sockaddr: [adres bufora, długość] z listy bajtów adresu i portu
+func zs_sockaddr($a, $port) {
+    $sa = Raw.alloc(32);
+    if (count($a) === 4) {
+        Raw.store16($sa, 2);
+        Raw.store8($sa + 2, ($port >> 8) & 255);
+        Raw.store8($sa + 3, $port & 255);
+        for ($i = 0; $i < 4; $i++) { Raw.store8($sa + 4 + $i, $a[$i]); }
+        return [$sa, 16];
+    }
+    Raw.store16($sa, 10);
+    Raw.store8($sa + 2, ($port >> 8) & 255);
+    Raw.store8($sa + 3, $port & 255);
+    for ($i = 0; $i < 16; $i++) { Raw.store8($sa + 8 + $i, $a[$i]); }
+    return [$sa, 28];
+}
+
+# [host, port] z sockaddr pod adresem
+func zs_sa_host($sa) {
+    $f = Raw.load16($sa);
+    $port = Raw.load8($sa + 2) * 256 + Raw.load8($sa + 3);
+    $b = [];
+    if ($f === 2) {
+        for ($i = 0; $i < 4; $i++) { $b[] = Raw.load8($sa + 4 + $i); }
+        return [zs_ip_text($b), $port];
+    }
+    if ($f === 10) {
+        for ($i = 0; $i < 16; $i++) { $b[] = Raw.load8($sa + 8 + $i); }
+        return [zs_ip_text($b), $port];
+    }
+    return ["", 0];
+}
+
+# ───────── DNS po UDP ─────────
+
+func zs_dns_servers() {
+    $o = [];
+    $r = zs_slurp(zs_cfg_path("ZS_RESOLV_CONF", "/etc/resolv.conf"));
+    if ($r[0] === 0) {
+        foreach (split($r[1], "\n") as $line) {
+            $tok = [];
+            foreach (split(replace($line, "\t", " "), " ") as $t) { if ($t !== "") { $tok[] = $t; } }
+            if (count($tok) >= 2 && $tok[0] === "nameserver") {
+                $a = zs_ip_parse($tok[1]);
+                if ($a !== null) { $o[] = $a; }
+            }
+        }
+    }
+    if (count($o) === 0) { $o[] = [127, 0, 0, 1]; }
+    return $o;
+}
+
+func zs_dns_name_end($b, $pos) {
+    while (true) {
+        $l = $b[$pos];
+        if ($l === 0) { return $pos + 1; }
+        if (($l & 192) === 192) { return $pos + 2; }
+        $pos = $pos + $l + 1;
+    }
+    return $pos;
+}
+
+# odpowiedź -> [rcode, lista adresów] albo null (zły pakiet / inny identyfikator)
+func zs_dns_parse($b, $id) {
+    $n = count($b);
+    if ($n < 12 || $b[0] * 256 + $b[1] !== $id || ($b[2] & 128) === 0) { return null; }
+    $rcode = $b[3] & 15;
+    $qd = $b[4] * 256 + $b[5];
+    $an = $b[6] * 256 + $b[7];
+    $pos = 12;
+    for ($i = 0; $i < $qd; $i++) { $pos = zs_dns_name_end($b, $pos) + 4; }
+    $out = [];
+    for ($i = 0; $i < $an; $i++) {
+        if ($pos >= $n) { break; }
+        $pos = zs_dns_name_end($b, $pos);
+        if ($pos + 10 > $n) { break; }
+        $t = $b[$pos] * 256 + $b[$pos + 1];
+        $c = $b[$pos + 2] * 256 + $b[$pos + 3];
+        $rl = $b[$pos + 8] * 256 + $b[$pos + 9];
+        $pos = $pos + 10;
+        if ($pos + $rl > $n) { break; }
+        if ($c === 1 && (($t === 1 && $rl === 4) || ($t === 28 && $rl === 16))) {
+            $a = [];
+            for ($k = 0; $k < $rl; $k++) { $a[] = $b[$pos + $k]; }
+            $out[] = $a;
+        }
+        $pos = $pos + $rl;
+    }
+    return [$rcode, $out];
+}
+
+# zapytanie o rekordy A (1) albo AAAA (28): [rcode, adresy] albo null przy braku odpowiedzi
+func zs_dns_query($name, $qtype) {
+    $id = (zsm_System_monotonic() >> 4) & 65535;
+    $q = [($id >> 8) & 255, $id & 255, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0];
+    foreach (split($name, ".") as $lab) {
+        if ($lab === "") { continue; }
+        $lb = zsm_System_bytes($lab);
+        if (count($lb) > 63) { return null; }
+        $q[] = count($lb);
+        foreach ($lb as $c) { $q[] = $c; }
+    }
+    $q[] = 0;
+    $q[] = 0;
+    $q[] = $qtype;
+    $q[] = 0;
+    $q[] = 1;
+    $n = count($q);
+    $buf = Raw.alloc($n);
+    for ($i = 0; $i < $n; $i++) { Raw.store8($buf + $i, $q[$i]); }
+    $rb = Raw.alloc(4096);
+    $res = null;
+    for ($attempt = 0; $attempt < 2 && $res === null; $attempt++) {
+        foreach (zs_dns_servers() as $srv) {
+            $fd = zs_sys("socket", count($srv) === 4 ? 2 : 10, 2, 0);
+            if ($fd < 0) { continue; }
+            $sa = zs_sockaddr($srv, 53);
+            $sent = zs_sys("sendto", $fd, $buf, $n, 0, $sa[0], $sa[1]);
+            Raw.free($sa[0]);
+            $tries = 0;
+            while ($sent === $n && $tries < 4 && $res === null) {
+                $tries++;
+                if (zs_poll1($fd, 1, 5000) <= 0) { break; }
+                $got = zs_sys("recvfrom", $fd, $rb, 4096, 0, 0, 0);
+                if ($got <= 0) { break; }
+                $bytes = [];
+                for ($i = 0; $i < $got; $i++) { $bytes[] = Raw.load8($rb + $i); }
+                $res = zs_dns_parse($bytes, $id);
+            }
+            zs_sys("close", $fd);
+            if ($res !== null) { break; }
+        }
+    }
+    Raw.free($buf);
+    Raw.free($rb);
+    return $res;
+}
+
+# ───────── resolver (jak getaddrinfo z AF_UNSPEC): [adresy, komunikat błędu] ─────────
+func zs_gai($host) {
+    $a = zs_ip_parse($host);
+    if ($a !== null) { return [[$a], null]; }
+    if ($host === "") { return [[], "Name or service not known"]; }
+    $h = zs_hosts_lookup($host);
+    if (count($h) > 0) { return [zs_sort_addrs($h), null]; }
+    $r4 = zs_dns_query($host, 1);
+    $r6 = $r4 === null ? null : zs_dns_query($host, 28);
+    if ($r4 === null && $r6 === null) { return [[], "Temporary failure in name resolution"]; }
+    $l = [];
+    if ($r6 !== null) { foreach ($r6[1] as $x) { $l[] = $x; } }
+    if ($r4 !== null) { foreach ($r4[1] as $x) { $l[] = $x; } }
+    if (count($l) === 0) { return [[], "Name or service not known"]; }
+    return [zs_sort_addrs($l), null];
+}
+
+# pierwszy adres dla hosta (jak net_addr w C; błąd "host:port: komunikat")
+func zs_net_addr($host, $port) {
+    $r = zs_gai($host);
+    if ($r[1] !== null) { throw new Error($host . ":" . $port . ": " . $r[1]); }
+    return $r[0][0];
+}
+
+func zsm_Socket_resolve($h) {
+    zs_s($h, "Socket.resolve", 1);
+    $r = zs_gai($h);
+    if ($r[1] !== null) { throw new Error($h . ": " . $r[1]); }
+    $o = [];
+    foreach ($r[0] as $a) { $o[] = zs_ip_text($a); }
+    return $o;
+}
+
+# ───────── TCP ─────────
+
+func zs_net_fail($host, $port, $e) { throw new Error($host . ":" . $port . ": " . zs_strerror($e)); }
+
+func zsm_Socket_tcpConnect($h, $p, $ms) {
+    zs_s($h, "Socket.tcpConnect", 1);
+    zs_i($p, "Socket.tcpConnect", 2);
+    zs_i($ms, "Socket.tcpConnect", 3);
+    $a = zs_net_addr($h, $p);
+    $fd = zs_sys("socket", count($a) === 4 ? 2 : 10, 1, 0);
+    if ($fd < 0) { zs_net_fail($h, $p, -$fd); }
+    $sa = zs_sockaddr($a, $p);
+    $rc = 0;
+    if ($ms > 0) {
+        $fl = zs_sys("fcntl", $fd, 3, 0);
+        zs_sys("fcntl", $fd, 4, $fl | 2048);
+        $rc = zs_sys("connect", $fd, $sa[0], $sa[1]);
+        if ($rc === -115) {
+            $pr = zs_poll1($fd, 4, $ms);
+            if ($pr <= 0) {
+                zs_sys("close", $fd);
+                Raw.free($sa[0]);
+                throw new Error($h . ":" . $p . ": " . ($pr === 0 ? "connection timed out" : zs_strerror(-$pr)));
+            }
+            $eb = Raw.alloc(8);
+            Raw.store32($eb + 4, 4);
+            zs_sys("getsockopt", $fd, 1, 4, $eb, $eb + 4);
+            $err = Raw.load32s($eb);
+            Raw.free($eb);
+            $rc = $err !== 0 ? -$err : 0;
+        }
+        zs_sys("fcntl", $fd, 4, $fl);
+    } else {
+        $rc = zs_sys("connect", $fd, $sa[0], $sa[1]);
+    }
+    Raw.free($sa[0]);
+    if ($rc < 0) {
+        zs_sys("close", $fd);
+        zs_net_fail($h, $p, -$rc);
+    }
+    zs_setopt($fd, 6, 1, 1);
+    return zs_net_add($fd, 1);
+}
+
+func zsm_Socket_tcpListen($h, $p) {
+    zs_s($h, "Socket.tcpListen", 1);
+    zs_i($p, "Socket.tcpListen", 2);
+    $a = zs_net_addr($h, $p);
+    $fd = zs_sys("socket", count($a) === 4 ? 2 : 10, 1, 0);
+    if ($fd < 0) { zs_net_fail($h, $p, -$fd); }
+    zs_setopt($fd, 1, 2, 1);
+    $sa = zs_sockaddr($a, $p);
+    $rc = zs_sys("bind", $fd, $sa[0], $sa[1]);
+    Raw.free($sa[0]);
+    if ($rc >= 0) { $rc = zs_sys("listen", $fd, 128); }
+    if ($rc < 0) {
+        zs_sys("close", $fd);
+        zs_net_fail($h, $p, -$rc);
+    }
+    return zs_net_add($fd, 2);
+}
+
+func zsm_Socket_accept($h) {
+    if (zs_net_c($h)) { return Socket.accept($h); }
+    $x = zs_net_get($h, "Socket.accept");
+    if ($x[1] !== 2) { throw new Error("Socket.accept: to nie jest gniazdo nasłuchujące"); }
+    $sa = Raw.alloc(136);
+    $fd = 0;
+    zs_wait_fd($x[0], 1);
+    while (true) {
+        Raw.store32($sa + 128, 128);
+        $fd = zs_sys("accept", $x[0], $sa, $sa + 128);
+        if ($fd === -4) { continue; }
+        break;
+    }
+    if ($fd < 0) { Raw.free($sa); throw new Error("Socket.accept: " . zs_strerror(-$fd)); }
+    zs_setopt($fd, 6, 1, 1);
+    $hp = zs_sa_host($sa);
+    Raw.free($sa);
+    return ["handle" => zs_net_add($fd, 1), "host" => $hp[0], "port" => $hp[1]];
+}
+
+# odbiór do $max bajtów (adres bufora, długość) albo null (limit czasu); EOF = 0 bajtów
+func zs_recv_raw($fd, $buf, $max, $fn) {
+    $n = 0;
+    zs_wait_fd($fd, 1);
+    while (true) {
+        $n = zs_sys("recvfrom", $fd, $buf, $max, 0, 0, 0);
+        if ($n === -4) { continue; }
+        break;
+    }
+    if ($n < 0) {
+        if ($n === -11) { return null; }
+        throw new Error($fn . ": " . zs_strerror(-$n));
+    }
+    return $n;
+}
+
+func zsm_Socket_read($h, $m) {
+    if (zs_net_c($h)) { return Socket.read($h, $m); }
+    $x = zs_net_get($h, "Socket.read");
+    zs_i($m, "Socket.read", 2);
+    if ($m < 1) { $m = 1; }
+    if ($m > 16777216) { $m = 16777216; }
+    if ($x[1] !== 1) { throw new Error("Socket.read: to nie jest połączenie TCP"); }
+    $buf = Raw.alloc($m + 4);
+    $n = zs_recv_raw($x[0], $buf, $m, "Socket.read");
+    if ($n === null) { Raw.free($buf); return null; }
+    # niepełna sekwencja UTF-8 na końcu porcji: dobierz brakujące bajty, żeby znak nie został uszkodzony
+    for ($back = 1; $back <= 3 && $back <= $n; $back++) {
+        $c = Raw.load8($buf + $n - $back);
+        if (($c & 192) === 128) { continue; }
+        $need = $c >= 240 ? 4 : ($c >= 224 ? 3 : ($c >= 192 ? 2 : 1));
+        if ($need > $back) {
+            $want = $need - $back;
+            $got = 0;
+            while ($got < $want) {
+                $r = zs_sys("recvfrom", $x[0], $buf + $n + $got, $want - $got, 0, 0, 0);
+                if ($r <= 0) { break; }
+                $got = $got + $r;
+            }
+            $n = $n + $got;
+        }
+        break;
+    }
+    $s = zs_utf8_lossy($buf, $n);
+    Raw.free($buf);
+    return $s;
+}
+
+# wysyłka $n bajtów spod adresu $buf (pętla po krótkich zapisach i EINTR; MSG_NOSIGNAL); zwraca 0 albo errno
+func zs_send_all($fd, $buf, $n) {
+    $off = 0;
+    while ($off < $n) {
+        $w = zs_sys("sendto", $fd, $buf + $off, $n - $off, 16384, 0, 0);
+        if ($w === -4) { continue; }
+        if ($w < 0) { return -$w; }
+        $off = $off + $w;
+    }
+    return 0;
+}
+
+func zsm_Socket_write($h, $d) {
+    if (zs_net_c($h)) { return Socket.write($h, $d); }
+    $x = zs_net_get($h, "Socket.write");
+    $t = "" . $d;
+    if ($x[1] !== 1) { throw new Error("Socket.write: to nie jest połączenie TCP"); }
+    $n = strlen($t);
+    $buf = Raw.alloc($n + 1);
+    Raw.putStr($buf, $t);
+    $e = zs_send_all($x[0], $buf, $n);
+    Raw.free($buf);
+    if ($e !== 0) { throw new Error("Socket.write: " . zs_strerror($e)); }
+    return $n;
+}
+
+func zsm_Socket_readBytes($h, $m) {
+    if (zs_net_c($h)) { return Socket.readBytes($h, $m); }
+    $x = zs_net_get($h, "Socket.readBytes");
+    zs_i($m, "Socket.readBytes", 2);
+    if ($m < 1) { $m = 1; }
+    if ($m > 16777216) { $m = 16777216; }
+    if ($x[1] !== 1) { throw new Error("Socket.readBytes: to nie jest połączenie TCP"); }
+    $buf = Raw.alloc($m);
+    $n = zs_recv_raw($x[0], $buf, $m, "Socket.readBytes");
+    if ($n === null) { Raw.free($buf); return null; }
+    $o = [];
+    for ($i = 0; $i < $n; $i++) { $o[] = Raw.load8($buf + $i); }
+    Raw.free($buf);
+    return $o;
+}
+
+func zsm_Socket_writeBytes($h, $d) {
+    if (zs_net_c($h)) { return Socket.writeBytes($h, $d); }
+    $x = zs_net_get($h, "Socket.writeBytes");
+    if ($x[1] !== 1) { throw new Error("Socket.writeBytes: to nie jest połączenie TCP"); }
+    if (!is_array($d)) { throw new Error("Socket.writeBytes: drugi argument ma być tablicą bajtów, jest " . typeof($d)); }
+    $n = count($d);
+    $buf = Raw.alloc($n + 1);
+    $i = 0;
+    foreach ($d as $e) {
+        if (!is_int($e) || $e < 0 || $e > 255) { Raw.free($buf); throw new Error("Socket.writeBytes: element " . $i . " nie jest bajtem (0..255)"); }
+        Raw.store8($buf + $i, $e);
+        $i++;
+    }
+    $e = zs_send_all($x[0], $buf, $n);
+    Raw.free($buf);
+    if ($e !== 0) { throw new Error("Socket.writeBytes: " . zs_strerror($e)); }
+    return null;
+}
+
+func zsm_Socket_close($h) {
+    if (zs_net_c($h)) { return Socket.close($h); }
+    zs_i($h, "Socket.close", 1);
+    $t = zs_sget("zs_net");
+    $i = $h - 1048576;
+    if ($t === null || $i < 1 || $i > count($t) || $t[$i - 1][0] < 0) { return null; }
+    $fd = $t[$i - 1][0];
+    if ($t[$i - 1][1] === 1) { zs_sys("shutdown", $fd, 2); }
+    zs_sys("close", $fd);
+    zs_net_drop($h);
+    return null;
+}
+
+func zsm_Socket_setTimeout($h, $ms) {
+    if (zs_net_c($h)) { return Socket.setTimeout($h, $ms); }
+    $x = zs_net_get($h, "Socket.setTimeout");
+    zs_i($ms, "Socket.setTimeout", 2);
+    if ($x[1] !== 2) { zs_set_tmo($x[0], $ms); }
+    return null;
+}
+
+# ───────── UDP i adresy gniazda ─────────
+
+func zsm_Socket_udpBind($h, $p) {
+    zs_s($h, "Socket.udpBind", 1);
+    zs_i($p, "Socket.udpBind", 2);
+    $a = zs_net_addr($h, $p);
+    $fd = zs_sys("socket", count($a) === 4 ? 2 : 10, 2, 0);
+    if ($fd < 0) { zs_net_fail($h, $p, -$fd); }
+    $sa = zs_sockaddr($a, $p);
+    $rc = zs_sys("bind", $fd, $sa[0], $sa[1]);
+    Raw.free($sa[0]);
+    if ($rc < 0) {
+        zs_sys("close", $fd);
+        zs_net_fail($h, $p, -$rc);
+    }
+    return zs_net_add($fd, 3);
+}
+
+func zsm_Socket_sendTo($h, $host, $p, $d) {
+    if (zs_net_c($h)) { return Socket.sendTo($h, $host, $p, $d); }
+    $x = zs_net_get($h, "Socket.sendTo");
+    zs_s($host, "Socket.sendTo", 2);
+    zs_i($p, "Socket.sendTo", 3);
+    $t = "" . $d;
+    if ($x[1] !== 3) { throw new Error("Socket.sendTo: to nie jest gniazdo UDP"); }
+    $a = zs_net_addr($host, $p);
+    $sa = zs_sockaddr($a, $p);
+    $n = strlen($t);
+    $buf = Raw.alloc($n + 1);
+    Raw.putStr($buf, $t);
+    $r = zs_sys("sendto", $x[0], $buf, $n, 0, $sa[0], $sa[1]);
+    Raw.free($buf);
+    Raw.free($sa[0]);
+    if ($r < 0) { throw new Error("Socket.sendTo: " . zs_strerror(-$r)); }
+    return $r;
+}
+
+func zsm_Socket_recvFrom($h, $m) {
+    if (zs_net_c($h)) { return Socket.recvFrom($h, $m); }
+    $x = zs_net_get($h, "Socket.recvFrom");
+    zs_i($m, "Socket.recvFrom", 2);
+    if ($m < 1) { $m = 1; }
+    if ($m > 1048576) { $m = 1048576; }
+    if ($x[1] !== 3) { throw new Error("Socket.recvFrom: to nie jest gniazdo UDP"); }
+    $buf = Raw.alloc($m);
+    $sa = Raw.alloc(136);
+    $n = 0;
+    while (true) {
+        Raw.store32($sa + 128, 128);
+        $n = zs_sys("recvfrom", $x[0], $buf, $m, 0, $sa, $sa + 128);
+        if ($n === -4) { continue; }
+        break;
+    }
+    if ($n < 0) {
+        Raw.free($buf);
+        Raw.free($sa);
+        if ($n === -11) { return null; }
+        throw new Error("Socket.recvFrom: " . zs_strerror(-$n));
+    }
+    $hp = zs_sa_host($sa);
+    $s = zs_utf8_lossy($buf, $n);
+    Raw.free($buf);
+    Raw.free($sa);
+    return ["data" => $s, "host" => $hp[0], "port" => $hp[1]];
+}
+
+func zs_net_name($h, $peer, $fn) {
+    $x = zs_net_get($h, $fn);
+    $sa = Raw.alloc(136);
+    Raw.store32($sa + 128, 128);
+    $rc = zs_sys($peer ? "getpeername" : "getsockname", $x[0], $sa, $sa + 128);
+    if ($rc < 0) { Raw.free($sa); throw new Error($fn . ": " . zs_strerror(-$rc)); }
+    $hp = zs_sa_host($sa);
+    Raw.free($sa);
+    return ["host" => $hp[0], "port" => $hp[1]];
+}
+
+func zsm_Socket_localAddr($h) {
+    if (zs_net_c($h)) { return Socket.localAddr($h); }
+    return zs_net_name($h, false, "Socket.localAddr");
+}
+
+func zsm_Socket_peerAddr($h) {
+    if (zs_net_c($h)) { return Socket.peerAddr($h); }
+    return zs_net_name($h, true, "Socket.peerAddr");
+}
