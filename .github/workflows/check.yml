@@ -51,6 +51,14 @@ jobs:
           ZS_RT=z zsc run tests/rt_ucd_parity.zsharp | diff - tests/rt_ucd_parity.out
           zsc run tests/rt_num_parity.zsharp | diff - tests/rt_num_parity.out
           ZS_RT=z zsc run tests/rt_num_parity.zsharp | diff - tests/rt_num_parity.out
+          zsc run tests/rt_proc_parity.zsharp | diff - tests/rt_proc_parity.out
+          ZS_RT=z zsc run tests/rt_proc_parity.zsharp | diff - tests/rt_proc_parity.out
+          zsc run tests/rt_net_parity.zsharp | diff - tests/rt_net_parity.out
+          ZS_RT=z zsc run tests/rt_net_parity.zsharp | diff - tests/rt_net_parity.out
+          zsc run tests/rt_tz_parity.zsharp | diff - tests/rt_tz_parity.out
+          ZS_RT=z zsc run tests/rt_tz_parity.zsharp | diff - tests/rt_tz_parity.out
+          zsc run tests/rt_misc_parity.zsharp | diff - tests/rt_misc_parity.out
+          ZS_RT=z zsc run tests/rt_misc_parity.zsharp | diff - tests/rt_misc_parity.out
       - name: zzc — jw.
         run: |
           zzc tests/rt_parity.zsharp -o /tmp/rt_c && /tmp/rt_c | diff - tests/rt_parity.out
@@ -61,3 +69,11 @@ jobs:
           ZS_RT=z zzc tests/rt_ucd_parity.zsharp -o /tmp/rt_ucd_parity_z && /tmp/rt_ucd_parity_z | diff - tests/rt_ucd_parity.out
           zzc tests/rt_num_parity.zsharp -o /tmp/rt_num_parity_c && /tmp/rt_num_parity_c | diff - tests/rt_num_parity.out
           ZS_RT=z zzc tests/rt_num_parity.zsharp -o /tmp/rt_num_parity_z && /tmp/rt_num_parity_z | diff - tests/rt_num_parity.out
+          zzc tests/rt_proc_parity.zsharp -o /tmp/rt_proc_parity_c && /tmp/rt_proc_parity_c | diff - tests/rt_proc_parity.out
+          ZS_RT=z zzc tests/rt_proc_parity.zsharp -o /tmp/rt_proc_parity_z && /tmp/rt_proc_parity_z | diff - tests/rt_proc_parity.out
+          zzc tests/rt_net_parity.zsharp -o /tmp/rt_net_parity_c && /tmp/rt_net_parity_c | diff - tests/rt_net_parity.out
+          ZS_RT=z zzc tests/rt_net_parity.zsharp -o /tmp/rt_net_parity_z && /tmp/rt_net_parity_z | diff - tests/rt_net_parity.out
+          zzc tests/rt_tz_parity.zsharp -o /tmp/rt_tz_parity_c && /tmp/rt_tz_parity_c | diff - tests/rt_tz_parity.out
+          ZS_RT=z zzc tests/rt_tz_parity.zsharp -o /tmp/rt_tz_parity_z && /tmp/rt_tz_parity_z | diff - tests/rt_tz_parity.out
+          zzc tests/rt_misc_parity.zsharp -o /tmp/rt_misc_parity_c && /tmp/rt_misc_parity_c | diff - tests/rt_misc_parity.out
+          ZS_RT=z zzc tests/rt_misc_parity.zsharp -o /tmp/rt_misc_parity_z && /tmp/rt_misc_parity_z | diff - tests/rt_misc_parity.out
