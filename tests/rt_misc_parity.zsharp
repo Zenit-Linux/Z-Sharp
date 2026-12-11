@@ -1,0 +1,37 @@
+echo Math.pow(2, 10), Math.pow(2, 62), Math.pow(2, 63), Math.pow(-2, 63), Math.pow(3, 40), Math.pow(10, 19), Math.pow(7, 0), Math.pow(0, 0), Math.pow(2, -2);
+echo Math.pow(2.0, 0.5), Math.pow(9, 0.5), Math.pow(10, -2), Math.pow(1.5, 3), Math.pow(-8, 3), Math.pow(0.5, 10), Math.pow(2, 0.5) * Math.pow(2, 0.5) > 1.99;
+echo Math.pow(0.0, -1), Math.pow(-1.0, 1000001), Math.pow(1, 1000000000000), Math.pow(2, 2000), Math.pow(2, -2000), Math.pow(-8, 1.0 / 3) === Math.pow(-8, 1.0 / 3);
+try { Math.pow("x", 2); } catch (Exception $e) { echo $e->getMessage(); }
+
+dump(null);
+dump(true);
+dump(-5);
+dump(1.5);
+dump("a\"b\\c\n\t\0z");
+dump([1, "x", [2.5, null], [5 => "a", "k" => true]]);
+dump([]);
+
+System.sleep(20);
+echo System.monotonic() > 0;
+
+$d = "/tmp/zs_rt_misc_" . System.pid();
+Directory.create($d);
+Directory.create($d . "/proj");
+Directory.create($d . "/proj/lib");
+Directory.create($d . "/proj/sub");
+File.write($d . "/proj/Z#.toml", "name = \"x\"\ncore = \"lib/core.zsharp\"\nstdlib = \"nie.zsharp\"\n");
+File.write($d . "/proj/lib/core.zsharp", "");
+File.write($d . "/proj/lib/extra.zsharp", "");
+File.write($d . "/proj/sub/mod.zsharp", "");
+echo replace(System.resolveImport(["Workspace", "core"], $d . "/proj/sub"), $d, "D");
+echo replace(System.resolveImport(["Workspace", "core", "extra"], $d . "/proj"), $d, "D");
+echo System.resolveImport(["Workspace", "core", "brak"], $d . "/proj") === null, System.resolveImport(["Workspace", "stdlib"], $d . "/proj") === null, System.resolveImport(["Workspace", "inne"], $d . "/proj") === null;
+echo replace(System.resolveImport(["sub", "mod"], $d . "/proj"), $d, "D"), System.resolveImport(["sub", "nie"], $d . "/proj") === null, System.resolveImport([], $d) === null;
+File.delete($d . "/proj/sub/mod.zsharp");
+File.delete($d . "/proj/lib/extra.zsharp");
+File.delete($d . "/proj/lib/core.zsharp");
+File.delete($d . "/proj/Z#.toml");
+Directory.remove($d . "/proj/sub");
+Directory.remove($d . "/proj/lib");
+Directory.remove($d . "/proj");
+Directory.remove($d);
