@@ -1,11 +1,16 @@
-func zs_x86() { return System.architecture() !== "aarch64"; }
+func zs_x86() { return zsm_System_architecture() !== "aarch64"; }
 
 # numer wywołania: [x86_64, aarch64]
 func zs_nr($name) {
     $t = ["read" => [0, 63], "write" => [1, 64], "close" => [3, 57], "getpid" => [39, 172], "nanosleep" => [35, 101],
           "getcwd" => [79, 17], "chdir" => [80, 49], "clock_gettime" => [228, 113], "openat" => [257, 56], "mkdirat" => [258, 34],
           "unlinkat" => [263, 35], "renameat" => [264, 38], "faccessat" => [269, 48], "newfstatat" => [262, 79],
-          "readlinkat" => [267, 78], "symlinkat" => [266, 36], "fchmodat" => [268, 53], "getdents64" => [217, 61]];
+          "readlinkat" => [267, 78], "symlinkat" => [266, 36], "fchmodat" => [268, 53], "getdents64" => [217, 61],
+          "pipe2" => [293, 59], "dup3" => [292, 24], "execve" => [59, 221], "clone" => [56, 220], "wait4" => [61, 260],
+          "exit_group" => [231, 94], "ppoll" => [271, 73],
+          "socket" => [41, 198], "connect" => [42, 203], "accept" => [43, 202], "sendto" => [44, 206], "recvfrom" => [45, 207],
+          "shutdown" => [48, 210], "bind" => [49, 200], "listen" => [50, 201], "getsockname" => [51, 204], "getpeername" => [52, 205],
+          "setsockopt" => [54, 208], "getsockopt" => [55, 209], "fcntl" => [72, 25], "nanosleep" => [35, 101]];
     $p = $t[$name] ?? null;
     if ($p === null) { throw new Error("Raw: nieznane wywołanie systemowe " . $name); }
     return zs_x86() ? $p[0] : $p[1];
@@ -306,4 +311,415 @@ func zsm_Directory_list($p) {
     zs_sys("close", $fd);
     Raw.free($buf);
     return sort($names);
+}
+
+# ───────── System: stałe, tekst/bajty, katalogi, procesory, zegar monotoniczny, stdin (faza 2, część 2) ─────────
+
+func zs_a($v, $fn, $pos) {
+    if (!is_array($v)) { throw new Error($fn . ": argument #" . $pos . " powinien być tablicą, jest " . typeof($v)); }
+    return $v;
+}
+
+func zsm_System_os() { return "linux"; }
+
+# ta sama wartość co w C (wersje komponentów nie są tu zmieniane)
+func zsm_System_version() { return "0.0.1"; }
+
+# architektura bez libc: nr 39 to getpid na x86-64 (wynik > 0), a na aarch64 umount2(NULL, 0), które zawsze zwraca błąd;
+# na aarch64 getpid ma nr 172. Obsługiwane są tylko x86-64 i aarch64 (jak Raw.syscall); wynik pamiętany w zs_sget.
+func zsm_System_architecture() {
+    $c = zs_sget("zs_arch");
+    if ($c === null) {
+        $c = "unknown";
+        if (Raw.syscall(39, 0, 0, 0, 0, 0, 0) > 0) { $c = "x86_64"; }
+        else if (Raw.syscall(172, 0, 0, 0, 0, 0, 0) > 0) { $c = "aarch64"; }
+        zs_sset("zs_arch", $c);
+    }
+    return $c;
+}
+
+# bajty napisu jako tablica liczb 0..255
+func zsm_System_bytes($s) {
+    zs_s($s, "System.bytes", 1);
+    $n = strlen($s);
+    $o = [];
+    if ($n === 0) { return $o; }
+    $p = Raw.alloc($n + 1);
+    Raw.putStr($p, $s);
+    for ($i = 0; $i < $n; $i++) { $o[] = Raw.load8($p + $i); }
+    Raw.free($p);
+    return $o;
+}
+
+# jak utf8_lossy w C (String::from_utf8_lossy): każda maksymalna niepoprawna podsekwencja -> U+FFFD; $p = adres bajtów, $n = ich liczba
+func zs_utf8_lossy($p, $n) {
+    $out = Raw.alloc($n * 3 + 1);
+    $o = 0;
+    $i = 0;
+    while ($i < $n) {
+        $c = Raw.load8($p + $i);
+        if ($c < 128) { Raw.store8($out + $o, $c); $o++; $i++; continue; }
+        $need = 0;
+        $lo = 128;
+        $hi = 191;
+        if ($c >= 194 && $c <= 223) { $need = 1; }
+        else if ($c === 224) { $need = 2; $lo = 160; }
+        else if ($c >= 225 && $c <= 236) { $need = 2; }
+        else if ($c === 237) { $need = 2; $hi = 159; }
+        else if ($c >= 238 && $c <= 239) { $need = 2; }
+        else if ($c === 240) { $need = 3; $lo = 144; }
+        else if ($c >= 241 && $c <= 243) { $need = 3; }
+        else if ($c === 244) { $need = 3; $hi = 143; }
+        else { Raw.store8($out + $o, 239); Raw.store8($out + $o + 1, 191); Raw.store8($out + $o + 2, 189); $o = $o + 3; $i++; continue; }
+        $j = 1;
+        $ok = true;
+        while ($j <= $need) {
+            if ($i + $j >= $n) { $ok = false; break; }
+            $d = Raw.load8($p + $i + $j);
+            $l = $j === 1 ? $lo : 128;
+            $h = $j === 1 ? $hi : 191;
+            if ($d < $l || $d > $h) { $ok = false; break; }
+            $j++;
+        }
+        if ($ok) { Raw.copy($out + $o, $p + $i, $need + 1); $o = $o + $need + 1; $i = $i + $need + 1; }
+        else { Raw.store8($out + $o, 239); Raw.store8($out + $o + 1, 191); Raw.store8($out + $o + 2, 189); $o = $o + 3; $i = $i + $j; }
+    }
+    $s = Raw.getStr($out, $o);
+    Raw.free($out);
+    return $s;
+}
+
+# napis z tablicy bajtów 0..255 (stratnie: niepoprawny UTF-8 -> U+FFFD)
+func zsm_System_fromBytes($a) {
+    zs_a($a, "System.fromBytes", 1);
+    $n = count($a);
+    $buf = Raw.alloc($n + 1);
+    $i = 0;
+    foreach ($a as $e) {
+        if (!is_int($e) || $e < 0 || $e > 255) { Raw.free($buf); throw new Error("System.fromBytes: elementy muszą być liczbami 0..255"); }
+        Raw.store8($buf + $i, $e);
+        $i++;
+    }
+    $r = zs_utf8_lossy($buf, $n);
+    Raw.free($buf);
+    return $r;
+}
+
+# katalog nadrzędny ścieżki (jak w C: ukośniki końcowe pomijane, brak katalogu = ".", "/" zostaje "/")
+func zsm_System_dirname($p) {
+    zs_s($p, "System.dirname", 1);
+    $b = zsm_System_bytes($p);
+    $i = count($b);
+    while ($i > 1 && $b[$i - 1] === 47) { $i--; }
+    while ($i > 0 && $b[$i - 1] !== 47) { $i--; }
+    while ($i > 1 && $b[$i - 1] === 47) { $i--; }
+    if ($i === 0) { return "."; }
+    if ($i === 1 && $b[0] === 47) { return "/"; }
+    return zs_bytes_str($b, 0, $i);
+}
+
+# liczba procesorów online: zakresy z /sys/devices/system/cpu/online ("0-3,5"), jak sysconf(_SC_NPROCESSORS_ONLN) w glibc;
+# awaryjnie liczba linii "cpuN" w /proc/stat; co najmniej 1
+func zsm_System_cpuCount() {
+    $n = 0;
+    $r = zs_slurp("/sys/devices/system/cpu/online");
+    if ($r[0] === 0) {
+        foreach (split(trim($r[1]), ",") as $part) {
+            $w = split($part, "-");
+            if (count($w) === 2) { $n = $n + intval($w[1]) - intval($w[0]) + 1; }
+            else if ($part !== "") { $n++; }
+        }
+    }
+    if ($n < 1) {
+        $r = zs_slurp("/proc/stat");
+        if ($r[0] === 0) {
+            foreach (split($r[1], "\n") as $l) {
+                if (starts_with($l, "cpu") && strlen($l) > 3 && is_digit(substr($l, 3, 1))) { $n++; }
+            }
+        }
+    }
+    return $n > 0 ? $n : 1;
+}
+
+# nanosekundy od pierwszego wywołania + 1 s (jak w C; początek zapamiętany w zs_sget)
+func zsm_System_monotonic() {
+    $t = zs_clock(1);
+    $now = $t[0] * 1000000000 + $t[1];
+    $t0 = zs_sget("zs_mono0");
+    if ($t0 === null) { zs_sset("zs_mono0", $now); $t0 = $now; }
+    return $now - $t0 + 1000000000;
+}
+
+# Bufor stdin: [adres bufora 64 KB, pozycja, długość] w zs_sget; wspólny dla read_line i System.stdinRead, więc mieszanie ich jest bezpieczne
+func zs_in_state() {
+    $st = zs_sget("zs_in");
+    if ($st === null) { $st = [Raw.alloc(65536), 0, 0]; zs_sset("zs_in", $st); }
+    return $st;
+}
+
+# dopełnia pusty bufor jednym odczytem (EINTR ponawiane); false na EOF/błąd
+func zs_in_fill() {
+    $st = zs_in_state();
+    $r = 0;
+    while (true) {
+        $r = zs_sys("read", 0, $st[0], 65536);
+        if ($r === -4) { continue; }
+        break;
+    }
+    if ($r <= 0) { return false; }
+    zs_sset("zs_in", [$st[0], 0, $r]);
+    return true;
+}
+
+# blokujący odczyt do $n bajtów ze stdin (>= 1 bajt, "" na EOF); Raw.syscall opróżnia bufor wyjścia
+func zsm_System_stdinRead($n) {
+    zs_i($n, "System.stdinRead", 1);
+    if ($n <= 0) { return ""; }
+    if ($n > 16777216) { $n = 16777216; }
+    $st = zs_in_state();
+    if ($st[1] >= $st[2]) {
+        if ($n <= 65536) {
+            if (!zs_in_fill()) { return ""; }
+            $st = zs_in_state();
+        } else {
+            $buf = Raw.alloc($n);
+            $r = 0;
+            while (true) {
+                $r = zs_sys("read", 0, $buf, $n);
+                if ($r === -4) { continue; }
+                break;
+            }
+            $s = $r > 0 ? Raw.getStr($buf, $r) : "";
+            Raw.free($buf);
+            return $s;
+        }
+    }
+    $k = $st[2] - $st[1];
+    if ($k > $n) { $k = $n; }
+    $s = Raw.getStr($st[0] + $st[1], $k);
+    zs_sset("zs_in", [$st[0], $st[1] + $k, $st[2]]);
+    return $s;
+}
+
+# linia ze stdin bez końcowego "\n" i "\r"; null na EOF przed jakimkolwiek znakiem (jak b_read_line w C, bajty dokładnie)
+func read_line() {
+    $out = "";
+    $any = false;
+    while (true) {
+        $st = zs_in_state();
+        if ($st[1] >= $st[2]) {
+            if (!zs_in_fill()) { break; }
+            $st = zs_in_state();
+        }
+        $any = true;
+        $p = $st[1];
+        $end = $st[2];
+        $buf = $st[0];
+        $k = $p;
+        while ($k < $end && Raw.load8($buf + $k) !== 10) { $k++; }
+        if ($k > $p) { $out .= Raw.getStr($buf + $p, $k - $p); }
+        if ($k < $end) { zs_sset("zs_in", [$buf, $k + 1, $end]); break; }
+        zs_sset("zs_in", [$buf, $end, $end]);
+    }
+    if (!$any) { return null; }
+    while (strlen($out) > 0 && ends_with($out, "\r")) { $out = zs_bytes_str(zsm_System_bytes($out), 0, strlen($out) - 1); }
+    return $out;
+}
+
+# ───────── argumenty i środowisko procesu ─────────
+# Stan w zs_sget: "zs_args" (lista napisów), "zs_env" (lista par [klucz, wartość]; klucz null dla wpisu bez '='; kolejność jak w environ).
+# Źródło początkowe: /proc/self/cmdline i /proc/self/environ (wymaga /proc); setEnv/unsetEnv działają na tej liście jak setenv/unsetenv z glibc.
+
+# napis bez bajtów od pierwszego NUL (jak C-string)
+func zs_cstr($s) {
+    $p = index_of($s, chr(0));
+    if ($p < 0) { return $s; }
+    return zs_bytes_str(zsm_System_bytes($s), 0, $p);
+}
+
+# lista napisów rozdzielonych NUL (z NUL po ostatnim)
+func zs_split_nul($s) {
+    if ($s === "") { return []; }
+    $p = split($s, chr(0));
+    $n = count($p);
+    if ($p[$n - 1] !== "") { return $p; }
+    $o = [];
+    for ($i = 0; $i < $n - 1; $i++) { $o[] = $p[$i]; }
+    return $o;
+}
+
+# wpis "k=v" -> [k, v] (dokładne bajty); bez '=' -> [null, wpis]
+func zs_env_pair($e) {
+    $p = index_of($e, "=");
+    if ($p < 0) { return [null, $e]; }
+    $b = zsm_System_bytes($e);
+    return [zs_bytes_str($b, 0, $p), zs_bytes_str($b, $p + 1, count($b))];
+}
+
+func zs_env_find($env, $k) {
+    if ($k === "") { return null; }
+    foreach ($env as $pr) { if ($pr[0] === $k) { return $pr[1]; } }
+    return null;
+}
+
+func zs_env_valid($k) { return $k !== "" && index_of($k, "=") < 0; }
+
+func zs_env_unset($env, $k) {
+    $o = [];
+    foreach ($env as $pr) { if ($pr[0] !== $k) { $o[] = $pr; } }
+    return $o;
+}
+
+func zs_env_set($env, $k, $v) {
+    $n = count($env);
+    for ($i = 0; $i < $n; $i++) {
+        if ($env[$i][0] === $k) { $env[$i] = [$k, $v]; return $env; }
+    }
+    $env[] = [$k, $v];
+    return $env;
+}
+
+func zs_proc_init() {
+    if (zs_sget("zs_proc") !== null) { return null; }
+    zs_sset("zs_proc", true);
+    $a = zs_slurp("/proc/self/cmdline");
+    $args = $a[0] === 0 ? zs_split_nul($a[1]) : [];
+    $e = zs_slurp("/proc/self/environ");
+    $env = [];
+    if ($e[0] === 0) { foreach (zs_split_nul($e[1]) as $x) { $env[] = zs_env_pair($x); } }
+    # jak zs_init w C: launcher (zsi) podaje ścieżkę skryptu w ZS_ARG0 (niepustą); zmienna jest usuwana ze środowiska
+    $a0 = zs_env_find($env, "ZS_ARG0");
+    if ($a0 !== null && $a0 !== "" && count($args) > 0) {
+        $args[0] = $a0;
+        $env = zs_env_unset($env, "ZS_ARG0");
+    }
+    zs_sset("zs_args", $args);
+    zs_sset("zs_env", $env);
+    return null;
+}
+
+# wpisy "k=v" w kolejności environ (do execve)
+func zs_env_strings() {
+    zs_proc_init();
+    $o = [];
+    foreach (zs_sget("zs_env") as $pr) { $o[] = $pr[0] === null ? $pr[1] : $pr[0] . "=" . $pr[1]; }
+    return $o;
+}
+
+func zsm_System_args() {
+    zs_proc_init();
+    return zs_sget("zs_args");
+}
+
+func zsm_System_env($k) {
+    zs_s($k, "System.env", 1);
+    zs_proc_init();
+    return zs_env_find(zs_sget("zs_env"), zs_cstr($k));
+}
+
+func zsm_System_setEnv($k, $v) {
+    zs_s($k, "System.setEnv", 1);
+    zs_s($v, "System.setEnv", 2);
+    zs_proc_init();
+    $name = zs_cstr($k);
+    if (zs_env_valid($name)) { zs_sset("zs_env", zs_env_set(zs_sget("zs_env"), $name, zs_cstr($v))); }
+    return null;
+}
+
+func zsm_System_unsetEnv($k) {
+    zs_s($k, "System.unsetEnv", 1);
+    zs_proc_init();
+    $name = zs_cstr($k);
+    if (zs_env_valid($name)) { zs_sset("zs_env", zs_env_unset(zs_sget("zs_env"), $name)); }
+    return null;
+}
+
+# tablica asocjacyjna posortowana po (klucz, wartość) bajtowo; przy powtórzonym kluczu wygrywa ostatnia wartość (jak w C)
+func zsm_System_environ() {
+    zs_proc_init();
+    $l = [];
+    foreach (zs_sget("zs_env") as $pr) { if ($pr[0] !== null) { $l[] = $pr[0] . chr(1) . $pr[1]; } }
+    $r = [];
+    foreach (sort($l) as $x) {
+        $p = index_of($x, chr(1));
+        $b = zsm_System_bytes($x);
+        $r[zs_bytes_str($b, 0, $p)] = zs_bytes_str($b, $p + 1, count($b));
+    }
+    return $r;
+}
+
+# ───────── File: pliki binarne jako tablice bajtów ─────────
+func zsm_File_readBytes($p) {
+    zs_s($p, "File.readBytes", 1);
+    $a = zs_cpath($p);
+    $fd = zs_sys("openat", -100, $a, 524288, 0);
+    Raw.free($a);
+    if ($fd < 0) { zs_io_die($p, -$fd); }
+    $cap = 65536;
+    $buf = Raw.alloc($cap);
+    $o = [];
+    while (true) {
+        $n = zs_sys("read", $fd, $buf, $cap);
+        if ($n === -4) { continue; }
+        if ($n <= 0) { break; }
+        for ($i = 0; $i < $n; $i++) { $o[] = Raw.load8($buf + $i); }
+    }
+    zs_sys("close", $fd);
+    Raw.free($buf);
+    return $o;
+}
+
+# zapis $n bajtów spod adresu $buf do deskryptora (pętla po krótkich zapisach i EINTR); zwraca 0 albo errno
+func zs_write_raw($fd, $buf, $n) {
+    $off = 0;
+    while ($off < $n) {
+        $w = zs_sys("write", $fd, $buf + $off, $n - $off);
+        if ($w === -4) { continue; }
+        if ($w < 0) { return -$w; }
+        $off = $off + $w;
+    }
+    return 0;
+}
+
+# jak w C: plik jest otwierany (i obcinany) przed sprawdzeniem elementów; do pierwszego błędnego elementu bajty trafiają do pliku
+func zsm_File_writeBytes($p, $a) {
+    zs_s($p, "File.writeBytes", 1);
+    zs_a($a, "File.writeBytes", 2);
+    $pa = zs_cpath($p);
+    $fd = zs_sys("openat", -100, $pa, 524288 + 1 + 64 + 512, 438);
+    Raw.free($pa);
+    if ($fd < 0) { zs_io_die($p, -$fd); }
+    $n = count($a);
+    $buf = Raw.alloc($n + 1);
+    $k = 0;
+    $bad = false;
+    foreach ($a as $e) {
+        if (!is_int($e) || $e < 0 || $e > 255) { $bad = true; break; }
+        Raw.store8($buf + $k, $e);
+        $k++;
+    }
+    zs_write_raw($fd, $buf, $k);
+    zs_sys("close", $fd);
+    Raw.free($buf);
+    if ($bad) { throw new Error("File.writeBytes: elementy muszą być liczbami 0..255"); }
+    return null;
+}
+
+# Jak C: z żyjącymi zadaniami (Task.count() > 0) usypia tylko wołające zadanie przez scheduler, inaczej nanosleep (EINTR ponawiane, reszta czasu z jądra).
+# close(-1) to tylko sposób na opróżnienie bufora wyjścia (Raw.syscall robi to przed każdym wywołaniem), jak fflush(stdout) w C.
+func zsm_System_sleep($ms) {
+    zs_i($ms, "System.sleep", 1);
+    zs_sys("close", -1);
+    if (Task.count() > 0) { Task.sleep($ms); return null; }
+    if ($ms > 0) {
+        $t = Raw.alloc(16);
+        Raw.store64($t, intval($ms / 1000));
+        Raw.store64($t + 8, ($ms % 1000) * 1000000);
+        while (true) {
+            $r = zs_sys("nanosleep", $t, $t);
+            if ($r !== -4) { break; }
+        }
+        Raw.free($t);
+    }
+    return null;
 }
