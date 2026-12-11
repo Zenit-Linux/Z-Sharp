@@ -1,0 +1,16 @@
+1024 4611686018427387904 9223372036854776000 -9223372036854775808 12157665459056929000 10000000000000000000 1 1 0.25
+1.4142135623730951 3.0 0.01 3.375 -512 0.0009765625 true
+Infinity -1.0 1 Infinity 0.0 false
+operacja Pow niedostępna dla string i int
+null
+true
+-5
+1.5
+"a\"b\\c\n\t\0z"
+[1, "x", [2.5, null], [5 => "a", "k" => true]]
+[]
+true
+D/proj/lib/core.zsharp
+D/proj/lib/extra.zsharp
+true true true
+D/proj/sub/mod.zsharp true true
