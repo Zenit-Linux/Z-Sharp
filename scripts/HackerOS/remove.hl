@@ -1,1 +1,5 @@
-
+^> rm -rf /usr/bin/z#
+^> rm -rf /usr/bin/zzc
+^> rm -rf /usr/bin/zsc
+^> rm -rf /usr/bin/zst
+^> rm -rf /usr/bin/zsi
