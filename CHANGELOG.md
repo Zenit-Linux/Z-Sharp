@@ -1,5 +1,62 @@
 # Zmiany (wersja Z# 0.2.0)
 
+## Runtime w Z# — faza 2, część 4: `Math.pow`, `dump`, `System.sleep`, `System.resolveImport` (wersje komponentów bez zmian)
+- **Postęp**: 108 → **112 z 177** w stanie `both` (**61,0% → 63,3%**); `Math` 87% → 100%, `System` 84% → 92%, wbudowane 58% → 59%. Bez prymitywów `Raw`: 112 / 157 = 71,3%.
+- **`runtime/z/pow.zsharp`** (nowy): `Math.pow` — część całkowita jak `zv_pow` (z wykrywaniem przepełnienia int64), część zmiennoprzecinkowa: reguły C99 dla wartości szczególnych i `exp(y·ln x)` w arytmetyce double-double
+  (~100 bitów; Dekker bez FMA). Wynik poprawnie zaokrąglony, także podnormalny (zaokrąglenie wprost do 2^-1074). Stałe jako bity IEEE (`Raw.fromBits`), bez zależności od parsera literałów.
+- **`runtime/z/resolve.zsharp`** (nowy): `System.resolveImport` — te same kroki co w C (Workspace.x przez `Z#.toml` w katalogu i rodzicach, także w `./Z-Sharp`; `Std.x` przez `ZS_STD`/`ZS_HOME`; katalog, cwd, `ZS_PATH`).
+- **`runtime/z/builtins.zsharp`**: `dump` (format zrzutu jak `text_into` w trybie zrzutu: napisy z escapowaniem, tablice z kluczami, obiekty/funkcje przez `"" . $v`). **`runtime/z/sys.zsharp`**: `System.sleep` (+ syscall `nanosleep`).
+- **`lib/prelude.zsharp`**: `ported()` +`dump`; `portedModules()` +3; `zFiles()` +`pow.zsharp`, `resolve.zsharp`. **`lib/embedded.zsharp`** zregenerowany. `runtime/PORT.md`: 4 pozycje `c` → `both`.
+- **Testy/CI**: `tests/rt_misc_parity.zsharp` + `.out` (`zsc`, `zzc`, oba tryby) w zadaniu `rt-parity`.
+- **Weryfikacja** (interpreter podzbioru Z# w Pythonie na prawdziwym `zs_rt.c`): `Math.pow` — 570 porównań z C bit w bit (wartości szczególne 23×23, granice int64, błędy) oraz **17 707 losowych wejść w 6 reżimach**
+  (szerokie x, x bliskie 1 z wykładnikiem do 1e15, wyniki przy granicy przepełnienia, wyniki podnormalne, ujemne x, wykładniki ułamkowe) względem referencji Decimal 90 cyfr — **0 różnic**;
+  pomiar glibc: 0,09% losowych wejść poza poprawnym zaokrągleniem, więc zgodność bitowa z nim nie jest możliwa (opisane w `docs/RUNTIME.md`). `dump` — 321 wartości (w tym 300 losowych zagnieżdżonych) względem C,
+  `resolveImport` — 25 scenariuszy (Workspace, Std, ZS_PATH z pustymi elementami, błędy), `sleep` — czas; razem 349 porównań, 0 różnic.
+- **Granica możliwego bez zmian w kompilatorze**: pozostałe 65 funkcji w C to 20 prymitywów `Raw`, `Task`/`Channel` (przełączanie stosów), 27 wbudowanych wymagających wnętrza wartości, `gc*` i `tlsConnect`.
+  Próba zbudowania kompilatora w środowisku nie powiodła się: repozytorium na GitHubie nie zawiera `bootstrap/` ani ziaren, nie ma wydań z binarkami, a w sandboxie brak LLVM — zmiany w emiterach nie mogły być sprawdzone, więc ich nie wprowadzono.
+
+## Runtime w Z# — faza 2, część 3: `Socket`, `System.localOffset`, `read_line` (wersje komponentów bez zmian)
+- **Postęp**: 91 → **108 z 177** funkcji inwentarza w stanie `both` (**51,4% → 61,0%**); `Socket` 0 → 93% (15 z 16, poza `tlsConnect`), `System` 80% → 84%, wbudowane 56% → 58%. Bez prymitywów `Raw`: 108 / 157 = 68,8%.
+  Pozostałe 69 w C: 20 prymitywów `Raw`, `Task` 8, `Channel` 7 (przełączanie stosów wymaga intrinsików kompilatora), 28 wbudowanych wymagających wnętrza wartości (`count`, `strlen`, `typeof`, `is_*`, `substr`, obiekty…),
+  `Math.pow`, `System.sleep/resolveImport/gc/gcStats`, `Socket.tlsConnect`.
+- **`runtime/z/net.zsharp`** (nowy): `Socket.resolve/tcpConnect/tcpListen/accept/read/write/close/setTimeout/udpBind/sendTo/recvFrom/localAddr/peerAddr/readBytes/writeBytes` na `Raw.syscall`.
+  Uchwyty Z# >= 1048576, uchwyty C (np. z `tlsConnect`) przekazywane do C. Z żyjącymi zadaniami oczekiwanie oddaje sterowanie (`System.sleep(1)` + `ppoll`), bez zadań blokuje jak w C.
+  Własny resolver: liczbowy (`inet_aton`/`inet_pton`/`inet_ntop` jak w glibc), `/etc/hosts` (`ZS_HOSTS`), DNS po UDP wg `/etc/resolv.conf` (`ZS_RESOLV_CONF`; A i AAAA), kolejność wg reguły 6 RFC 6724.
+  Dopełnianie niepełnej sekwencji UTF-8 w `read`, limity i komunikaty błędów jak w C.
+- **`runtime/z/tz.zsharp`** (nowy): `System.localOffset` — plik TZif v2+ (przejścia 64-bitowe + końcówka POSIX), zapis POSIX TZ (`M`, `J`, `n`, czasy ze znakiem, `<+03>`), TZ/`:nazwa`/`/etc/localtime`/`TZDIR` jak `tzset`,
+  w tym cecha glibc dla lat <= 1970 (początek roku = epoka).
+- **`runtime/z/sys.zsharp`**: `read_line` i `System.stdinRead` na wspólnym buforze stdin 64 KB; nowe numery wywołań (`socket`, `connect`, `accept`, `sendto`, `recvfrom`, `shutdown`, `bind`, `listen`, `getsockname`, `getpeername`, `setsockopt`, `getsockopt`, `fcntl`).
+- **`runtime/z/errno.zsharp`**: tablica rozszerzona do wszystkich 131 kodów glibc (było 52).
+- **`lib/prelude.zsharp`**: `ported()` +`read_line`; `portedModules()` +16 funkcji; `zFiles()` +`net.zsharp`, `tz.zsharp`. **`lib/embedded.zsharp`** zregenerowany. `runtime/PORT.md`: 17 pozycji `c` → `both`.
+- **Testy/CI**: `tests/rt_net_parity.zsharp` (pętla zwrotna: TCP w obie strony, UDP, błędy, UTF-8 na granicy odczytu) i `tests/rt_tz_parity.zsharp` (+ `.out`), dopisane do zadania `rt-parity` w `.github/workflows/check.yml` (`zsc`, `zzc`, oba tryby).
+- **Weryfikacja** (jak poprzednio: interpreter podzbioru Z# w Pythonie na prawdziwym `zs_rt.c`): `Socket` — 57 porównań z C (resolve 20 adresów i 9 błędów, TCP Z#↔C w obie strony, UDP, `readBytes`/`writeBytes`, limity czasu, EOF,
+  `Connection refused`, `Address already in use`, uchwyty C przez Z#) oraz resolver na lokalnym serwerze DNS (hosts, CNAME, NXDOMAIN, brak odpowiedzi) — 0 różnic; `localOffset` — **14 473 porównań z `localtime_r` glibc, 0 różnic**
+  (28 stref z bazy tzdata, 22 zapisy POSIX/ścieżki, przejścia DST, daty od 1906 do 2100+ i skrajne); `read_line` — 25 przypadków (CRLF, brak końca linii, NUL, bajty niepoprawne w UTF-8, linie > 64 KB, mieszanie z `stdinRead`).
+  Dodatkowo regresja: 2671 porównań wcześniej przepisanych wbudowanych, `rt_parity`, `rt_ucd_parity`, `rt_sys_parity`, `rt_proc_parity` w trybie Z#.
+- **Uwaga**: kod Z# nadal nie był uruchomiony przez prawdziwy `zsc/zzc` (brak ziarna) — pierwszy przebieg CI jest właściwą weryfikacją; `.out` nowych testów wyprowadzono z interpretera (tryb Z# = tryb C tam, gdzie C da się wywołać bez wyjątków).
+
+## Runtime w Z# — faza 2, część 2: `Process`, `System.*`, bajty plików, `intval`/`boolval` (wersje komponentów bez zmian)
+- **Postęp**: 71 → **91 z 177** funkcji inwentarza w stanie `both` (**40,1% → 51,4%**); `Process` 0 → 100%, `System` 24% → 80%, `File` 84% → 100%, wbudowane 53% → 56%. Tabela historii: `docs/RUNTIME.md`.
+- **`runtime/z/proc.zsharp`** (nowy): `Process.exec/run` na `Raw.syscall` — `clone(SIGCHLD)`, `execve` z wyszukiwaniem w `PATH` jak `execvp` z glibc (EACCES/ENOENT/ESTALE/ENOTDIR/ENODEV/ETIMEDOUT dalej, ENOEXEC przez `/bin/sh`),
+  `wait4`, `pipe2` + `ppoll`; komunikat „polecenie: opis błędu” i kod 127 w potomku jak w C. Wszystko, czego potrzebuje potomek, jest przygotowane przed rozwidleniem.
+- **`runtime/z/sys.zsharp`**: `System.os/architecture/version/dirname/cpuCount/monotonic/stdinRead/bytes/fromBytes`, środowisko i argumenty (`System.args/env/environ/setEnv/unsetEnv` — stan w `zs_sget`, źródło `/proc/self/environ`
+  i `/proc/self/cmdline`, obsługa `ZS_ARG0` jak w `zs_init`, kolejność i semantyka `setenv/unsetenv` z glibc), `File.readBytes/writeBytes` (zapis częściowy do pierwszego błędnego elementu jak w C).
+  `System.version` zwraca tę samą wartość co C (`0.0.1`) — **żadne wersje nie zostały zmienione**.
+- **`runtime/z/num.zsharp`**: `intval` (int/float z nasyceniem/bool/null/tekst: `strtoll` dziesiętnie, potem `strtod` + obcięcie, zapis szesnastkowy całkowity) i `boolval`; `zs_trunc` (obcięcie double → int64 na samych bitach);
+  `zs_f2i` używa `zs_trunc` zamiast `intval` (unikamy rekurencji, gdy `intval` jest w Z#).
+- **Niezależność od C wewnątrz runtime'u Z#**: `System.bytes(...)` w `builtins/num/ucd/sys.zsharp` zastąpione `zsm_System_bytes(...)` (linker przepisuje tylko wywołania w programie użytkownika, nie w doklejanym runtime'ie, więc te wywołania nadal szły do C);
+  `zs_x86()` używa `zsm_System_architecture()` (własna sonda `getpid`, bez libc).
+- **`lib/prelude.zsharp`**: `ported()` +`intval`,`boolval`; `portedModules()` +19 funkcji modułów; `zFiles()` +`proc.zsharp`. **`lib/embedded.zsharp`** zregenerowany.
+- **Przywrócone nagłówki**: w archiwum plikom `runtime/{builtins,errno,num,sys,ucd,ucd_data}.zsharp` i `runtime/native/zs_unicode.inc` brakowało początkowych linii komentarzy, które są we wkompilowanym `embedded.zsharp`
+  — nagłówki przywrócono z `embedded.zsharp` (replika generatora odtwarza oryginalny `embedded.zsharp` bajt w bajt).
+- **Testy/CI**: `tests/rt_proc_parity.zsharp` + `.out` (System/File bajty/`intval`/`boolval`/środowisko/`Process`), zadanie `rt-parity` w `.github/workflows/check.yml` uruchamia go w obu trybach (`zsc`, `zzc`).
+- **Inwentarz**: `runtime/PORT.md` — 20 pozycji `c` → `both` (`b_intval`, `b_boolval`, 14× `System`, 2× `File`, 2× `Process`).
+- **Weryfikacja** (brak toolchaina Z# w środowisku): napisano interpreter podzbioru Z# w Pythonie (`Raw` → ctypes i prawdziwe syscalle) i uruchomiono nim kod Z# na prawdziwym `zs_rt.c` (gcc, `libzsrt.so`) jako wyroczni.
+  Porównano ok. 4,2 tys. wyników, **0 różnic**: `intval` (ok. 370 napisów m.in. granice int64, hex, inf/nan, NUL, białe znaki, floaty), `boolval`, `System.*` (dirname, bytes, 400× fromBytes z niepoprawnym UTF-8, args/env/environ po `setEnv/unsetEnv`),
+  `File.readBytes/writeBytes` (do 70 kB), `Process.exec/run` (45 przypadków: kody wyjścia, sygnał, 70 kB na stderr, brak polecenia, EACCES, skrypt bez `#!`, `PATH`, środowisko potomka), `stdinRead`;
+  dodatkowo regresja 2671 porównań dla wcześniej przepisanych wbudowanych oraz `tests/rt_parity`, `rt_ucd_parity`, `rt_sys_parity` w trybie Z#.
+- **Uwaga**: jak w poprzednich sesjach kod Z# nie był uruchomiony przez prawdziwy `zsc/zzc` (brak ziarna) — pierwszy przebieg CI jest właściwą weryfikacją; `.out` nowego testu wyprowadzono z interpretera (tryb Z# = tryb C na linijkach bez `try`).
+
 ## Runtime w Z# — fazy 1–2: moduł `Raw`, warstwa na syscallach, kolejne wbudowane (wersje komponentów bez zmian)
 - **Moduł `Raw`** (`runtime/native/zs_rt.c`, `zs_native.h`, `IrTables.MODULES`, delegacja w `lib/interp_rt.zsharp`): surowa pamięć i `Raw.syscall` (instrukcja systemowa bez libc na x86-64/aarch64). Test `tests/raw/raw_basic.zsharp`
   (katalog `raw` dodany do `tests/run_conformance.zsharp`, tylko zsc/zzc). Dodatkowo C zweryfikowano harnessem gcc (także ASan/UBSan).
