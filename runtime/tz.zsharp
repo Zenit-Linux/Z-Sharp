@@ -1,0 +1,321 @@
+func zs_tz_be($b, $o, $n) {
+    $v = 0;
+    for ($i = 0; $i < $n; $i++) { $v = ($v << 8) | $b[$o + $i]; }
+    return $v;
+}
+
+func zs_tz_be32s($b, $o) {
+    $v = zs_tz_be($b, $o, 4);
+    if ($v >= 2147483648) { $v = $v - 4294967296; }
+    return $v;
+}
+
+# [czasy przejść, indeksy typów, typy [przesunięcie, isdst], końcówka POSIX] albo null
+func zs_tz_tzif($b) {
+    $n = count($b);
+    if ($n < 44 || $b[0] !== 84 || $b[1] !== 90 || $b[2] !== 105 || $b[3] !== 102) { return null; }
+    $ver = $b[4];
+    $off = 0;
+    $tsz = 4;
+    $isut = zs_tz_be($b, 20, 4);
+    $isstd = zs_tz_be($b, 24, 4);
+    $leap = zs_tz_be($b, 28, 4);
+    $tc = zs_tz_be($b, 32, 4);
+    $yc = zs_tz_be($b, 36, 4);
+    $cc = zs_tz_be($b, 40, 4);
+    if ($ver >= 50) {
+        $off = 44 + $tc * 4 + $tc + $yc * 6 + $cc + $leap * 8 + $isstd + $isut;
+        if ($off + 44 > $n) { return null; }
+        $tsz = 8;
+        $isut = zs_tz_be($b, $off + 20, 4);
+        $isstd = zs_tz_be($b, $off + 24, 4);
+        $leap = zs_tz_be($b, $off + 28, 4);
+        $tc = zs_tz_be($b, $off + 32, 4);
+        $yc = zs_tz_be($b, $off + 36, 4);
+        $cc = zs_tz_be($b, $off + 40, 4);
+    }
+    $p = $off + 44;
+    if ($p + $tc * $tsz + $tc + $yc * 6 > $n) { return null; }
+    $times = [];
+    for ($i = 0; $i < $tc; $i++) {
+        $times[] = $tsz === 8 ? zs_tz_be($b, $p, 8) : zs_tz_be32s($b, $p);
+        $p = $p + $tsz;
+    }
+    $idx = [];
+    for ($i = 0; $i < $tc; $i++) { $idx[] = $b[$p]; $p++; }
+    $types = [];
+    for ($i = 0; $i < $yc; $i++) {
+        $types[] = [zs_tz_be32s($b, $p), $b[$p + 4] !== 0];
+        $p = $p + 6;
+    }
+    $p = $p + $cc + $leap * ($tsz + 4) + $isstd + $isut;
+    $spec = "";
+    if ($ver >= 50 && $p < $n && $b[$p] === 10) {
+        $q = $p + 1;
+        $e = $q;
+        while ($e < $n && $b[$e] !== 10) { $e++; }
+        if ($e > $q) { $spec = zs_bytes_str($b, $q, $e); }
+    }
+    return [$times, $idx, $types, $spec];
+}
+
+# ───────── zapis POSIX TZ ─────────
+
+func zs_tz_isalpha($c) { return ($c >= 65 && $c <= 90) || ($c >= 97 && $c <= 122); }
+func zs_tz_isdigit($c) { return $c >= 48 && $c <= 57; }
+
+# nazwa strefy od pozycji $p: [nowa pozycja] albo null (jak parse_tzname: "<...>" albo >= 3 liter)
+func zs_tz_name($b, $p) {
+    $n = count($b);
+    if ($p < $n && $b[$p] === 60) {
+        $q = $p + 1;
+        while ($q < $n && $b[$q] !== 62 && ($b[$q] === 43 || $b[$q] === 45 || zs_tz_isalpha($b[$q]) || zs_tz_isdigit($b[$q]))) { $q++; }
+        if ($q < $n && $b[$q] === 62 && $q > $p + 1) { return $q + 1; }
+        return null;
+    }
+    $q = $p;
+    while ($q < $n && zs_tz_isalpha($b[$q])) { $q++; }
+    if ($q - $p < 3) { return null; }
+    return $q;
+}
+
+# liczba bez znaku od $p: [wartość, nowa pozycja] albo null
+func zs_tz_uint($b, $p) {
+    $n = count($b);
+    $q = $p;
+    $v = 0;
+    while ($q < $n && zs_tz_isdigit($b[$q])) { $v = $v * 10 + $b[$q] - 48; if ($v > 100000) { $v = 100000; } $q++; }
+    if ($q === $p) { return null; }
+    return [$v, $q];
+}
+
+# hh[:mm[:ss]] od $p (bez znaku): [sekundy, nowa pozycja] albo null
+func zs_tz_hms($b, $p) {
+    $h = zs_tz_uint($b, $p);
+    if ($h === null) { return null; }
+    $s = $h[0] * 3600;
+    $q = $h[1];
+    if ($q < count($b) && $b[$q] === 58) {
+        $m = zs_tz_uint($b, $q + 1);
+        if ($m !== null) {
+            $s = $s + $m[0] * 60;
+            $q = $m[1];
+            if ($q < count($b) && $b[$q] === 58) {
+                $c = zs_tz_uint($b, $q + 1);
+                if ($c !== null) { $s = $s + $c[0]; $q = $c[1]; }
+            }
+        }
+    }
+    return [$s, $q];
+}
+
+# przesunięcie POSIX ze znakiem (dodatnie = na zachód od Greenwich) -> [przesunięcie na wschód, nowa pozycja] albo null
+func zs_tz_offset_at($b, $p) {
+    $n = count($b);
+    $sign = -1;
+    $q = $p;
+    if ($q < $n && ($b[$q] === 43 || $b[$q] === 45)) { if ($b[$q] === 45) { $sign = 1; } $q++; }
+    $h = zs_tz_hms($b, $q);
+    if ($h === null) { return null; }
+    return [$sign * $h[0], $h[1]];
+}
+
+# reguła zmiany od $p (po opcjonalnym przecinku): [[typ, m/d, n, d, sekundy], nowa pozycja] albo null; typ 0 = M, 1 = Jn, 2 = n
+func zs_tz_rule($b, $p, $default) {
+    $n = count($b);
+    $q = $p;
+    if ($q < $n && $b[$q] === 44) { $q++; }
+    $r = null;
+    if ($q < $n && $b[$q] === 74) {
+        $d = zs_tz_uint($b, $q + 1);
+        if ($d === null || $d[0] > 365 || $d[0] === 0) { return null; }
+        $r = [1, $d[0], 0, 0, 7200];
+        $q = $d[1];
+    } else if ($q < $n && zs_tz_isdigit($b[$q])) {
+        $d = zs_tz_uint($b, $q);
+        if ($d[0] > 365) { return null; }
+        $r = [2, $d[0], 0, 0, 7200];
+        $q = $d[1];
+    } else if ($q < $n && $b[$q] === 77) {
+        $m = zs_tz_uint($b, $q + 1);
+        if ($m === null || $m[1] >= $n || $b[$m[1]] !== 46) { return null; }
+        $w = zs_tz_uint($b, $m[1] + 1);
+        if ($w === null || $w[1] >= $n || $b[$w[1]] !== 46) { return null; }
+        $d = zs_tz_uint($b, $w[1] + 1);
+        if ($d === null || $m[0] < 1 || $m[0] > 12 || $w[0] < 1 || $w[0] > 5 || $d[0] > 6) { return null; }
+        $r = [0, $m[0], $w[0], $d[0], 7200];
+        $q = $d[1];
+    } else if ($q >= $n) {
+        $r = $default;
+    } else {
+        return null;
+    }
+    if ($q < $n && $b[$q] === 47) {
+        $q++;
+        $neg = false;
+        if ($q < $n && ($b[$q] === 43 || $b[$q] === 45)) { $neg = $b[$q] === 45; $q++; }
+        $t = zs_tz_hms($b, $q);
+        if ($t === null) { return null; }
+        $r[4] = $neg ? -$t[0] : $t[0];
+        $q = $t[1];
+    }
+    return [$r, $q];
+}
+
+# [przesunięcie std, czy DST, przesunięcie DST, reguła początku, reguła końca]; zły zapis = UTC (jak glibc)
+func zs_tz_posix($s) {
+    $utc = [0, false, 0, null, null];
+    $b = zsm_System_bytes($s);
+    $n = count($b);
+    $p = zs_tz_name($b, 0);
+    if ($p === null) { return $utc; }
+    if ($p >= $n || !($b[$p] === 43 || $b[$p] === 45 || zs_tz_isdigit($b[$p]))) { return $utc; }
+    $so = zs_tz_offset_at($b, $p);
+    if ($so === null) { return $utc; }
+    $std = $so[0];
+    $p = $so[1];
+    if ($p >= $n) { return [$std, false, $std, null, null]; }
+    $q = zs_tz_name($b, $p);
+    if ($q === null) { return [$std, false, $std, null, null]; }
+    $dst = $std + 3600;
+    $p = $q;
+    if ($p < $n && ($b[$p] === 43 || $b[$p] === 45 || zs_tz_isdigit($b[$p]))) {
+        $d = zs_tz_offset_at($b, $p);
+        if ($d !== null) { $dst = $d[0]; $p = $d[1]; }
+    }
+    if ($p < $n && $b[$p] === 44 && $p + 1 >= $n) { $p = $n; }
+    $r0 = zs_tz_rule($b, $p, [0, 3, 2, 0, 7200]);
+    if ($r0 === null) { return $utc; }
+    $r1 = zs_tz_rule($b, $r0[1], [0, 11, 1, 0, 7200]);
+    if ($r1 === null) { return $utc; }
+    return [$std, true, $dst, $r0[0], $r1[0]];
+}
+
+# ───────── kalendarz ─────────
+
+func zs_tz_fdiv($a, $b) {
+    $r = $a % $b;
+    if ($r < 0) { $r = $r + $b; }
+    return ($a - $r) / $b;
+}
+
+# dni od 1970-01-01 dla daty cywilnej (algorytm Howarda Hinnanta)
+func zs_tz_days($y, $m, $d) {
+    if ($m <= 2) { $y = $y - 1; }
+    $era = zs_tz_fdiv($y, 400);
+    $yoe = $y - $era * 400;
+    $mp = $m > 2 ? $m - 3 : $m + 9;
+    $doy = zs_tz_fdiv(153 * $mp + 2, 5) + $d - 1;
+    $doe = $yoe * 365 + zs_tz_fdiv($yoe, 4) - zs_tz_fdiv($yoe, 100) + $doy;
+    return $era * 146097 + $doe - 719468;
+}
+
+# rok daty cywilnej dla liczby dni od 1970-01-01
+func zs_tz_year($days) {
+    $z = $days + 719468;
+    $era = zs_tz_fdiv($z, 146097);
+    $doe = $z - $era * 146097;
+    $yoe = zs_tz_fdiv($doe - zs_tz_fdiv($doe, 1460) + zs_tz_fdiv($doe, 36524) - zs_tz_fdiv($doe, 146096), 365);
+    $y = $yoe + $era * 400;
+    $doy = $doe - (365 * $yoe + zs_tz_fdiv($yoe, 4) - zs_tz_fdiv($yoe, 100));
+    $mp = zs_tz_fdiv(5 * $doy + 2, 153);
+    $m = $mp < 10 ? $mp + 3 : $mp - 9;
+    return $m <= 2 ? $y + 1 : $y;
+}
+
+func zs_tz_leap($y) { return ($y % 4 === 0 && $y % 100 !== 0) || $y % 400 === 0; }
+
+func zs_tz_mlen($y, $m) {
+    if ($m === 2) { return zs_tz_leap($y) ? 29 : 28; }
+    if ($m === 4 || $m === 6 || $m === 9 || $m === 11) { return 30; }
+    return 31;
+}
+
+# chwila zmiany (sekundy od epoki, UTC) reguły w danym roku; $off = przesunięcie obowiązujące przed zmianą.
+# Jak compute_change z glibc: dla lat <= 1970 początek roku przyjmowany jest jako epoka (zmiany wypadają w 1970), niezależnie od faktycznego roku
+func zs_tz_change($r, $year, $off) {
+    $jan1 = zs_tz_days($year, 1, 1);
+    $t = $year > 1970 ? $jan1 * 86400 : 0;
+    if ($r[0] === 1) {
+        $t = $t + ($r[1] - 1) * 86400;
+        if ($r[1] >= 60 && zs_tz_leap($year)) { $t = $t + 86400; }
+    } else if ($r[0] === 2) {
+        $t = $t + $r[1] * 86400;
+    } else {
+        $first = zs_tz_days($year, $r[1], 1);
+        $wd = ($first + 4) % 7;
+        if ($wd < 0) { $wd = $wd + 7; }
+        $dom = 1 + ($r[3] - $wd + 7) % 7 + ($r[2] - 1) * 7;
+        $ml = zs_tz_mlen($year, $r[1]);
+        while ($dom > $ml) { $dom = $dom - 7; }
+        $t = $t + (zs_tz_days($year, $r[1], $dom) - $jan1) * 86400;
+    }
+    return $t + $r[4] - $off;
+}
+
+func zs_tz_posix_off($pz, $t) {
+    if (!$pz[1]) { return $pz[0]; }
+    $year = zs_tz_year(zs_tz_fdiv($t, 86400));
+    $c0 = zs_tz_change($pz[3], $year, $pz[0]);
+    $c1 = zs_tz_change($pz[4], $year, $pz[2]);
+    $dst = false;
+    if ($c0 > $c1) { $dst = $t < $c1 || $t >= $c0; } else { $dst = $t >= $c0 && $t < $c1; }
+    return $dst ? $pz[2] : $pz[0];
+}
+
+# ───────── wczytanie strefy i przesunięcie ─────────
+
+# ["utc"] | ["posix", spec] | ["file", times, idx, types, spec]; ustalane raz na proces
+func zs_tz_load() {
+    $z = zs_sget("zs_tz");
+    if ($z !== null) { return $z; }
+    $tz = zsm_System_env("TZ");
+    if ($tz !== null && $tz === "") { $tz = "Universal"; }
+    if ($tz !== null && starts_with($tz, ":")) { $tz = substr($tz, 1); }
+    $src = $tz === null ? "/etc/localtime" : $tz;
+    $path = $src;
+    if (!starts_with($src, "/")) {
+        $dir = zsm_System_env("TZDIR");
+        $path = ($dir === null || $dir === "" ? "/usr/share/zoneinfo" : $dir) . "/" . $src;
+    }
+    $f = null;
+    try { $f = zs_tz_tzif(zsm_File_readBytes($path)); } catch (Exception $e) { $f = null; }
+    if ($f !== null) {
+        $sp = null;
+        if ($f[3] !== "") { $sp = zs_tz_posix($f[3]); }
+        $z = ["file", $f[0], $f[1], $f[2], $sp];
+    } else if ($tz === null || $src === "/etc/localtime") {
+        $z = ["utc"];
+    } else {
+        $z = ["posix", zs_tz_posix($src)];
+    }
+    zs_sset("zs_tz", $z);
+    return $z;
+}
+
+func zsm_System_localOffset($t) {
+    zs_i($t, "System.localOffset", 1);
+    $z = zs_tz_load();
+    if ($z[0] === "utc") { return 0; }
+    if ($z[0] === "posix") { return zs_tz_posix_off($z[1], $t); }
+    $times = $z[1];
+    $types = $z[3];
+    $n = count($times);
+    if ($n === 0 || $t < $times[0]) {
+        $i = 0;
+        while ($i < count($types) && $types[$i][1]) { $i++; }
+        if ($i === count($types)) { $i = 0; }
+        return count($types) === 0 ? 0 : $types[$i][0];
+    }
+    if ($t >= $times[$n - 1]) {
+        if ($z[4] !== null) { return zs_tz_posix_off($z[4], $t); }
+        return $types[$z[2][$n - 1]][0];
+    }
+    $lo = 0;
+    $hi = $n - 1;
+    while ($hi - $lo > 1) {
+        $mid = ($lo + $hi) >> 1;
+        if ($times[$mid] <= $t) { $lo = $mid; } else { $hi = $mid; }
+    }
+    return $types[$z[2][$lo]][0];
+}
