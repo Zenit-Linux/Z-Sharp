@@ -23,7 +23,7 @@ func has_key($a, $k) {
 
 func trim($v) {
     zs_need_str($v, "trim", 1);
-    $b = System.bytes($v);
+    $b = zsm_System_bytes($v);
     $n = count($b);
     $s = 0;
     while ($s < $n && ($b[$s] === 32 || ($b[$s] >= 9 && $b[$s] <= 13))) { $s++; }
@@ -49,8 +49,8 @@ func zs_find($h, $hn, $n, $nn, $from) {
 func index_of($a, $b) {
     zs_need_str($a, "index_of", 1);
     zs_need_str($b, "index_of", 2);
-    $h = System.bytes($a);
-    $n = System.bytes($b);
+    $h = zsm_System_bytes($a);
+    $n = zsm_System_bytes($b);
     return zs_find($h, count($h), $n, count($n), 0);
 }
 
@@ -59,9 +59,9 @@ func replace($a, $f, $t) {
     zs_need_str($f, "replace", 2);
     zs_need_str($t, "replace", 3);
     if ($f === "") { return $a; }
-    $h = System.bytes($a);
+    $h = zsm_System_bytes($a);
     $hn = count($h);
-    $n = System.bytes($f);
+    $n = zsm_System_bytes($f);
     $nn = count($n);
     $i = 0;
     $out = "";
@@ -75,7 +75,7 @@ func replace($a, $f, $t) {
 }
 
 func zs_split_chars($s) {
-    $b = System.bytes($s);
+    $b = zsm_System_bytes($s);
     $n = count($b);
     $o = [];
     $i = 0;
@@ -92,9 +92,9 @@ func split($a, $sep) {
     zs_need_str($a, "split", 1);
     zs_need_str($sep, "split", 2);
     if ($sep === "") { return zs_split_chars($a); }
-    $h = System.bytes($a);
+    $h = zsm_System_bytes($a);
     $hn = count($h);
-    $n = System.bytes($sep);
+    $n = zsm_System_bytes($sep);
     $nn = count($n);
     $o = [];
     $i = 0;
@@ -162,7 +162,7 @@ func push($a, $v) {
 # punkt kodowy pierwszego znaku; dla niepoprawnego UTF-8 wartość pierwszego bajtu (jak w C)
 func ord($s) {
     zs_s($s, "ord", 1);
-    $b = System.bytes($s);
+    $b = zsm_System_bytes($s);
     $n = count($b);
     if ($n === 0) { throw new Error("ord: pusty tekst"); }
     $d = zs_uc_dec($b, $n, 0);
@@ -174,4 +174,59 @@ func chr($v) {
     zs_i($v, "chr", 1);
     if ($v >= 0 && $v < 1114112 && !($v >= 55296 && $v < 57344)) { return zs_str_from_bytes(zs_uc_enc($v)); }
     return "";
+}
+
+# ───────── dump ─────────
+# napis w formie zrzutu: cudzysłowy, \" \\ \n \r \t \0, pozostałe znaki sterowania (< 0x20, 0x7f) jako \u{hex}; bajty >= 0x80 bez zmian
+func zs_dump_str($s) {
+    $b = zsm_System_bytes($s);
+    $n = count($b);
+    $o = "\"";
+    $i = 0;
+    while ($i < $n) {
+        $c = $b[$i];
+        if ($c >= 32 && $c !== 127 && $c !== 34 && $c !== 92) {
+            $j = $i + 1;
+            while ($j < $n && $b[$j] >= 32 && $b[$j] !== 127 && $b[$j] !== 34 && $b[$j] !== 92) { $j++; }
+            $o .= zs_bytes_str($b, $i, $j);
+            $i = $j;
+            continue;
+        }
+        if ($c === 34) { $o .= "\\\""; }
+        else if ($c === 92) { $o .= "\\\\"; }
+        else if ($c === 10) { $o .= "\\n"; }
+        else if ($c === 13) { $o .= "\\r"; }
+        else if ($c === 9) { $o .= "\\t"; }
+        else if ($c === 0) { $o .= "\\0"; }
+        else { $o .= "\\u{" . zs_hex($c) . "}"; }
+        $i++;
+    }
+    return $o . "\"";
+}
+
+func zs_dump_text($v) {
+    if (is_string($v)) { return zs_dump_str($v); }
+    if (is_array($v)) {
+        $seq = true;
+        $i = 0;
+        foreach ($v as $k => $x) {
+            if ($k !== $i) { $seq = false; break; }
+            $i++;
+        }
+        $o = "[";
+        $i = 0;
+        foreach ($v as $k => $x) {
+            if ($i > 0) { $o .= ", "; }
+            if (!$seq) { $o .= (is_int($k) ? "" . $k : zs_dump_str($k)) . " => "; }
+            $o .= zs_dump_text($x);
+            $i++;
+        }
+        return $o . "]";
+    }
+    return "" . $v;
+}
+
+func dump($v) {
+    echo zs_dump_text($v);
+    return null;
 }
