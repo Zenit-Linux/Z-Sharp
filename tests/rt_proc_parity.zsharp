@@ -1,0 +1,33 @@
+echo System.os(), System.version(), System.cpuCount() >= 1, System.monotonic() >= 1000000000;
+echo System.dirname("/a/b/"), System.dirname("a"), System.dirname("/"), System.dirname("//a//b//"), System.dirname("");
+echo join(System.bytes("zż"), ","), count(System.bytes(""));
+$f = System.fromBytes([122, 195, 188, 255, 240, 159, 65]);
+echo strlen($f), join(System.bytes($f), ",");
+try { System.fromBytes([1, 256]); } catch (Exception $e) { echo $e->getMessage(); }
+
+echo intval("12"), intval(" -7 "), intval("1.9"), intval("-1.9"), intval("1e3"), intval("0x1F"), intval("abc"), intval(""), intval("12abc"), intval("+5");
+echo intval("9223372036854775807"), intval("-9223372036854775808"), intval(3.99), intval(-3.99), intval(true), intval(false), intval(null), intval(42);
+echo boolval(0), boolval(1), boolval(""), boolval("0"), boolval("a"), boolval(0.0), boolval([]), boolval([0]), boolval(null);
+
+System.setEnv("ZS_T1", "a b");
+echo System.env("ZS_T1"), System.env("ZS_NOPE") === null, has_key(System.environ(), "ZS_T1"), System.environ()["ZS_T1"];
+System.unsetEnv("ZS_T1");
+echo System.env("ZS_T1") === null, has_key(System.environ(), "ZS_T1"), count(System.args()) >= 1;
+
+$d = "/tmp/zs_rt_proc_" . System.pid();
+Directory.create($d);
+File.writeBytes($d . "/b", [0, 1, 255, 10, 65]);
+echo join(File.readBytes($d . "/b"), ","), strlen(File.read($d . "/b")), count(File.readBytes($d . "/b"));
+try { File.writeBytes($d . "/b", [65, 66, 300, 67]); } catch (Exception $e) { echo $e->getMessage(), strlen(File.read($d . "/b")); }
+try { File.readBytes($d . "/nope"); } catch (Exception $e) { echo replace($e->getMessage(), $d, "D"); }
+File.delete($d . "/b");
+Directory.remove($d);
+
+echo Process.exec("sh", ["-c", "exit 3"]), Process.exec("true", []), Process.exec("false", []);
+$r = Process.run("sh", ["-c", "echo out; echo err >&2; exit 2"]);
+echo $r["status"], trim($r["stdout"]), trim($r["stderr"]);
+echo trim(Process.run("echo", ["a", 5, true, null])["stdout"]);
+$r = Process.run("zs-nie-ma-takiego-polecenia", []);
+echo $r["status"], trim($r["stderr"]);
+System.setEnv("ZS_T2", "wartosc");
+echo trim(Process.run("sh", ["-c", "echo $ZS_T2"])["stdout"]);
