@@ -32,8 +32,8 @@ functions = [
     ["b_is_array", "c"],
     ["b_is_null", "c"],
     ["b_strval", "both"],
-    ["b_boolval", "c"],
-    ["b_intval", "c"],
+    ["b_boolval", "both"],
+    ["b_intval", "both"],
     ["b_floatval", "both"],
     ["b_upper", "both"],
     ["b_lower", "both"],
@@ -64,14 +64,14 @@ functions = [
     ["b_reverse", "both"],
     ["b_sort", "both"],
     ["b_push", "both"],
-    ["b_dump", "c"],
+    ["b_dump", "both"],
     ["b_is_digit", "both"],
     ["b_is_alpha", "both"],
     ["b_is_alnum", "both"],
     ["b_is_space", "both"],
     ["b_is_hex_digit", "both"],
     ["b_to_hex", "both"],
-    ["b_read_line", "c"],
+    ["b_read_line", "both"],
 ]
 
 [area.ucd]
@@ -94,7 +94,7 @@ functions = [
     ["m_Math_ceil", "both"],
     ["m_Math_round", "both"],
     ["m_Math_abs", "both"],
-    ["m_Math_pow", "c"],
+    ["m_Math_pow", "both"],
     ["m_Math_min", "both"],
     ["m_Math_max", "both"],
 ]
@@ -102,18 +102,18 @@ functions = [
 [area.system]
 phase = 2
 functions = [
-    ["m_System_args", "c"],
-    ["m_System_env", "c"],
-    ["m_System_os", "c"],
-    ["m_System_architecture", "c"],
+    ["m_System_args", "both"],
+    ["m_System_env", "both"],
+    ["m_System_os", "both"],
+    ["m_System_architecture", "both"],
     ["m_System_time", "both"],
-    ["m_System_cpuCount", "c"],
-    ["m_System_version", "c"],
-    ["m_System_dirname", "c"],
-    ["m_System_resolveImport", "c"],
-    ["m_System_setEnv", "c"],
-    ["m_System_unsetEnv", "c"],
-    ["m_System_environ", "c"],
+    ["m_System_cpuCount", "both"],
+    ["m_System_version", "both"],
+    ["m_System_dirname", "both"],
+    ["m_System_resolveImport", "both"],
+    ["m_System_setEnv", "both"],
+    ["m_System_unsetEnv", "both"],
+    ["m_System_environ", "both"],
     ["m_System_cwd", "both"],
     ["m_System_chdir", "both"],
     ["m_System_gc", "c"],
@@ -121,20 +121,20 @@ functions = [
     ["m_System_pid", "both"],
     ["m_System_hostname", "both"],
     ["m_System_nowNanos", "both"],
-    ["m_System_monotonic", "c"],
-    ["m_System_stdinRead", "c"],
-    ["m_System_sleep", "c"],
-    ["m_System_localOffset", "c"],
-    ["m_System_bytes", "c"],
-    ["m_System_fromBytes", "c"],
+    ["m_System_monotonic", "both"],
+    ["m_System_stdinRead", "both"],
+    ["m_System_sleep", "both"],
+    ["m_System_localOffset", "both"],
+    ["m_System_bytes", "both"],
+    ["m_System_fromBytes", "both"],
 ]
 
 [area.file]
 phase = 2
 functions = [
     ["m_File_read", "both"],
-    ["m_File_readBytes", "c"],
-    ["m_File_writeBytes", "c"],
+    ["m_File_readBytes", "both"],
+    ["m_File_writeBytes", "both"],
     ["m_File_write", "both"],
     ["m_File_append", "both"],
     ["m_File_exists", "both"],
@@ -159,29 +159,29 @@ functions = [
 [area.process]
 phase = 2
 functions = [
-    ["m_Process_exec", "c"],
-    ["m_Process_run", "c"],
+    ["m_Process_exec", "both"],
+    ["m_Process_run", "both"],
 ]
 
 [area.socket]
 phase = 3
 functions = [
-    ["m_Socket_tcpConnect", "c"],
-    ["m_Socket_tcpListen", "c"],
-    ["m_Socket_accept", "c"],
-    ["m_Socket_read", "c"],
-    ["m_Socket_write", "c"],
-    ["m_Socket_close", "c"],
-    ["m_Socket_setTimeout", "c"],
-    ["m_Socket_udpBind", "c"],
-    ["m_Socket_sendTo", "c"],
-    ["m_Socket_recvFrom", "c"],
-    ["m_Socket_resolve", "c"],
-    ["m_Socket_localAddr", "c"],
-    ["m_Socket_peerAddr", "c"],
+    ["m_Socket_tcpConnect", "both"],
+    ["m_Socket_tcpListen", "both"],
+    ["m_Socket_accept", "both"],
+    ["m_Socket_read", "both"],
+    ["m_Socket_write", "both"],
+    ["m_Socket_close", "both"],
+    ["m_Socket_setTimeout", "both"],
+    ["m_Socket_udpBind", "both"],
+    ["m_Socket_sendTo", "both"],
+    ["m_Socket_recvFrom", "both"],
+    ["m_Socket_resolve", "both"],
+    ["m_Socket_localAddr", "both"],
+    ["m_Socket_peerAddr", "both"],
     ["m_Socket_tlsConnect", "c"],
-    ["m_Socket_readBytes", "c"],
-    ["m_Socket_writeBytes", "c"],
+    ["m_Socket_readBytes", "both"],
+    ["m_Socket_writeBytes", "both"],
 ]
 
 [area.task]
