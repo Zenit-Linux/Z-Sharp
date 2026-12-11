@@ -1,0 +1,19 @@
+127.0.0.1 1.2.3.4 2001:db8::1:0:0:1 ::ffff:1.2.3.4 1::
+127.0.0.1 true
+127.0.0.1 true true
+10 zaż ółć
+104,105,0,255
+5 12345
+true
+true true
+Socket.read: niepoprawny uchwyt sieciowy H
+Socket.read: to nie jest połączenie TCP
+Socket.accept: niepoprawny uchwyt sieciowy H
+127.0.0.1:P: Address already in use
+127.0.0.1:1: Connection refused
+Socket.writeBytes: to nie jest połączenie TCP
+7
+ping ż 127.0.0.1 true
+42
+true
+błąd
