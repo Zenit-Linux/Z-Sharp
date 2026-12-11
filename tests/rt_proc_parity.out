@@ -1,0 +1,18 @@
+linux 0.0.1 true true
+/a . / //a .
+122,197,188 0
+10 122,195,188,239,191,189,239,191,189,65
+System.fromBytes: elementy muszą być liczbami 0..255
+12 -7 1 -1 1000 31 0 0 0 5
+9223372036854775807 -9223372036854775808 3 -3 1 0 0 42
+false true false false true false false true false
+a b true true a b
+true false true
+0,1,255,10,65 5 5
+File.writeBytes: elementy muszą być liczbami 0..255 2
+D/nope: No such file or directory
+3 0 1
+2 out err
+a 5 true null
+127 zs-nie-ma-takiego-polecenia: No such file or directory
+wartosc
