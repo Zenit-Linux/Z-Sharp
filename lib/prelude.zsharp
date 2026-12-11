@@ -23,14 +23,13 @@ func mode() {
 func ported() {
     return ["in_array", "keys", "values", "range", "reverse", "to_hex", "is_digit", "is_alpha", "is_alnum", "is_space", "is_hex_digit",
             "repeat", "array_slice", "pad_left", "pad_right", "contains", "starts_with", "ends_with",
-            "has_key", "trim", "index_of", "replace", "split", "chars", "upper", "lower", "strval", "floatval", "join", "sort", "push", "ord", "chr"];
+            "has_key", "trim", "index_of", "replace", "split", "chars", "upper", "lower", "strval", "floatval", "join", "sort", "push", "ord", "chr", "intval", "boolval", "read_line", "dump"];
 }
 
 ##
  * Funkcje modułów (System/File/Directory/Ucd/Math) przepisane na Z# (faza 2, status "both"): przy ZS_RT=z linker (module_pass w lib/link.zsharp)
  * zamienia `Moduł.funkcja(...)` na wywołanie `zsm_Moduł_funkcja(...)` z runtime/z/sys.zsharp (Raw.syscall, bez libc; Linux).
- * Poza listą (nadal C): Process, Socket, Task, Channel, Math.pow, System.args/env/environ/setEnv/unsetEnv/sleep/monotonic/
- * localOffset/bytes/fromBytes/stdinRead/gc/gcStats, File.readBytes/writeBytes.
+ * Poza listą (nadal C): Socket.tlsConnect, Task, Channel, System.gc/gcStats.
 ##
 func portedModules() {
     return ["System.pid", "System.cwd", "System.chdir", "System.nowNanos", "System.time", "System.hostname",
@@ -38,7 +37,13 @@ func portedModules() {
             "File.readlink", "File.realpath", "File.stat",
             "Directory.exists", "Directory.create", "Directory.remove", "Directory.list",
             "Ucd.upper", "Ucd.lower", "Ucd.fold", "Ucd.normalize", "Ucd.combining", "Ucd.category", "Ucd.version",
-            "Math.floor", "Math.ceil", "Math.round", "Math.abs", "Math.min", "Math.max", "Math.sqrt"];
+            "Math.floor", "Math.ceil", "Math.round", "Math.abs", "Math.min", "Math.max", "Math.sqrt",
+            "System.os", "System.architecture", "System.version", "System.dirname", "System.cpuCount", "System.monotonic", "System.stdinRead",
+            "System.bytes", "System.fromBytes", "System.args", "System.env", "System.environ", "System.setEnv", "System.unsetEnv",
+            "File.readBytes", "File.writeBytes", "Process.exec", "Process.run",
+            "Socket.resolve", "Socket.tcpConnect", "Socket.tcpListen", "Socket.accept", "Socket.read", "Socket.write", "Socket.close",
+            "Socket.setTimeout", "Socket.udpBind", "Socket.sendTo", "Socket.recvFrom", "Socket.localAddr", "Socket.peerAddr",
+            "Socket.readBytes", "Socket.writeBytes", "System.localOffset", "System.sleep", "System.resolveImport", "Math.pow"];
 }
 
 # "File.read" -> "zsm_File_read"
@@ -57,7 +62,7 @@ func names() {
  * Pliki Z# runtime'u (runtime/z/*.zsharp): wkompilowane w lib/embedded.zsharp (rt_files()); zmienna ZS_RT_Z=KATALOG
  * wczytuje je z dysku zamiast tego (praca nad runtime'em bez regeneracji embedded.zsharp).
 ##
-func zFiles() { return ["errno.zsharp", "builtins.zsharp", "sys.zsharp", "ucd.zsharp", "ucd_data.zsharp", "num.zsharp"]; }
+func zFiles() { return ["errno.zsharp", "builtins.zsharp", "sys.zsharp", "proc.zsharp", "net.zsharp", "tz.zsharp", "resolve.zsharp", "pow.zsharp", "ucd.zsharp", "ucd_data.zsharp", "num.zsharp"]; }
 
 func zSource() {
     $dir = System.env("ZS_RT_Z");
