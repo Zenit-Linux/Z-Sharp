@@ -1,0 +1,4 @@
+System.setEnv("TZ", "CET-1CEST,M3.5.0,M10.5.0/3");
+echo System.localOffset(0), System.localOffset(1700000000), System.localOffset(1720000000);
+echo System.localOffset(1711846799), System.localOffset(1711846800), System.localOffset(1729990799), System.localOffset(1729990800);
+echo System.localOffset(-86400), System.localOffset(4102444800), System.localOffset(-2000000000);
