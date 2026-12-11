@@ -1,0 +1,141 @@
+func zs_is_file($p) {
+    $s = zs_stat($p, false);
+    return $s[0] === 0 && ($s[1] & 61440) === 32768;
+}
+
+func zs_with_ext($base) {
+    $o = $base . ".zsharp";
+    return zs_is_file($o) ? $o : null;
+}
+
+# fragment bajtów napisu [od, do)
+func zs_str_cut($s, $from, $to) { return zs_bytes_str(zsm_System_bytes($s), $from, $to); }
+
+# indeks ostatniego '/' albo -1
+func zs_last_slash($s) {
+    $b = zsm_System_bytes($s);
+    $i = count($b) - 1;
+    while ($i >= 0 && $b[$i] !== 47) { $i--; }
+    return $i;
+}
+
+func zs_getcwd() {
+    $b = Raw.alloc(4096);
+    $r = zs_sys("getcwd", $b, 4096);
+    $s = $r < 0 ? null : Raw.getStr($b, -1);
+    Raw.free($b);
+    return $s;
+}
+
+# wartość klucza z linii `nazwa = "ścieżka"` pliku Z#.toml (pierwsze dopasowanie) albo null
+func zs_manifest_member($toml, $name) {
+    $r = zs_slurp($toml);
+    if ($r[0] !== 0) { return null; }
+    $nb = zsm_System_bytes($name);
+    $nl = count($nb);
+    foreach (split($r[1], "\n") as $ln) {
+        $b = zsm_System_bytes($ln);
+        $n = count($b);
+        $i = 0;
+        while ($i < $n && ($b[$i] === 32 || $b[$i] === 9)) { $i++; }
+        if ($i + $nl > $n) { continue; }
+        $same = true;
+        for ($k = 0; $k < $nl; $k++) { if ($b[$i + $k] !== $nb[$k]) { $same = false; break; } }
+        if (!$same) { continue; }
+        $i = $i + $nl;
+        while ($i < $n && ($b[$i] === 32 || $b[$i] === 9)) { $i++; }
+        if ($i >= $n || $b[$i] !== 61) { continue; }
+        $i++;
+        while ($i < $n && ($b[$i] === 32 || $b[$i] === 9)) { $i++; }
+        if ($i >= $n || $b[$i] !== 34) { continue; }
+        $i++;
+        $e = $i;
+        while ($e < $n && $b[$e] !== 34) { $e++; }
+        if ($e >= $n) { continue; }
+        return zs_bytes_str($b, $i, $e);
+    }
+    return null;
+}
+
+# małe litery tylko ASCII (jak tolower w locale C)
+func zs_ascii_lower($s) {
+    $b = zsm_System_bytes($s);
+    $n = count($b);
+    for ($i = 0; $i < $n; $i++) { if ($b[$i] >= 65 && $b[$i] <= 90) { $b[$i] = $b[$i] + 32; } }
+    return zs_bytes_str($b, 0, $n);
+}
+
+func zsm_System_resolveImport($segs, $dir) {
+    if (!is_array($segs)) { throw new Error("System.resolveImport: argument 1 musi być tablicą"); }
+    zs_s($dir, "System.resolveImport", 2);
+    if (count($segs) === 0) { return null; }
+    $names = [];
+    foreach ($segs as $x) { if (count($names) < 32) { $names[] = "" . $x; } }
+    $n = count($names);
+    if ($names[0] === "Workspace" && $n >= 2) {
+        $cur = "";
+        if (starts_with($dir, "/")) { $cur = $dir; }
+        else {
+            $cw = zs_getcwd();
+            if ($cw === null) { return null; }
+            if ($dir === "." || $dir === "") { $cur = $cw; } else { $cur = $cw . "/" . $dir; }
+        }
+        for ($up = 0; $up < 40; $up++) {
+            foreach ([ "", "/Z-Sharp" ] as $sub) {
+                $mem = zs_manifest_member($cur . $sub . "/Z#.toml", $names[1]);
+                if ($mem !== null) {
+                    $base = $cur . $sub . "/" . $mem;
+                    if (zs_is_file($base)) {
+                        for ($k = 2; $k < $n; $k++) {
+                            $sl = zs_last_slash($base);
+                            if ($sl >= 0) { $base = zs_str_cut($base, 0, $sl); }
+                            $o = zs_with_ext($base . "/" . $names[$k]);
+                            if ($o === null) { return null; }
+                            $base = $o;
+                        }
+                        return $base;
+                    }
+                }
+            }
+            $sl = zs_last_slash($cur);
+            if ($sl < 0) { break; }
+            if ($sl === 0) {
+                if (strlen($cur) === 1) { break; }
+                $cur = "/";
+            } else { $cur = zs_str_cut($cur, 0, $sl); }
+        }
+        return null;
+    }
+    if ($names[0] === "Std" && $n === 2) {
+        if (strlen($names[1]) >= 256) { return null; }
+        $lo = zs_ascii_lower($names[1]);
+        $e1 = zsm_System_env("ZS_STD");
+        $e2 = zsm_System_env("ZS_HOME");
+        if ($e1 !== null) {
+            $base = $e1 . "/" . $lo . ".zsharp";
+            if (zs_is_file($base)) { return $base; }
+        }
+        if ($e2 !== null) {
+            $base = $e2 . "/stdlib/" . $lo . ".zsharp";
+            if (zs_is_file($base)) { return $base; }
+        }
+        return null;
+    }
+    $dirs = [$dir];
+    $cwd = zs_getcwd();
+    if ($cwd !== null) { $dirs[] = $cwd; }
+    $zp = zsm_System_env("ZS_PATH");
+    if ($zp !== null) {
+        foreach (split($zp, ":") as $t) {
+            if (count($dirs) >= 38) { break; }
+            if ($t !== "") { $dirs[] = $t; }
+        }
+    }
+    foreach ($dirs as $d) {
+        $base = $d;
+        foreach ($names as $nm) { $base = $base . "/" . $nm; }
+        $o = zs_with_ext($base);
+        if ($o !== null) { return $o; }
+    }
+    return null;
+}
