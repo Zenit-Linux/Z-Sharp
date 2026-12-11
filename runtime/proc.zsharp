@@ -1,0 +1,165 @@
+func zs_cstr_array($list) {
+    $n = count($list);
+    $arr = Raw.alloc(($n + 1) * 8);
+    $ptrs = [];
+    $i = 0;
+    foreach ($list as $s) {
+        $p = zs_cpath($s);
+        Raw.store64($arr + $i * 8, $p);
+        $ptrs[] = $p;
+        $i++;
+    }
+    Raw.store64($arr + $n * 8, 0);
+    return [$arr, $ptrs];
+}
+
+func zs_cstr_free($h) {
+    foreach ($h[1] as $p) { Raw.free($p); }
+    Raw.free($h[0]);
+    return null;
+}
+
+# [polecenie, argumenty jako tekst...]; argument niebędący tablicą = brak argumentów (jak argv_of w C)
+func zs_proc_argv($cmd, $args) {
+    zs_s($cmd, "Process", 1);
+    $o = [$cmd];
+    if (is_array($args)) { foreach ($args as $x) { $o[] = "" . $x; } }
+    return $o;
+}
+
+# kandydaci dla execve: nazwa ze '/' jest używana wprost, inaczej kolejne katalogi z PATH (domyślnie /bin:/usr/bin; pusty element = bieżący katalog)
+func zs_exec_paths($file) {
+    if ($file === "") { return []; }
+    if (index_of($file, "/") >= 0) { return [$file]; }
+    $path = zsm_System_env("PATH");
+    if ($path === null) { $path = "/bin:/usr/bin"; }
+    $o = [];
+    foreach (split($path, ":") as $d) { $o[] = $d === "" ? $file : $d . "/" . $file; }
+    return $o;
+}
+
+# w procesie potomnym: kolejne execve jak execvp (EACCES zapamiętane i kontynuowane, ENOENT/ESTALE/ENOTDIR/ENODEV/ETIMEDOUT kontynuowane,
+# ENOEXEC = skrypt bez #! uruchamiany przez /bin/sh, inny błąd kończy próby); wraca tylko z numerem errno
+func zs_exec_child($paths, $argv, $argvh, $envh) {
+    $err = 2;
+    $eacces = false;
+    foreach ($paths as $path) {
+        $pp = zs_cpath($path);
+        $e = -zs_sys("execve", $pp, $argvh[0], $envh[0]);
+        Raw.free($pp);
+        if ($e === 8) {
+            $sv = ["/bin/sh", $path];
+            for ($i = 1; $i < count($argv); $i++) { $sv[] = $argv[$i]; }
+            $sh = zs_cstr_array($sv);
+            $sp = zs_cpath("/bin/sh");
+            $e = -zs_sys("execve", $sp, $sh[0], $envh[0]);
+        }
+        $err = $e;
+        if ($e === 13) { $eacces = true; }
+        else if ($e !== 2 && $e !== 116 && $e !== 20 && $e !== 19 && $e !== 110) { return $e; }
+    }
+    return $eacces ? 13 : $err;
+}
+
+# komunikat jak w C ("polecenie: opis błędu" na stderr) i wyjście z kodem 127
+func zs_child_fail($cmd, $e) {
+    zs_write_all(2, $cmd . ": " . zs_strerror($e) . "\n");
+    zs_sys("exit_group", 127);
+    return null;
+}
+
+# czeka na potomka; zwraca status z wait4 (EINTR ponawiane)
+func zs_wait($pid) {
+    $sb = Raw.alloc(8);
+    $r = 0;
+    while (true) {
+        $r = zs_sys("wait4", $pid, $sb, 0, 0);
+        if ($r === -4) { continue; }
+        break;
+    }
+    $st = $r >= 0 ? Raw.load32($sb) : 0;
+    Raw.free($sb);
+    return $st;
+}
+
+# WIFEXITED ? WEXITSTATUS : -1
+func zs_exit_code($st) { return ($st & 127) === 0 ? ($st >> 8) & 255 : -1; }
+
+func zsm_Process_exec($cmd, $args = null) {
+    $argv = zs_proc_argv($cmd, $args);
+    $ah = zs_cstr_array($argv);
+    $eh = zs_cstr_array(zs_env_strings());
+    $paths = zs_exec_paths($cmd);
+    $pid = zs_sys("clone", 17, 0, 0, 0, 0);
+    if ($pid < 0) { zs_cstr_free($ah); zs_cstr_free($eh); zs_io_die($cmd, -$pid); }
+    if ($pid === 0) { zs_child_fail($cmd, zs_exec_child($paths, $argv, $ah, $eh)); }
+    $st = zs_wait($pid);
+    zs_cstr_free($ah);
+    zs_cstr_free($eh);
+    return zs_exit_code($st);
+}
+
+func zsm_Process_run($cmd, $args = null) {
+    $argv = zs_proc_argv($cmd, $args);
+    $ah = zs_cstr_array($argv);
+    $eh = zs_cstr_array(zs_env_strings());
+    $paths = zs_exec_paths($cmd);
+    $fds = Raw.alloc(16);
+    $r1 = zs_sys("pipe2", $fds, 0);
+    $r2 = $r1 < 0 ? $r1 : zs_sys("pipe2", $fds + 8, 0);
+    if ($r2 < 0) { Raw.free($fds); zs_cstr_free($ah); zs_cstr_free($eh); zs_io_die($cmd, -$r2); }
+    $ro = Raw.load32s($fds);
+    $wo = Raw.load32s($fds + 4);
+    $re = Raw.load32s($fds + 8);
+    $we = Raw.load32s($fds + 12);
+    Raw.free($fds);
+    $pid = zs_sys("clone", 17, 0, 0, 0, 0);
+    if ($pid < 0) {
+        zs_sys("close", $ro); zs_sys("close", $wo); zs_sys("close", $re); zs_sys("close", $we);
+        zs_cstr_free($ah); zs_cstr_free($eh);
+        zs_io_die($cmd, -$pid);
+    }
+    if ($pid === 0) {
+        zs_sys("dup3", $wo, 1, 0);
+        zs_sys("dup3", $we, 2, 0);
+        zs_sys("close", $ro); zs_sys("close", $re); zs_sys("close", $wo); zs_sys("close", $we);
+        zs_child_fail($cmd, zs_exec_child($paths, $argv, $ah, $eh));
+    }
+    zs_sys("close", $wo);
+    zs_sys("close", $we);
+    $fo = true;
+    $fe = true;
+    $out = "";
+    $err = "";
+    $buf = Raw.alloc(8192);
+    $pf = Raw.alloc(16);
+    while ($fo || $fe) {
+        Raw.store32($pf, $fo ? $ro : -1);
+        Raw.store16($pf + 4, 1);
+        Raw.store16($pf + 6, 0);
+        Raw.store32($pf + 8, $fe ? $re : -1);
+        Raw.store16($pf + 12, 1);
+        Raw.store16($pf + 14, 0);
+        $w = zs_sys("ppoll", $pf, 2, 0, 0, 8);
+        if ($w < 0) {
+            if ($w === -4) { continue; }
+            break;
+        }
+        if ($fo && Raw.load16($pf + 6) !== 0) {
+            $n = zs_sys("read", $ro, $buf, 8192);
+            if ($n > 0) { $out .= Raw.getStr($buf, $n); } else { $fo = false; }
+        }
+        if ($fe && Raw.load16($pf + 14) !== 0) {
+            $n = zs_sys("read", $re, $buf, 8192);
+            if ($n > 0) { $err .= Raw.getStr($buf, $n); } else { $fe = false; }
+        }
+    }
+    Raw.free($buf);
+    Raw.free($pf);
+    zs_sys("close", $ro);
+    zs_sys("close", $re);
+    $st = zs_wait($pid);
+    zs_cstr_free($ah);
+    zs_cstr_free($eh);
+    return ["status" => zs_exit_code($st), "stdout" => $out, "stderr" => $err];
+}
