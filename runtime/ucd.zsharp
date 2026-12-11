@@ -70,7 +70,7 @@ func zs_uc_map($name, $n, $cp) {
 
 func zs_uc_case($s, $up, $fn) {
     zs_s($s, $fn, 1);
-    $b = System.bytes($s);
+    $b = zsm_System_bytes($s);
     $n = count($b);
     $o = [];
     $i = 0;
@@ -99,7 +99,7 @@ func zsm_Ucd_lower($v) { return zs_uc_case($v, false, "Ucd.lower"); }
 
 func zsm_Ucd_fold($s) {
     zs_s($s, "Ucd.fold", 1);
-    $b = System.bytes($s);
+    $b = zsm_System_bytes($s);
     $n = count($b);
     $o = [];
     $i = 0;
@@ -189,7 +189,7 @@ func zsm_Ucd_normalize($s, $form) {
     zs_s($form, "Ucd.normalize", 2);
     if ($form !== "NFC" && $form !== "NFD") { throw new Error("Ucd.normalize: forma " . $form . " nieobsługiwana (dostępne: NFC, NFD)"); }
     $comp = $form === "NFC";
-    $b = System.bytes($s);
+    $b = zsm_System_bytes($s);
     $n = count($b);
     $ascii = true;
     for ($i = 0; $i < $n; $i++) { if ($b[$i] >= 128) { $ascii = false; break; } }
