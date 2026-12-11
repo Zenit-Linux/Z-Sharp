@@ -1,0 +1,40 @@
+echo join(Socket.resolve("127.0.0.1"), ","), join(Socket.resolve("1.2.3.4"), ","), join(Socket.resolve("2001:db8:0:0:1:0:0:1"), ","), join(Socket.resolve("::ffff:1.2.3.4"), ","), join(Socket.resolve("1::"), ",");
+$l = Socket.tcpListen("127.0.0.1", 0);
+$port = Socket.localAddr($l)["port"];
+echo Socket.localAddr($l)["host"], $port > 0;
+$c = Socket.tcpConnect("127.0.0.1", $port, 1000);
+$a = Socket.accept($l);
+$s = $a["handle"];
+echo $a["host"], Socket.peerAddr($s)["port"] === Socket.localAddr($c)["port"], Socket.peerAddr($c)["port"] === $port;
+echo Socket.write($c, "zażółć"), Socket.read($s, 3), Socket.read($s, 100);
+Socket.writeBytes($s, [104, 105, 0, 255]);
+echo join(Socket.readBytes($c, 100), ",");
+echo Socket.write($s, 12345), Socket.read($c, 100);
+Socket.setTimeout($s, 100);
+echo Socket.read($s, 10) === null;
+Socket.close($c);
+echo Socket.read($s, 10) === "", Socket.read($s, 10) === "";
+Socket.close($s);
+Socket.close($s);
+try { Socket.read($s, 1); } catch (Exception $e) { echo replace($e->getMessage(), "" . $s, "H"); }
+try { Socket.read($l, 1); } catch (Exception $e) { echo $e->getMessage(); }
+try { Socket.accept($c); } catch (Exception $e) { echo replace($e->getMessage(), "" . $c, "H"); }
+try { Socket.tcpListen("127.0.0.1", $port); } catch (Exception $e) { echo replace($e->getMessage(), "" . $port, "P"); }
+try { Socket.tcpConnect("127.0.0.1", 1, 500); } catch (Exception $e) { echo $e->getMessage(); }
+try { Socket.writeBytes($l, [1]); } catch (Exception $e) { echo $e->getMessage(); }
+Socket.close($l);
+
+$u = Socket.udpBind("127.0.0.1", 0);
+$v = Socket.udpBind("127.0.0.1", 0);
+$up = Socket.localAddr($u)["port"];
+$vp = Socket.localAddr($v)["port"];
+echo Socket.sendTo($u, "127.0.0.1", $vp, "ping ż");
+$r = Socket.recvFrom($v, 100);
+echo $r["data"], $r["host"], $r["port"] === $up;
+Socket.sendTo($v, "127.0.0.1", $up, 42);
+echo Socket.recvFrom($u, 100)["data"];
+Socket.setTimeout($u, 50);
+echo Socket.recvFrom($u, 10) === null;
+try { Socket.sendTo($l, "127.0.0.1", 1, "x"); } catch (Exception $e) { echo "błąd"; }
+Socket.close($u);
+Socket.close($v);
