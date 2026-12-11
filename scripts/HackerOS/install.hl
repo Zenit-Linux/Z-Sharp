@@ -1,1 +1,21 @@
+// curl
 
+;; main Z# toolchain
+^> curl -fsSL https://github.com/Zenit-Linux/Z-Sharp/releases/download/v0.2/zsharp -o /usr/bin/z#
+^> chmod a+x /usr/bin/z#
+
+;; Z# Compiler
+^> curl -fsSL https://github.com/Zenit-Linux/zsc/releases/download/v0.0.1/zsc -o /usr/bin/zsc
+^> chmod a+x /usr/bin/zsc
+
+;; Z# Zenit Compiler
+^> curl -fsSL https://github.com/Zenit-Linux/zzc/releases/download/v0.1/zzc -o /usr/bin/zzc
+^> chmod a+x /usr/bin/zzc
+
+;; Z# Interpreter
+^> curl -fsSL https://github.com/Zenit-Linux/zsi/releases/download/v0.1/zsi -o /usr/bin/zsi
+^> chmod a+x /usr/bin/zsi
+
+;; Z# Transpiler
+^> curl -fsSL https://github.com/Zenit-Linux/zst/releases/download/v0.0.1/zst -o /usr/bin/zst
+^> chmod a+x /usr/bin/zst
