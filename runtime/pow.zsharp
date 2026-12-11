@@ -1,0 +1,260 @@
+func zs_f_bits($x) { return Raw.bits($x); }
+
+# 1 = NaN, 2 = +-Inf, 0 = reszta
+func zs_f_class($x) {
+    $b = Raw.bits($x);
+    if ((($b >> 52) & 2047) !== 2047) { return 0; }
+    return ($b & 4503599627370495) !== 0 ? 1 : 2;
+}
+
+func zs_f_neg($x) { return Raw.bits($x) < 0; }
+
+func zs_f_abs($x) { return Raw.fromBits(Raw.bits($x) & 9223372036854775807); }
+
+# y całkowite (dla |y| >= 2^53 zawsze)
+func zs_f_isint($y) {
+    if (zs_f_abs($y) >= 9007199254740992.0) { return true; }
+    return 1.0 * zs_trunc($y) === $y;
+}
+
+func zs_f_isodd($y) {
+    if (zs_f_abs($y) >= 9007199254740992.0) { return false; }
+    $t = zs_trunc($y);
+    return 1.0 * $t === $y && $t % 2 !== 0;
+}
+
+func zs_f_inf($neg) { return Raw.fromBits($neg ? -4503599627370496 : 9218868437227405312); }
+func zs_f_nan() { return Raw.fromBits(9221120237041090560); }
+func zs_f_zero($neg) { return Raw.fromBits($neg ? -9223372036854775807 - 1 : 0); }
+
+# ───────── double-double: [hi, lo] ─────────
+
+func zs_dd_two_sum($a, $b) {
+    $s = $a + $b;
+    $bb = $s - $a;
+    return [$s, ($a - ($s - $bb)) + ($b - $bb)];
+}
+
+func zs_dd_quick($a, $b) {
+    $s = $a + $b;
+    return [$s, $b - ($s - $a)];
+}
+
+func zs_dd_two_prod($a, $b) {
+    $p = $a * $b;
+    $t = 134217729.0 * $a;
+    $ah = $t - ($t - $a);
+    $al = $a - $ah;
+    $t = 134217729.0 * $b;
+    $bh = $t - ($t - $b);
+    $bl = $b - $bh;
+    return [$p, (($ah * $bh - $p) + $ah * $bl + $al * $bh) + $al * $bl];
+}
+
+func zs_dd_add($a, $b) {
+    $s = zs_dd_two_sum($a[0], $b[0]);
+    $t = zs_dd_two_sum($a[1], $b[1]);
+    $s2 = $s[1] + $t[0];
+    $u = zs_dd_quick($s[0], $s2);
+    return zs_dd_quick($u[0], $u[1] + $t[1]);
+}
+
+func zs_dd_neg($a) { return [-$a[0], -$a[1]]; }
+
+func zs_dd_mul($a, $b) {
+    $p = zs_dd_two_prod($a[0], $b[0]);
+    return zs_dd_quick($p[0], $p[1] + ($a[0] * $b[1] + $a[1] * $b[0]));
+}
+
+func zs_dd_mul_d($a, $b) {
+    $p = zs_dd_two_prod($a[0], $b);
+    return zs_dd_quick($p[0], $p[1] + $a[1] * $b);
+}
+
+func zs_dd_div($a, $b) {
+    $q1 = $a[0] / $b[0];
+    $r = zs_dd_add($a, zs_dd_neg(zs_dd_mul_d($b, $q1)));
+    $q2 = $r[0] / $b[0];
+    $r = zs_dd_add($r, zs_dd_neg(zs_dd_mul_d($b, $q2)));
+    $q3 = $r[0] / $b[0];
+    $u = zs_dd_quick($q1, $q2);
+    return zs_dd_add($u, [$q3, 0.0]);
+}
+
+# stałe jako bity IEEE (bez zależności od parsera literałów): sqrt(2), log2(e), 1e-36
+func zs_sqrt2() { return Raw.fromBits(4609047870845172685); }
+func zs_log2e() { return Raw.fromBits(4609176140021203710); }
+func zs_eps36() { return Raw.fromBits(4068233174594694770); }
+
+# ln 2 jako suma trzech liczb double
+func zs_ln2_hi() { return Raw.fromBits(0x3fe62e42fefa39ef); }
+func zs_ln2_mid() { return Raw.fromBits(0x3c7abc9e3b39803f); }
+func zs_ln2_lo() { return Raw.fromBits(0x3907b57a079a1934); }
+
+# $k * ln 2 jako double-double (k całkowite, |k| < 2^20)
+func zs_dd_k_ln2($k) {
+    $kf = 1.0 * $k;
+    $a = zs_dd_two_prod($kf, zs_ln2_hi());
+    $b = zs_dd_two_prod($kf, zs_ln2_mid());
+    $c = zs_dd_add($a, $b);
+    return zs_dd_add($c, [$kf * zs_ln2_lo(), 0.0]);
+}
+
+# ln(x) dla skończonego x > 0 jako double-double
+func zs_dd_ln($x) {
+    $bits = Raw.bits($x);
+    $e = (($bits >> 52) & 2047) - 1023;
+    if ($e === -1023) {
+        $x = $x * 18014398509481984.0;
+        $bits = Raw.bits($x);
+        $e = ((($bits >> 52) & 2047) - 1023) - 54;
+    }
+    $m = Raw.fromBits(($bits & 4503599627370495) | 4607182418800017408);
+    if ($m > zs_sqrt2()) { $m = $m * 0.5; $e = $e + 1; }
+    $num = [$m - 1.0, 0.0];
+    $den = zs_dd_two_sum($m, 1.0);
+    $s = zs_dd_div($num, $den);
+    $s2 = zs_dd_mul($s, $s);
+    $p = $s;
+    $sum = $s;
+    for ($k = 1; $k < 60; $k++) {
+        $p = zs_dd_mul($p, $s2);
+        $term = zs_dd_div($p, [2.0 * $k + 1.0, 0.0]);
+        $sum = zs_dd_add($sum, $term);
+        if (zs_f_abs($term[0]) <= zs_eps36() * zs_f_abs($sum[0])) { break; }
+    }
+    $lnm = [2.0 * $sum[0], 2.0 * $sum[1]];
+    if ($e === 0) { return $lnm; }
+    return zs_dd_add(zs_dd_k_ln2($e), $lnm);
+}
+
+# 2^k dla -1022 <= k <= 1023
+func zs_pow2($k) { return Raw.fromBits(($k + 1023) << 52); }
+
+# exp(t) dla t double-double: [dd, k] (wynik = dd * 2^k)
+func zs_dd_exp($t) {
+    $kf = $t[0] * zs_log2e();
+    $k = zs_trunc($kf + ($kf >= 0.0 ? 0.5 : -0.5));
+    $r = zs_dd_add($t, zs_dd_neg(zs_dd_k_ln2($k)));
+    $r = [$r[0] * 0.00390625, $r[1] * 0.00390625];
+    $term = $r;
+    $sum = zs_dd_add([1.0, 0.0], $r);
+    for ($n = 2; $n < 40; $n++) {
+        $term = zs_dd_div(zs_dd_mul($term, $r), [1.0 * $n, 0.0]);
+        $sum = zs_dd_add($sum, $term);
+        if (zs_f_abs($term[0]) <= zs_eps36()) { break; }
+    }
+    for ($i = 0; $i < 8; $i++) { $sum = zs_dd_mul($sum, $sum); }
+    return [$sum, $k];
+}
+
+# |x|^y dla skończonych x > 0 i y, bez wartości szczególnych
+func zs_f_pow_pos($x, $y) {
+    # |y| > 1e30 i x != 1: |y * ln x| >= 2e14, więc wynik rozstrzyga sam znak (i unika przepełnienia rozszczepienia Dekkera)
+    if (zs_f_abs($y) > 1000000000000000000000000000000.0) {
+        if ($x === 1.0) { return 1.0; }
+        return ($x > 1.0) === ($y > 0.0) ? zs_f_inf(false) : 0.0;
+    }
+    $t = zs_dd_mul_d(zs_dd_ln($x), $y);
+    if ($t[0] > 720.0) { return zs_f_inf(false); }
+    if ($t[0] < -760.0) { return 0.0; }
+    $ek = zs_dd_exp($t);
+    $hi = $ek[0][0];
+    $lo = $ek[0][1];
+    $k = $ek[1];
+    if (((Raw.bits($hi) >> 52) & 2047) - 1023 + $k < -1022) {
+        # wynik podnormalny: jedno zaokrąglenie wprost do jednostek 2^-1074 (bez podwójnego zaokrąglenia przez 53 bity)
+        $sc = zs_pow2($k + 1074);
+        $x = $hi * $sc;
+        $l = $lo * $sc;
+        $fl = zs_trunc($x);
+        $fr = ($x - 1.0 * $fl) + $l;
+        $n = $fl;
+        if ($fr > 0.5 || ($fr === 0.5 && ($fl & 1) === 1)) { $n = $fl + 1; }
+        else if ($fr < -0.5 || ($fr === -0.5 && ($fl & 1) === 1)) { $n = $fl - 1; }
+        return Raw.fromBits($n);
+    }
+    $v = $hi + $lo;
+    while ($k > 1000) { $v = $v * zs_pow2(1000); $k = $k - 1000; }
+    while ($k < -1000) { $v = $v * zs_pow2(-1000); $k = $k + 1000; }
+    return $v * zs_pow2($k);
+}
+
+# pow(double, double) wg C99
+func zs_f_pow($x, $y) {
+    if ($y === 0.0) { return 1.0; }
+    if ($x === 1.0) { return 1.0; }
+    $cx = zs_f_class($x);
+    $cy = zs_f_class($y);
+    if ($cx === 1 || $cy === 1) { return zs_f_nan(); }
+    $xn = zs_f_neg($x);
+    $yn = $y < 0.0;
+    $odd = $cy === 0 && zs_f_isodd($y);
+    if ($x === 0.0) {
+        if ($yn) { return zs_f_inf($xn && $odd); }
+        return zs_f_zero($xn && $odd);
+    }
+    if ($cy === 2) {
+        $ax = zs_f_abs($x);
+        if ($ax === 1.0) { return 1.0; }
+        if (($ax < 1.0) === $yn) { return zs_f_inf(false); }
+        return 0.0;
+    }
+    if ($cx === 2) {
+        if ($xn) {
+            if ($yn) { return zs_f_zero($odd); }
+            return zs_f_inf($odd);
+        }
+        return $yn ? 0.0 : zs_f_inf(false);
+    }
+    $ax = zs_f_abs($x);
+    if ($xn && !zs_f_isint($y)) { return zs_f_nan(); }
+    $r = zs_f_pow_pos($ax, $y);
+    if ($xn && $odd) { return -$r; }
+    return $r;
+}
+
+# a * b w int64 albo null przy przepełnieniu
+func zs_mul_chk($a, $b) {
+    if ($a === 0 || $b === 0) { return 0; }
+    $min = -9223372036854775807 - 1;
+    if ($a === $min || $b === $min) {
+        $o = $a === $min ? $b : $a;
+        return $o === 1 ? $min : null;
+    }
+    $neg = ($a < 0) !== ($b < 0);
+    $ua = $a < 0 ? -$a : $a;
+    $ub = $b < 0 ? -$b : $b;
+    $q = zs_idiv(9223372036854775807, $ub);
+    if ($ua <= $q) { return $a * $b; }
+    if ($neg && $ua === $q + 1 && 9223372036854775807 - $ub * $q + 1 === $ub) { return $min; }
+    return null;
+}
+
+func zs_num_f($v) { return is_int($v) ? 1.0 * $v : $v; }
+
+func zsm_Math_pow($a, $b) {
+    if (is_int($a) && is_int($b) && $b >= 0) {
+        $r = 1;
+        $base = $a;
+        $e = $b;
+        $ovf = false;
+        while ($e > 0) {
+            if (($e & 1) === 1) {
+                $m = zs_mul_chk($r, $base);
+                if ($m === null) { $ovf = true; break; }
+                $r = $m;
+            }
+            $e = $e >> 1;
+            if ($e > 0) {
+                $m = zs_mul_chk($base, $base);
+                if ($m === null) { $ovf = true; break; }
+                $base = $m;
+            }
+        }
+        if (!$ovf) { return $r; }
+        return zs_f_pow(1.0 * $a, 1.0 * $b);
+    }
+    if ((is_int($a) || is_float($a)) && (is_int($b) || is_float($b))) { return zs_f_pow(zs_num_f($a), zs_num_f($b)); }
+    throw new Error("operacja Pow niedostępna dla " . typeof($a) . " i " . typeof($b));
+}
