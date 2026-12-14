@@ -23,7 +23,6 @@ func zs_f_isodd($y) {
     return 1.0 * $t === $y && $t % 2 !== 0;
 }
 
-func zs_f_inf($neg) { return Raw.fromBits($neg ? -4503599627370496 : 9218868437227405312); }
 func zs_f_nan() { return Raw.fromBits(9221120237041090560); }
 func zs_f_zero($neg) { return Raw.fromBits($neg ? -9223372036854775807 - 1 : 0); }
 
