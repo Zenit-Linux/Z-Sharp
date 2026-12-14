@@ -1091,7 +1091,7 @@ class LlEmitter {
         $topLines = $this->finishFunc("define internal i32 @zs_top()", "i32");
 
         $o = [];
-        $o[] = "; wygenerowane przez zsc (backend LLVM, Z# 0.0.1) — nie edytuj";
+        $o[] = "; wygenerowane przez zsc (backend LLVM, Z# 0.3.0) — nie edytuj";
         $o[] = "target triple = \"" . $triple . "\"";
         $o[] = "";
         foreach ($this->decls() as $d) { $o[] = $d; }
