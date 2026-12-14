@@ -1,0 +1,54 @@
+func producer($ch, $from, $to) {
+    for ($i = $from; $i < $to; $i++) { Channel.send($ch, $i); }
+    return $to - $from;
+}
+func worker($n) { Task.yield(); return $n * $n; }
+
+# 1) 100 zadań (tabela zadań rośnie ponad 16)
+$hs = [];
+for ($i = 0; $i < 100; $i++) { $hs[] = Task.spawn("worker", [$i]); }
+$s = 0; foreach ($hs as $h) { $s += await $h; }
+echo $s, " ", Task.count(), "\n";
+
+# 2) kanał z buforem: 3 producentów po 400 elementów (kolejka dłuższa niż 512), jeden konsument
+$ch = Channel.make(8);
+$p1 = Task.spawn("producer", [$ch, 0, 400]);
+$p2 = Task.spawn("producer", [$ch, 400, 800]);
+$p3 = Task.spawn("producer", [$ch, 800, 1200]);
+$sum = 0; $cnt = 0;
+while ($cnt < 1200) { $v = Channel.recv($ch); $sum += $v; $cnt++; }
+echo $sum, " ", $cnt, " ", (await $p1) + (await $p2) + (await $p3), " ", Channel.len($ch), "\n";
+
+# 3) kanał bez bufora (randez-vous) i wartości złożone: modyfikacja po wysłaniu nie może zmienić odebranej kopii
+func sender($u) {
+    $a = [1, 2, 3];
+    Channel.send($u, $a);
+    $a[] = 4;
+    Channel.send($u, ["k" => $a, "s" => "tekst żółć"]);
+    Channel.close($u);
+    return count($a);
+}
+$u = Channel.make(0);
+$t = Task.spawn("sender", [$u]);
+$x = Channel.recv($u); $x[] = 99;
+$y = Channel.recv($u);
+echo count($x), " ", count($y["k"]), " ", $y["s"], " ", Channel.recv($u) === null ? "zamkniety" : "?", " ", Channel.isClosed($u) ? "t" : "n", " ", await $t, "\n";
+
+# 4) tryRecv, close i wysyłka do zamkniętego
+$c2 = Channel.make(2);
+Channel.send($c2, "a"); Channel.send($c2, "b");
+$r1 = Channel.tryRecv($c2); $r2 = Channel.tryRecv($c2); $r3 = Channel.tryRecv($c2);
+echo $r1[0] ? "t" : "n", $r1[1], $r2[1], $r3[0] ? "t" : "n", "\n";
+Channel.close($c2);
+try { Channel.send($c2, "x"); echo "brak błędu\n"; } catch (Error $e) { echo $e->getMessage(), "\n"; }
+
+# 5) anulowanie czekającego zadania i wyjątek w zadaniu
+func sleeper() { Task.sleep(5000); return "nie"; }
+func boom() { throw new Exception("bum"); }
+$sl = Task.spawn("sleeper", []);
+Task.yield();
+echo Task.cancel($sl) ? "anulowano" : "nie", " ";
+try { await $sl; echo "brak\n"; } catch (Exception $e) { echo $e->getMessage(), "\n"; }
+$b = Task.spawn("boom", []);
+try { await $b; } catch (Exception $e) { echo $e->getMessage(), " ", Task.done($b) ? "done" : "?", "\n"; }
+echo Task.id(), " ", await 7, " ", Task.count(), "\n";
