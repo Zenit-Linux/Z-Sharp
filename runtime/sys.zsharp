@@ -323,7 +323,15 @@ func zs_a($v, $fn, $pos) {
 func zsm_System_os() { return "linux"; }
 
 # ta sama wartość co w C (wersje komponentów nie są tu zmieniane)
-func zsm_System_version() { return "0.0.1"; }
+func zsm_System_version() { return "0.3.0"; }
+
+# ZAMM nie ma kolekcji: pamięć wraca z końcem ramki (nic do wymuszenia)
+func zsm_System_gc() { return null; }
+
+func zsm_System_gcStats() {
+    return ["collections" => 0, "allocated" => Raw.stat(0), "freed" => Raw.stat(1), "live" => Raw.stat(2), "heap" => Raw.stat(3),
+            "peak" => Raw.stat(4), "promoted" => Raw.stat(5), "frames" => Raw.stat(6), "depth" => Raw.stat(7)];
+}
 
 # architektura bez libc: nr 39 to getpid na x86-64 (wynik > 0), a na aarch64 umount2(NULL, 0), które zawsze zwraca błąd;
 # na aarch64 getpid ma nr 172. Obsługiwane są tylko x86-64 i aarch64 (jak Raw.syscall); wynik pamiętany w zs_sget.
