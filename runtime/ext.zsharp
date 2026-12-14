@@ -1,0 +1,268 @@
+func zs_fmt_pad($s, $w, $left, $zero) {
+    $n = count(chars($s));
+    if ($n >= $w) { return $s; }
+    if ($left) { return $s . repeat(" ", $w - $n); }
+    if ($zero) {
+        $sign = "";
+        $h = substr($s, 0, 1);
+        if ($h === "-" || $h === "+" || $h === " ") { $sign = $h; $s = substr($s, 1); }
+        return $sign . repeat("0", $w - $n) . $s;
+    }
+    return repeat(" ", $w - $n) . $s;
+}
+
+# liczba z $prec miejscami po przecinku (zaokrąglenie połówek od zera); bardzo duże wartości wracają jako strval
+func zs_fmt_fixed($x, $prec) {
+    $neg = $x < 0;
+    $a = $neg ? -$x : $x;
+    $sc = 1;
+    for ($i = 0; $i < $prec; $i++) { $sc = $sc * 10; }
+    if ($a * $sc >= 9000000000000000000) { return strval($x); }
+    $r = intval(Math.round($a * $sc));
+    $d = strval($r);
+    while (strlen($d) <= $prec) { $d = "0" . $d; }
+    $ip = substr($d, 0, strlen($d) - $prec);
+    $o = $prec > 0 ? $ip . "." . substr($d, strlen($d) - $prec) : $ip;
+    return ($neg && $r > 0 ? "-" : "") . $o;
+}
+
+func zs_fmt_radix($x, $bits) {
+    if ($x === 0) { return "0"; }
+    $neg = $x < 0;
+    if ($neg) { $x = -$x; }
+    $digits = "01234567";
+    $o = [];
+    $mask = (1 << $bits) - 1;
+    while ($x > 0) { $o[] = substr($digits, $x & $mask, 1); $x = $x >> $bits; }
+    return ($neg ? "-" : "") . join(reverse($o), "");
+}
+
+##
+ * sprintf: %s %d %i %f %x %X %o %b %c %%, flagi `-` `0` `+` ` `, szerokość i `.precyzja` (dla %f miejsca po przecinku, dla %s obcięcie).
+ * Szerokość liczona w znakach. Za mało argumentów albo nieznana specyfikacja to Exception.
+##
+func format($fmt, ...$args) {
+    $cs = chars($fmt);
+    $n = count($cs);
+    $na = count($args);
+    $parts = [];
+    $ai = 0;
+    $i = 0;
+    while ($i < $n) {
+        $c = $cs[$i];
+        $i++;
+        if ($c !== "%") { $parts[] = $c; continue; }
+        if ($i >= $n) { throw new Exception("format: niedokończona specyfikacja"); }
+        $left = false; $zero = false; $plus = false; $space = false;
+        while ($i < $n && ($cs[$i] === "-" || $cs[$i] === "0" || $cs[$i] === "+" || $cs[$i] === " ")) {
+            if ($cs[$i] === "-") { $left = true; }
+            if ($cs[$i] === "0") { $zero = true; }
+            if ($cs[$i] === "+") { $plus = true; }
+            if ($cs[$i] === " ") { $space = true; }
+            $i++;
+        }
+        $w = 0;
+        while ($i < $n && is_digit($cs[$i])) { $w = $w * 10 + intval($cs[$i]); $i++; }
+        $prec = -1;
+        if ($i < $n && $cs[$i] === ".") {
+            $i++;
+            $prec = 0;
+            while ($i < $n && is_digit($cs[$i])) { $prec = $prec * 10 + intval($cs[$i]); $i++; }
+        }
+        if ($i >= $n) { throw new Exception("format: niedokończona specyfikacja"); }
+        $t = $cs[$i];
+        $i++;
+        if ($t === "%") { $parts[] = "%"; continue; }
+        if ($ai >= $na) { throw new Exception("format: za mało argumentów"); }
+        $v = $args[$ai];
+        $ai++;
+        $s = "";
+        $sg = $plus ? "+" : ($space ? " " : "");
+        if ($t === "s") {
+            $s = strval($v);
+            if ($prec >= 0 && count(chars($s)) > $prec) { $s = join(array_slice(chars($s), 0, $prec), ""); }
+        } else if ($t === "d" || $t === "i") {
+            $x = intval($v);
+            $s = ($x >= 0 ? $sg : "") . strval($x);
+        } else if ($t === "f") {
+            $x = floatval($v);
+            $s = ($x >= 0 ? $sg : "") . zs_fmt_fixed($x, $prec < 0 ? 6 : $prec);
+        } else if ($t === "x") {
+            $x = intval($v);
+            $s = $x === 0 ? "0" : ($x < 0 ? "-" . to_hex(-$x) : to_hex($x));
+        } else if ($t === "X") {
+            $x = intval($v);
+            $s = $x === 0 ? "0" : ($x < 0 ? "-" . upper(to_hex(-$x)) : upper(to_hex($x)));
+        } else if ($t === "o") {
+            $s = zs_fmt_radix(intval($v), 3);
+        } else if ($t === "b") {
+            $s = zs_fmt_radix(intval($v), 1);
+        } else if ($t === "c") {
+            $s = chr(intval($v));
+        } else {
+            throw new Exception("format: nieznana specyfikacja %" . $t);
+        }
+        $parts[] = zs_fmt_pad($s, $w, $left, $zero && !$left);
+    }
+    return join($parts, "");
+}
+
+# pierwszy znak (UTF-8) wielką literą
+func capitalize($s) {
+    $cs = chars($s);
+    if (count($cs) === 0) { return $s; }
+    $cs[0] = upper($cs[0]);
+    return join($cs, "");
+}
+
+# tekst wyśrodkowany w polu o szerokości $w (znaki), wypełnienie $pad (jeden znak lub dłuższy napis, cyklicznie); nadmiar po prawej
+func center($s, $w, $pad = " ") {
+    $n = count(chars($s));
+    if ($n >= $w || $pad === "") { return $s; }
+    $total = $w - $n;
+    $l = intval($total / 2);
+    $r = $total - $l;
+    $pc = chars($pad);
+    $lp = [];
+    for ($i = 0; $i < $l; $i++) { $lp[] = $pc[$i % count($pc)]; }
+    $rp = [];
+    for ($i = 0; $i < $r; $i++) { $rp[] = $pc[$i % count($pc)]; }
+    return join($lp, "") . $s . join($rp, "");
+}
+
+# skraca do $n znaków razem ze znacznikiem $ell (domyślnie "…")
+func truncate($s, $n, $ell = "…") {
+    $cs = chars($s);
+    if (count($cs) <= $n) { return $s; }
+    $ec = count(chars($ell));
+    if ($n <= $ec) { return join(array_slice(chars($ell), 0, $n), ""); }
+    return join(array_slice($cs, 0, $n - $ec), "") . $ell;
+}
+
+# wiersze tekstu bez znaków końca wiersza (\n i \r\n); końcowy znak nowej linii nie tworzy pustego elementu
+func lines($s) {
+    if ($s === "") { return []; }
+    $o = [];
+    foreach (split($s, "\n") as $l) {
+        if (ends_with($l, "\r")) { $l = substr($l, 0, strlen($l) - 1); }
+        $o[] = $l;
+    }
+    if (ends_with($s, "\n")) { $n = count($o); $o = array_slice($o, 0, $n - 1); }
+    return $o;
+}
+
+# słowa rozdzielone ciągami białych znaków (spacja, tabulator, \n, \r), bez pustych
+func words($s) {
+    $o = [];
+    $cur = [];
+    foreach (chars($s) as $c) {
+        if ($c === " " || $c === "\t" || $c === "\n" || $c === "\r") {
+            if (count($cur) > 0) { $o[] = join($cur, ""); $cur = []; }
+        } else { $cur[] = $c; }
+    }
+    if (count($cur) > 0) { $o[] = join($cur, ""); }
+    return $o;
+}
+
+# liczba nienakładających się wystąpień $sub w $s (puste $sub = 0)
+func count_of($s, $sub) {
+    if ($sub === "") { return 0; }
+    return count(split($s, $sub)) - 1;
+}
+
+# ── liczby ──
+
+func product($a) { $t = 1; foreach ($a as $v) { $t = $t * $v; } return $t; }
+
+# średnia arytmetyczna (null dla pustej kolekcji)
+func mean($a) {
+    $n = 0;
+    $t = 0;
+    foreach ($a as $v) { $t = $t + $v; $n++; }
+    if ($n === 0) { return null; }
+    return $t / $n;
+}
+
+# mediana (null dla pustej kolekcji); dla parzystej liczby elementów średnia dwóch środkowych
+func median($a) {
+    $v = sort(values($a));
+    $n = count($v);
+    if ($n === 0) { return null; }
+    if ($n % 2 === 1) { return $v[intval($n / 2)]; }
+    return ($v[$n / 2 - 1] + $v[$n / 2]) / 2;
+}
+
+# ── kolekcje ──
+
+# łączy dwie kolekcje: klucze liczbowe dopisują elementy na końcu, klucze tekstowe z $b nadpisują te z $a
+func merge($a, $b) {
+    $o = [];
+    foreach ($a as $k => $v) { if (is_int($k)) { $o[] = $v; } else { $o[$k] = $v; } }
+    foreach ($b as $k => $v) { if (is_int($k)) { $o[] = $v; } else { $o[$k] = $v; } }
+    return $o;
+}
+
+# wartości z $a, których nie ma w $b (lista, kolejność z $a)
+func diff($a, $b) {
+    $o = [];
+    foreach ($a as $v) { if (!in_array($v, $b)) { $o[] = $v; } }
+    return $o;
+}
+
+# wartości z $a, które są też w $b (lista, kolejność z $a)
+func intersect($a, $b) {
+    $o = [];
+    foreach ($a as $v) { if (in_array($v, $b)) { $o[] = $v; } }
+    return $o;
+}
+
+# pole $key z każdego elementu (null, gdy brak)
+func pluck($a, $key) {
+    $o = [];
+    foreach ($a as $x) { $o[] = $x[$key] ?? null; }
+    return $o;
+}
+
+# stabilne sortowanie po kluczu wyliczanym przez $f
+func sort_by($a, $f) {
+    $d = [];
+    foreach ($a as $v) { $d[] = [$f($v), $v]; }
+    $s = usort($d, fn($x, $y) => $x[0] < $y[0] ? -1 : ($x[0] > $y[0] ? 1 : 0));
+    $o = [];
+    foreach ($s as $p) { $o[] = $p[1]; }
+    return $o;
+}
+
+# pozycja (od 0, w kolejności iteracji) pierwszego elementu spełniającego $f albo -1
+func find_index($a, $f) {
+    $i = 0;
+    foreach ($a as $v) {
+        if ($f($v)) { return $i; }
+        $i++;
+    }
+    return -1;
+}
+
+# klucz wyliczony przez $f => liczba elementów
+func count_by($a, $f) {
+    $o = [];
+    foreach ($a as $v) {
+        $k = $f($v);
+        $o[$k] = ($o[$k] ?? 0) + 1;
+    }
+    return $o;
+}
+
+# klucz wyliczony przez $f => element (przy powtórzeniu wygrywa ostatni)
+func index_by($a, $f) {
+    $o = [];
+    foreach ($a as $v) { $o[$f($v)] = $v; }
+    return $o;
+}
+
+# lista $n kopii wartości $v
+func fill($n, $v) {
+    $o = [];
+    for ($i = 0; $i < $n; $i++) { $o[] = $v; }
+    return $o;
+}
