@@ -1,0 +1,73 @@
+class Box {
+    public $items = [];
+    public $name = "b";
+    public $inner = null;
+    func push($v) { $this->items[] = $v; }
+    func all() { return $this->items; }
+}
+class Pt { public $x = 1; public $y = 2; func sum() { return $this->x + $this->y; } }
+
+func show($label, $v) { echo $label, "=", dump_s($v), "\n"; }
+func dump_s($v) { return is_array($v) ? "[" . join(map($v, fn($x) => dump_s($x)), ",") . "]" : strval($v); }
+
+# --- typy ---
+$vals = [null, true, 7, 2.5, "s", [1, 2], new Pt(), fn($x) => $x, new Exception("e"), new Error("r")];
+foreach ($vals as $v) {
+    echo typeof($v), " ", is_int($v) ? "i" : "-", is_float($v) ? "f" : "-", is_string($v) ? "s" : "-", is_bool($v) ? "b" : "-",
+         is_array($v) ? "a" : "-", is_null($v) ? "n" : "-", is_callable($v) ? "c" : "-", "\n";
+}
+
+# --- count / strlen / substr ---
+echo count([]), count([1, 2, 3]), count(["a" => 1, "b" => 2]), count(""), count("héllo"), strlen(""), strlen("héllo"), "\n";
+$u = "zażółć gęślą jaźń";
+foreach ([[0, 3], [2, 5], [-4, 2], [-100, 3], [100, 3], [3, -2], [3, -100], [0, 0], [5, 1], [1, 2]] as $p) {
+    echo "[", substr($u, $p[0], $p[1]), "]";
+}
+echo "[", substr($u, 3), "][", substr($u, -5), "][", substr("abc", 1), "][", substr("", 0, 5), "]\n";
+$big = repeat("ab", 5000);
+echo strlen(substr($big, 1, 9000)), strlen(substr($big, 9990)), count($big), "\n";
+
+# --- obiekty: get/set, pola tablicowe, aliasing ---
+$o = new Box();
+$o->push(1); $o->push(2);
+$a = $o->items;
+$o->items[] = 3;
+echo count($a), count($o->items), "\n";
+$b = $o->all(); $b[] = 100; $o->push(4);
+echo count($b), count($o->items), "\n";
+$o->inner = new Box(); $o->inner->push(7); $c = $o->inner->items; $o->inner->push(8);
+echo count($c), count($o->inner->items), "\n";
+$o->name = "changed"; echo $o->name, "\n";
+$p = new Pt(); $p->x = 10; echo $p->sum(), "\n";
+$copy = $o->items; $copy[0] = 99; echo $o->items[0], $copy[0], "\n";
+$o2 = new Box(); for ($i = 0; $i < 30000; $i++) { $o2->push($i); }
+$s = 0; foreach ($o2->items as $v) { $s += $v; } echo count($o2->items), " ", $s, "\n";
+$keep = $o2->items; $o2->push(-1); echo count($keep), count($o2->items), "\n";
+
+# --- domknięcia ---
+$fs = [];
+for ($i = 0; $i < 5; $i++) { $fs[] = func() { return $i * 2; }; }
+$r = 0; foreach ($fs as $f) { $r += $f(); } echo $r, "\n";
+$add = func($n) { return func($x) { return $x + $n; }; };
+echo $add(3)(4), " ", (fn($a, $b = 7) => $a * $b)(6), "\n";
+
+# --- błędy ---
+foreach ([fn() => (new Box())->nope(), fn() => (new Box())->zzz, fn() => strlen(5), fn() => count(5), fn() => substr(5, 1),
+          fn() => substr("a", "x"), fn() => (new Nope())] as $t) {
+    try { $t(); echo "brak błędu\n"; } catch (Error $e) { echo get_msg($e), "\n"; }
+}
+$n = null;
+try { echo $n->foo; } catch (Error $e) { echo get_msg($e), "\n"; }
+try { $n->foo = 1; } catch (Error $e) { echo get_msg($e), "\n"; }
+func get_msg($e) { return $e->getMessage(); }
+
+# --- throw z wyrażenia / ponowny rzut / getMessage / System.gc ---
+func rethrow($e) { throw $e; }
+try { $e1 = new Exception("z-zmiennej"); throw $e1; } catch (Exception $e) { echo get_msg($e), "\n"; }
+try { try { throw new Error("wewnetrzny"); } catch (Error $e) { throw $e; } } catch (Error $e) { echo "ponownie: ", get_msg($e), "\n"; }
+try { rethrow(new Exception("przez-funkcje")); } catch (Exception $e) { echo get_msg($e), "\n"; }
+try { throw 5; } catch (Error $e) { echo get_msg($e), "\n"; }
+try { $s = "tekst"; echo $s->getMessage(); } catch (Error $e) { echo get_msg($e), "\n"; }
+echo System.gc() === null ? "gc-null" : "gc-?", "\n";
+$gs = System.gcStats();
+echo join(keys($gs), ","), " ", is_int($gs["allocated"]) ? "int" : "?", "\n";
