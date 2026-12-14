@@ -7,7 +7,7 @@ import Workspace.parser;
  * Wejście: lista instrukcji z parser.parse. Wyjście:
  *   ["funcs" => [nazwa => ["name","line","params","ret","body","locals"]], "order" => [nazwy],
  *    "top" => [instrukcje], "toplocals" => [nazwy], "calls_main" => bool, "errors" => [[linia, kod, tekst]]]
- * Błędy dotyczą konstrukcji niedostępnych w backendzie natywnym 0.0.1 (zgłaszane jawnie, nie ignorowane).
+ * Błędy dotyczą konstrukcji niedostępnych w backendzie natywnym 0.3 (zgłaszane jawnie, nie ignorowane).
 ##
 class IrTables {
     # nazwa => arność [min, max]; -1 = zmienna liczba argumentów
@@ -44,7 +44,7 @@ class IrTables {
         "Channel" => ["make" => 1, "send" => 2, "recv" => 1, "tryRecv" => 1, "close" => 1, "len" => 1, "isClosed" => 1],
         # surowa pamięć i wywołania systemowe (fundament runtime'u w Z#, docs/RUNTIME.md faza 2); adresy to liczby całkowite; tylko backendy natywne
         "Raw" => ["alloc" => 1, "free" => 1, "load8" => 1, "load16" => 1, "load32" => 1, "load32s" => 1, "load64" => 1, "loadf" => 1,
-                  "store8" => 2, "store16" => 2, "store32" => 2, "store64" => 2, "storef" => 2, "bits" => 1, "fromBits" => 1,
+                  "store8" => 2, "store16" => 2, "store32" => 2, "store64" => 2, "storef" => 2, "bits" => 1, "fromBits" => 1, "tag" => 1, "payload" => 1, "val" => 2, "gcAlloc" => 1, "raise" => 1, "pin" => 1, "find" => 2, "coNew" => 2, "coResume" => 1, "coYield" => 0, "coCur" => 0, "coResult" => 1, "coExc" => 1, "coFree" => 1, "dlopen" => 1, "dlsym" => 2, "call" => 7, "gget" => 1, "gset" => 2, "stat" => 1,
                   "copy" => 3, "fill" => 3, "putStr" => 2, "getStr" => 2, "syscall" => 7]
     ];
     const SIMPLE_TYPES = ["int", "float", "string", "bool", "array"];
@@ -208,7 +208,7 @@ class Lowerer {
             $this->checkStmts($s[2], $depth);
             foreach ($s[3] as $c) {
                 foreach ($c[2] as $t) {
-                    if (!in_array($t, ["Exception", "Error", "Throwable"])) { $this->err($line, "E0107", "klasa wyjątku `" . $t . "` niedostępna w backendzie natywnym 0.0.1 (obsługiwane: Exception, Error, Throwable)"); }
+                    if (!in_array($t, ["Exception", "Error", "Throwable"])) { $this->err($line, "E0107", "klasa wyjątku `" . $t . "` niedostępna w backendzie natywnym 0.3 (obsługiwane: Exception, Error, Throwable)"); }
                 }
                 $this->checkStmts($c[4], $depth);
             }
@@ -221,11 +221,11 @@ class Lowerer {
             else { $this->checkExpr($x); }
         }
         else if ($k === ":FuncStmt") { $this->err($line, "E0101", "funkcje zagnieżdżone nie są obsługiwane (deklaruj funkcje na najwyższym poziomie)"); }
-        else { $this->err($line, "E0101", "instrukcja " . substr($k, 1) . " niedostępna w backendzie natywnym 0.0.1"); }
+        else { $this->err($line, "E0101", "instrukcja " . substr($k, 1) . " niedostępna w backendzie natywnym 0.3"); }
     }
 
     func checkNew($x) {
-        if (!in_array($x[2], ["Exception", "Error"])) { $this->err($x[1], "E0107", "new " . $x[2] . ": tylko Exception i Error w backendzie natywnym 0.0.1"); }
+        if (!in_array($x[2], ["Exception", "Error"])) { $this->err($x[1], "E0107", "new " . $x[2] . ": tylko Exception i Error w backendzie natywnym 0.3"); }
         if (count($x[3]) > 1) { $this->err($x[1], "E0104", "new " . $x[2] . ": oczekiwano co najwyżej 1 argumentu"); }
         foreach ($x[3] as $a) { $this->checkExpr($a[3]); }
     }
@@ -284,13 +284,13 @@ class Lowerer {
         }
         if ($k === ":Call") { $this->checkCall($e); return; }
         if ($k === ":New") { $this->checkNew($e); return; }
-        $this->err($line, "E0102", "wyrażenie " . substr($k, 1) . " niedostępne w backendzie natywnym 0.0.1");
+        $this->err($line, "E0102", "wyrażenie " . substr($k, 1) . " niedostępne w backendzie natywnym 0.3");
     }
 
     func checkLvalue($t) {
         if ($t[0] === ":Var") { return; }
         if ($t[0] === ":Index") { $this->checkExpr($t[2]); if ($t[3] !== null) { $this->checkExpr($t[3]); } return; }
-        $this->err($t[1], "E0102", "przypisanie do " . substr($t[0], 1) . " niedostępne w backendzie natywnym 0.0.1");
+        $this->err($t[1], "E0102", "przypisanie do " . substr($t[0], 1) . " niedostępne w backendzie natywnym 0.3");
     }
 
     func checkCall($e) {
@@ -298,14 +298,14 @@ class Lowerer {
         $callee = $e[2];
         $args = $e[3];
         foreach ($args as $a) {
-            if ($a[2] !== null) { $this->err($line, "E0104", "argumenty nazwane niedostępne w backendzie natywnym 0.0.1"); }
-            if ($a[4]) { $this->err($line, "E0104", "operator ... (spread) niedostępny w backendzie natywnym 0.0.1"); }
+            if ($a[2] !== null) { $this->err($line, "E0104", "argumenty nazwane niedostępne w backendzie natywnym 0.3"); }
+            if ($a[4]) { $this->err($line, "E0104", "operator ... (spread) niedostępny w backendzie natywnym 0.3"); }
             $this->checkExpr($a[3]);
         }
         $n = count($args);
         if ($callee[0] === ":Prop") {
             if ($callee[3] === "getMessage" && $n === 0) { $this->checkExpr($callee[2]); return; }
-            $this->err($line, "E0102", "metoda `" . $callee[3] . "` niedostępna w backendzie natywnym 0.0.1 (obsługiwane: getMessage na wyjątku)");
+            $this->err($line, "E0102", "metoda `" . $callee[3] . "` niedostępna w backendzie natywnym 0.3 (obsługiwane: getMessage na wyjątku)");
             return;
         }
         $name = $this->calleeName($callee);
@@ -328,7 +328,7 @@ class Lowerer {
                 $ar = IrTables.BUILTINS[$name];
                 if ($n < $ar[0] || ($ar[1] >= 0 && $n > $ar[1])) { $this->err($line, "E0104", "funkcja wbudowana " . $name . ": zła liczba argumentów (" . $n . ")"); }
             } else {
-                $this->err($line, "E0103", "nieznana funkcja `" . $name . "` (backend natywny 0.0.1 obsługuje funkcje użytkownika i podzbiór wbudowanych)");
+                $this->err($line, "E0103", "nieznana funkcja `" . $name . "` (backend natywny 0.3 obsługuje funkcje użytkownika i podzbiór wbudowanych)");
             }
             return;
         }
@@ -344,10 +344,10 @@ class Lowerer {
                 if ($ar >= 0 && $n !== $ar) { $this->err($line, "E0104", $m . "." . $f . ": zła liczba argumentów (" . $n . ")"); }
                 return;
             }
-            $this->err($line, "E0103", "funkcja " . $m . "." . $f . " niedostępna w backendzie natywnym 0.0.1");
+            $this->err($line, "E0103", "funkcja " . $m . "." . $f . " niedostępna w backendzie natywnym 0.3");
             return;
         }
-        $this->err($line, "E0102", "wywołanie wartości niedostępne w backendzie natywnym 0.0.1");
+        $this->err($line, "E0102", "wywołanie wartości niedostępne w backendzie natywnym 0.3");
     }
 
     func topCallsMain($x) {
@@ -382,7 +382,7 @@ func lower_ex($ast, $allowExtern) {
             $name = $f[2];
             if (has_key($lw->funcs, $name)) { $lw->errors[] = [$s[1], "E0101", "funkcja " . $name . " zdefiniowana wielokrotnie"]; continue; }
             foreach ($f[3] as $p) {
-                if ($p[5]) { $lw->errors[] = [$s[1], "E0104", "parametry variadic (...) niedostępne w backendzie natywnym 0.0.1"]; }
+                if ($p[5]) { $lw->errors[] = [$s[1], "E0104", "parametry variadic (...) niedostępne w backendzie natywnym 0.3"]; }
             }
             $lw->funcs[$name] = ["name" => $name, "line" => $s[1], "params" => $f[3], "ret" => $f[4], "body" => $f[5], "locals" => [], "has_try" => false];
             $lw->order[] = $name;
@@ -396,7 +396,7 @@ func lower_ex($ast, $allowExtern) {
         if ($k === ":Import") {
             $path = $s[2];
             if (!in_array($path[0], ["System", "Math", "File", "Directory", "Process"])) {
-                $lw->errors[] = [$s[1], "E0106", "import " . ($path[0] === null ? "" : (contains($path[0], "/") ? $path[0] : join($path, "."))) . ": moduły Z# nie są jeszcze obsługiwane w backendzie natywnym 0.0.1 (użyj `zsc build --emit zbc`)"];
+                $lw->errors[] = [$s[1], "E0106", "import " . ($path[0] === null ? "" : (contains($path[0], "/") ? $path[0] : join($path, "."))) . ": moduły Z# nie są jeszcze obsługiwane w backendzie natywnym 0.3 (użyj `zsc build --emit zbc`)"];
             }
             continue;
         }
