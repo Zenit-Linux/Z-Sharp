@@ -221,6 +221,11 @@ class Lifter {
             if ($spread || $namedArg) {
                 $this->err($line, "argumenty nazwane i rozwinięcie ... niedostępne dla funkcji wbudowanych (" . $n . ")");
             }
+            if ($n === "zsm_Task_spawn") {
+                # ZS_RT=z: Task.spawn przepisane na Z# (module_pass zamienia je na wywołanie funkcji) — dyspozytor zs_call jest potrzebny tak samo
+                $this->dyn = true;
+                if (count($args) > 0 && $args[0][3][0] === ":Str" && has_key($this->fnp, $args[0][3][2])) { $this->named[$args[0][3][2]] = true; }
+            }
             if ($n === "zs_spread" || $n === "zs_arg_missing" || $n === "zs_call") { $this->sawHelper = true; }
             return $this->plain($x, $vis);
         }
