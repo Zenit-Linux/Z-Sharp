@@ -428,6 +428,45 @@ func module($m, $f, $a) {
         if ($f === "getStr") {
             if ($n === 2) { return Raw.getStr($a[0], $a[1]); }
         }
+        if ($f === "tag") {
+            if ($n === 1) { return Raw.tag($a[0]); }
+        }
+        if ($f === "payload") {
+            if ($n === 1) { return Raw.payload($a[0]); }
+        }
+        if ($f === "val") {
+            if ($n === 2) { return Raw.val($a[0], $a[1]); }
+        }
+        if ($f === "dlopen") {
+            if ($n === 1) { return Raw.dlopen($a[0]); }
+        }
+        if ($f === "dlsym") {
+            if ($n === 2) { return Raw.dlsym($a[0], $a[1]); }
+        }
+        if ($f === "call") {
+            if ($n === 7) { return Raw.call($a[0], $a[1], $a[2], $a[3], $a[4], $a[5], $a[6]); }
+        }
+        if ($f === "find") {
+            if ($n === 2) { return Raw.find($a[0], $a[1]); }
+        }
+        if ($f === "pin") {
+            if ($n === 1) { return Raw.pin($a[0]); }
+        }
+        if ($f === "gget") {
+            if ($n === 1) { return Raw.gget($a[0]); }
+        }
+        if ($f === "gset") {
+            if ($n === 2) { return Raw.gset($a[0], $a[1]); }
+        }
+        if ($f === "raise") {
+            if ($n === 1) { return Raw.raise($a[0]); }
+        }
+        if ($f === "stat") {
+            if ($n === 1) { return Raw.stat($a[0]); }
+        }
+        if ($f === "gcAlloc") {
+            if ($n === 1) { return Raw.gcAlloc($a[0]); }
+        }
         if ($f === "syscall") {
             if ($n === 7) { return Raw.syscall($a[0], $a[1], $a[2], $a[3], $a[4], $a[5], $a[6]); }
         }
