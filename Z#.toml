@@ -1,6 +1,6 @@
 [package]
 name = "Z-Sharp"
-version = "0.2.0"
+version = "0.3.0"
 edition = "0.2"
 kind = "lib"
 description = "Rdzeń bootstrapu Z#: stage0 (Rust), runtime + ZAMM, biblioteki wspólne dla zsc/zsi/zst/zzc"
