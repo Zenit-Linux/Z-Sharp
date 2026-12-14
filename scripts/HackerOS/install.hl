@@ -1,7 +1,7 @@
 // curl
 
 ;; main Z# toolchain
-^> curl -fsSL https://github.com/Zenit-Linux/Z-Sharp/releases/download/v0.2/zsharp -o /usr/bin/z#
+^> curl -fsSL https://github.com/Zenit-Linux/Z-Sharp/releases/download/v0.3/zsharp -o /usr/bin/z#
 ^> chmod a+x /usr/bin/z#
 
 ;; Z# Compiler
