@@ -1,4 +1,4 @@
-# Z-Sharp 0.2.0 (rdzeń w Z#: lib + ZAMM + runtime natywny; kompilatory zsc/zzc/zst/zsi)
+# Z-Sharp 0.3.0 (rdzeń w Z#: lib + ZAMM + runtime natywny; kompilatory zsc/zzc/zst/zsi)
 
 > **Szybki start (bez Rusta):** w katalogu z podkatalogami `Z-Sharp`, `zsc`, `zst`, `zzc`, `zsi` uruchom `sh Z-Sharp/bootstrap/bootstrap.sh`
 > (wymaga kompilatora C11 i LLVM >= 21). Szczegóły: `docs/BOOTSTRAP.md`, stan: `docs/STATUS.md`.
@@ -15,7 +15,7 @@ klient HTTPS/TLS i bajtowe sockety w `Std.Net`, dynamiczny Huffman w `Std.Gzip`,
 - **Przepisywanie runtime'u C → Z#** (cel 0.5: 100% w Z#): 112 z 177 funkcji inwentarza (**63,3%**) ma wersję w Z# — 40 wbudowanych oraz 72 funkcje modułów (`System`, `File`, `Directory`, `Process`, `Socket` na module `Raw`, `Ucd`, `Math`) (`ZS_RT=z`, testy parytetu `tests/rt_parity`, `rt_sys_parity`, `rt_ucd_parity`, `rt_num_parity`, `rt_proc_parity`, `rt_net_parity`, `rt_tz_parity`, `rt_misc_parity`); plan i pomiar: `docs/RUNTIME.md`, `scripts/runtime_status.zsharp`.
 - Workflow `.github/workflows/build.yml` buduje wrapper: `zzc wrapper/src/main.zsharp -o build/z#`.
 
-**Wersje komponentów** (`docs/VERSIONING.md`): Z#, zsi, zzc — 0.2.0; zsc, zst — 0.1.0; Z# Tools — 0.0.1.
+**Wersje komponentów** (`docs/VERSIONING.md`): Z# — 0.3.0; zsi, zzc — 0.2.0; zsc, zst — 0.1.0; Z# Tools — 0.0.1.
 
 Rdzeń bootstrapu Z#. Repozytoria `zsc`, `zsi`, `zst`, `zzc` dołączają to repo jako `Z-Sharp/` i importują je przez `import Workspace.<człon>;`.
 
