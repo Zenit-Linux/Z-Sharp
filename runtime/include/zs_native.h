@@ -131,6 +131,7 @@ V m_Socket_localAddr(V); V m_Socket_peerAddr(V);
 V m_Raw_alloc(V); V m_Raw_free(V); V m_Raw_load8(V); V m_Raw_load16(V); V m_Raw_load32(V); V m_Raw_load32s(V); V m_Raw_load64(V); V m_Raw_loadf(V);
 V m_Raw_store8(V, V); V m_Raw_store16(V, V); V m_Raw_store32(V, V); V m_Raw_store64(V, V); V m_Raw_storef(V, V);
 V m_Raw_bits(V); V m_Raw_fromBits(V); V m_Raw_copy(V, V, V); V m_Raw_fill(V, V, V); V m_Raw_putStr(V, V); V m_Raw_getStr(V, V);
+V m_Raw_tag(V); V m_Raw_payload(V); V m_Raw_val(V, V); V m_Raw_gcAlloc(V); V m_Raw_raise(V); V m_Raw_pin(V); V m_Raw_find(V, V); V m_Raw_coNew(V, V); V m_Raw_coResume(V); V m_Raw_coYield(void); V m_Raw_coCur(void); V m_Raw_coResult(V); V m_Raw_coExc(V); V m_Raw_coFree(V); V m_Raw_dlopen(V); V m_Raw_dlsym(V, V); V m_Raw_call(V, V, V, V, V, V, V); V m_Raw_gget(V); V m_Raw_gset(V, V); V m_Raw_stat(V);
 V m_Raw_syscall(V, V, V, V, V, V, V);
 
 /* pomocniki backendu LLVM */
