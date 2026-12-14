@@ -23,6 +23,8 @@ class Emitter {
     public $fnCounts;   # ZAMM: liczba wystąpień zmiennych w bieżącej funkcji
     public $known;      # zmienne zadeklarowane w bieżącej funkcji
     public $rdStack;    # ZAMM: stos regionów pętli (lista zmiennych przenoszonych albo null, gdy pętla w try)
+    public $borrowOn;   # ZS_RT=z: argumenty tylko do odczytu przekazywane bez zv_dup (zob. borrowOf)
+    public $borrowCache;   # nazwa funkcji => lista bool po parametrach
 
     public func __construct($ir) {
         $this->ir = $ir;
@@ -36,6 +38,8 @@ class Emitter {
         $this->hid = 0;
         $this->rdStack = [];
         $this->fnCounts = [];
+        $this->borrowOn = System.env("ZS_RT") === "z" || System.env("ZS_BORROW") === "1";
+        $this->borrowCache = [];
     }
 
     func t($p) { $this->tmp++; return "_" . $p . $this->tmp; }
@@ -171,6 +175,113 @@ class Emitter {
         return "({ V " . $a . " = " . $this->lv($t[2]) . "; V " . $v . " = " . $this->val($e[3]) . "; " . $store . " " . $v . "; })";
     }
 
+    # ── „pożyczanie” argumentów (ZS_RT=z albo ZS_BORROW=1; domyślnie wyłączone) ──
+    # Wywołanie funkcji Z# dupuje argumenty-zmienne (rc++), a rc nigdy nie maleje, więc po wywołaniu `count($t)` każdy zapis do `$t` kopiuje
+    # tablicę (kwadratowe zużycie pamięci). Parametr, którego funkcja nigdy nie zapisuje i nie przekazuje dalej bez dupa, można oddać
+    # bez zv_dup: zachowuje się wtedy jak zmienna lokalna wołającego. Bezpieczne miejsca użycia: baza/klucz indeksu, argument wywołania
+    # (wywoływany sam dupuje albo jest wbudowaną), podmiot foreach, prawa strona przypisania i return (val dupuje), porównania i operatory logiczne.
+    # Niebezpieczne: zapis (`$p[..] =`, `$p[] =`, op=, ++/--) oraz każde przekazanie dalej BEZ dupa (?:, ??, element tablicy, new, throw).
+    # Funkcje zs_obj_set/zs_obj_put ręcznie kompensują rc przy założeniu dupa argumentu, więc nie pożyczają.
+    func borrowRoot($t) {
+        while ($t[0] === ":Index") { $t = $t[2]; }
+        return $t[0] === ":Var" ? $t[2] : null;
+    }
+
+    func borrowSlot($c, $p) {
+        if (is_array($c) && parser.isNode($c) && $c[0] === ":Var") { return true; }
+        return $this->borrowSafe($c, $p);
+    }
+
+    func borrowSafe($x, $p) {
+        if (!is_array($x)) { return true; }
+        if (!parser.isNode($x)) {
+            foreach ($x as $c) { if (!$this->borrowSafe($c, $p)) { return false; } }
+            return true;
+        }
+        $k = $x[0];
+        if ($k === ":Var") { return $x[2] !== $p; }
+        if ($k === ":Index") { return $this->borrowSlot($x[2], $p) && ($x[3] === null || $this->borrowSlot($x[3], $p)); }
+        if ($k === ":Call") {
+            if (!$this->borrowSafe($x[2], $p)) { return false; }
+            foreach ($x[3] as $a) {
+                if (!is_array($a)) { continue; }
+                if (!($a[4] ?? false) ? !$this->borrowSlot($a[3], $p) : !$this->borrowSafe($a[3], $p)) { return false; }
+            }
+            return true;
+        }
+        if ($k === ":Assign") {
+            $t = $x[2];
+            if ($t[0] === ":Var") { return $this->borrowSlot($x[3], $p); }
+            if ($this->borrowRoot($t) === $p) { return false; }
+            return $this->borrowSafe($t, $p) && $this->borrowSlot($x[3], $p);
+        }
+        if ($k === ":AssignOp") { return $this->borrowRoot($x[3]) !== $p && $this->borrowSafe($x[3], $p) && $this->borrowSafe($x[4], $p); }
+        if ($k === ":IncDec") { return $this->borrowRoot($x[2]) !== $p && $this->borrowSafe($x[2], $p); }
+        if ($k === ":Return") { return $x[2] === null || $this->borrowSlot($x[2], $p); }
+        if ($k === ":Foreach") {
+            if (!$this->borrowSlot($x[2], $p)) { return false; }
+            for ($i = 3; $i < count($x); $i++) { if (!$this->borrowSafe($x[$i], $p)) { return false; } }
+            return true;
+        }
+        if ($k === ":Binary") {
+            if (in_array($x[2], ["And", "Or", "Eq", "NotEq", "Identical", "NotIdentical", "Lt", "Gt", "Le", "Ge"])) { return $this->borrowSlot($x[3], $p) && $this->borrowSlot($x[4], $p); }
+            return $this->borrowSafe($x[3], $p) && $this->borrowSafe($x[4], $p);
+        }
+        if ($k === ":Unary") { return in_array($x[2], ["Not", "Neg"]) ? $this->borrowSlot($x[3], $p) : $this->borrowSafe($x[3], $p); }
+        if ($k === ":Echo") {
+            foreach ($x[2] as $e) { if (!$this->borrowSlot($e, $p)) { return false; } }
+            return true;
+        }
+        if ($k === ":If") {
+            if (!$this->borrowSlot($x[2], $p)) { return false; }
+            return $this->borrowSafe($x[3], $p) && ($x[4] === null || $this->borrowSafe($x[4], $p));
+        }
+        if ($k === ":Expr") { return $this->borrowSlot($x[2], $p); }
+        for ($i = 2; $i < count($x); $i++) { if (!$this->borrowSafe($x[$i], $p)) { return false; } }
+        return true;
+    }
+
+    # które parametry funkcji $name wolno pożyczać (lista bool); dla trybu domyślnego (c) zawsze same false
+    func borrowOf($name) {
+        if (has_key($this->borrowCache, $name)) { return $this->borrowCache[$name]; }
+        $r = [];
+        if ($this->borrowOn && has_key($this->ir["funcs"], $name) && !in_array($name, ["zs_obj_set", "zs_obj_put"])) {
+            $f = $this->ir["funcs"][$name];
+            foreach ($f["params"] as $i => $p) { $r[$i] = $this->borrowSafe($f["body"], $p[2]); }
+        }
+        if (System.env("ZS_BORROW_DEBUG") === "1") { $d = []; foreach ($r as $b) { $d[] = $b ? "1" : "0"; } eecho("borrow " . $name . " " . join($d, "")); }
+        $this->borrowCache[$name] = $r;
+        return $r;
+    }
+
+    # czy wyrażenie zapisuje (w miejscu) do zmiennej $p — wtedy argument-zmiennej $p obok niego nie może być pożyczony
+    func borrowWrites($x, $p) {
+        if (!is_array($x)) { return false; }
+        if (parser.isNode($x)) {
+            $k = $x[0];
+            if ($k === ":Assign" && $x[2][0] !== ":Var" && $this->borrowRoot($x[2]) === $p) { return true; }
+            if ($k === ":AssignOp" && $this->borrowRoot($x[3]) === $p) { return true; }
+            if ($k === ":IncDec" && $this->borrowRoot($x[2]) === $p) { return true; }
+        }
+        foreach ($x as $c) { if ($this->borrowWrites($c, $p)) { return true; } }
+        return false;
+    }
+
+    # argumenty wywołania funkcji użytkownika $name: zmienna na pożyczanej pozycji bez dupa, reszta jak w args($list, true)
+    func argsFor($name, $list) {
+        $b = $this->borrowOf($name);
+        $out = [];
+        foreach ($list as $i => $a) {
+            $e = $a[3];
+            $borrow = ($b[$i] ?? false) && $e[0] === ":Var" && !($a[4] ?? false);
+            if ($borrow) {
+                foreach ($list as $j => $o) { if ($j !== $i && $this->borrowWrites($o[3], $e[2])) { $borrow = false; break; } }
+            }
+            $out[] = $borrow ? $this->expr($e) : $this->val($e);
+        }
+        return $out;
+    }
+
     func args($list, $dup) {
         $out = [];
         foreach ($list as $a) { $out[] = $dup ? $this->val($a[3]) : $this->expr($a[3]); }
@@ -195,7 +306,7 @@ class Emitter {
             $name = $callee[2];
             if (has_key($this->ir["funcs"], $name)) {
                 $f = $this->ir["funcs"][$name];
-                $a = $this->args($list, true);
+                $a = $this->argsFor($name, $list);
                 for ($i = $n; $i < count($f["params"]); $i++) { $a[] = $this->expr($f["params"][$i][4]); }
                 return $this->callWith("f_" . $name, $a);
             }
@@ -725,7 +836,7 @@ class Emitter {
         $top[] = "}";
 
         $c = [];
-        $c[] = "/* wygenerowane przez zsc (backend C, Z# 0.0.1) — nie edytuj */";
+        $c[] = "/* wygenerowane przez zsc (backend C, Z# 0.3.0) — nie edytuj */";
         $c[] = "#include \"zs_native.h\"";
         foreach ($this->externProtos() as $l) { $c[] = $l; }
         $c[] = "static V S[" . (count($this->strs) > 0 ? count($this->strs) : 1) . "];";
