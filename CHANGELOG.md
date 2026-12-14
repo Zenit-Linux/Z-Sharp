@@ -1,4 +1,47 @@
-# Zmiany (wersja Z# 0.2.0)
+# Zmiany (wersja Z# 0.3.0)
+
+## Z# 0.3.0 — runtime 100% w Z#, kolekcje w preludium, naprawy (wersje: Z# 0.3.0; zsi, zzc 0.2.0; zsc, zst 0.1.0; Z# Tools 0.0.1)
+- **Przepisywanie runtime'u: 112 → 157 funkcji `both`, czyli 157 / 157 = 100% logiki** (miara „bez prymitywów `Raw`”; cel `goal_percent = 100` w `runtime/PORT.md`,
+  sprawdzany przez `runtime_status.zsharp --goal`). Z prymitywami `Raw` w mianowniku: 157 / 197 = 79% — 40 prymitywów `Raw` to intrinsiki kompilatora/rdzeń
+  (przełączanie kontekstu, FFI, dostęp do wartości), które z definicji nie są „przepisywalne”. W C zostaje wyłącznie ten rdzeń i dane Unicode.
+- **Nowe prymitywy `Raw`** (rdzeń pod runtime w Z#): `tag`, `payload`, `val` (rozbieranie/składanie wartości V), `gcAlloc`, `raise`, `stat`, `pin`, `gget`/`gset`
+  (trwałe sloty-korzenie), `find` (wyszukiwanie klucza), FFI `dlopen`/`dlsym`/`call`, współprogramy `coNew`/`coResume`/`coYield`/`coCur`/`coResult`/`coExc`/`coFree`.
+- **`runtime/z/value.zsharp`** (nowy): `typeof`, `is_*`, `count`, `strlen`, `substr`, obiekty (`zs_obj_*`), domknięcia (`zs_mkfn`, `zs_fn_*`), `zs_no_*`,
+  `getMessage` i `throw <wyrażenie>` (`zs_getmessage`, `zs_throw_v`), stan statyczny `zs_sget`/`zs_sset`. Bilans rc taki jak w C pilnuje `tests/rt_value_parity.zsharp`.
+- **`runtime/z/task.zsharp`** (nowy): **Task i Channel w Z#** — stany, kolejka gotowych (round-robin jak `ts_block`), czasomierze, zakleszczenia, anulowanie,
+  kanały z buforem i bez. Model asymetryczny: pętla harmonogramu działa na stosie głównym, w C zostaje tylko przełączanie kontekstu (`Raw.co*`). Stan skalarny w pamięci
+  `Raw` (nie w tablicach Z#, bo odczyt łańcuchowy dupuje tablice i kolejne zapisy by je kopiowały). Testy: `tests/conc/tasks`, `net_tasks`, `tasks_stress` (parytet C/Z).
+- **TLS w Z#**: `Socket.tlsConnect` (libssl przez `Raw.dlopen/dlsym/call`, weryfikacja łańcucha i nazwy hosta, obsługa SSL w `zs_recv_raw`/`zs_send_all`/`close`); komunikaty
+  błędów identyczne z wersją C (sprawdzone na żywo i na lokalnym serwerze nie-TLS).
+- **`System.gc` / `System.gcStats`** w Z# (`Raw.stat`).
+- **`lib/link.zsharp`**: drugi przebieg preludium po desugarze klas i domknięć (`prelude_late`), podmiana `getMessage`/`throw` (`value_rw`), przekierowanie `Task.*`/`Channel.*`/`System.sleep`
+  w kodzie runtime'u na wersje Z# i iteracja do ustabilizowania (`task_pass`); `lib/closures.zsharp`: `Task.spawn` po przepisaniu (`zsm_Task_spawn`) nadal rejestruje dyspozytor.
+- **Prelude — funkcje kolekcji (język)**: `first`, `last`, `take`, `drop`, `clamp`, `unique`, `flatten`, `zip`, `chunk`, `group_by`, `partition`, `min_of`, `max_of`
+  (dostępne bez importu; nie kolidują z wbudowanymi PHP/JS/C++ celów `zst`). Test: `tests/m3/prelude_collections.zsharp`.
+- **Wersje**: Z# 0.2.0 → 0.3.0 (`Z#.toml`, wrapper, CI, instalator HackerOS, strona, README, VERSIONING, STATUS). `System.version()` zwraca `0.3.0` (C, Z#, runtime'y `zst`);
+  komunikaty „backend natywny 0.0.1” → „0.3”.
+- **Naprawy**:
+  - `System.resolveImport` (C i Z#): wpis `Workspace.x` czytany tylko z sekcji `[workspace.members]` (wcześniej `edition = "0.2"` z `[package]` zasłaniało moduł `Workspace.edition`; starsze kompilatory nie budowały tego repo).
+  - Źródła runtime'u w Z# przeniesione do `runtime/z/` (generator `embedded.zsharp`, linker i testy ich tam oczekują).
+  - `stdlib/sh.zsharp`: `round(...)` → `Math.round(...)` (`Std.Sh` nie kompilował się natywnie).
+  - `tests/std/toml.out` (brakujący końcowy pusty wiersz), `tests/std/sh_posix.out` (`Sh.rev("żółw")` = „włóż”).
+  - `scripts/runtime_status.zsharp`: liczy też `runtime/z`, podaje miarę „bez Raw”, flaga `--goal`.
+- **Pamięć trybu Z naprawiona**: kompilator zbudowany w trybie Z zużywa tyle pamięci co w trybie C (regex 18 MB zamiast 734 MB, `sh_posix` 63 MB zamiast OOM >3,8 GB); samohosting Z→Z działa
+  (`zzc` zbudowany w trybie Z przez `zzc` zbudowany w trybie Z: seria zgodności 27/27). Dwie przyczyny:
+  - `join` i `replace` w Z# sklejały wynik przez `.=` w pętli (każde sklejenie = pełna kopia w arenie, którą zwalnia dopiero koniec ramki; `replace` dodatkowo kopiował napis do tablicy bajtów V).
+    Teraz długość wyniku liczona z góry i jeden bufor (`zs_cat`, `zs_mem_eq`); test `tests/rt_string_parity.zsharp`.
+  - **„Pożyczanie” argumentów** w emiterze C (`lib/emit_c.zsharp`: `borrowOf`/`argsFor`): parametr, którego funkcja nie zapisuje i nie przekazuje dalej bez dupa, oddawany jest jako zmienna
+    lokalna wołającego, bez `zv_dup` (rc++), więc `count($t)` nie powoduje już kopiowania `$t` przy następnym zapisie. Włączone przy `ZS_RT=z` albo `ZS_BORROW=1` (domyślnie wyłączone,
+    tryb C bez zmian); `ZS_BORROW_DEBUG=1` wypisuje decyzje. Test `tests/rt_borrow_parity.zsharp` (zapis do parametru, `?:`/`??`, return, ten sam argument dwa razy, zapis w sąsiednim argumencie).
+    Skutek uboczny: zwykły kod użytkownika z `ZS_BORROW=1` nie ma kwadratowego zużycia pamięci przy wzorcu „dopisz do tablicy, wywołaj funkcję czytającą”.
+- **`Raw.find(tablica, klucz)`**: wyszukiwanie klucza przez indeks haszujący; `has_key` w Z# i wyszukiwanie pól obiektu są O(1) (wcześniej liniowe: `has_key` 87 ms → 2 ms na 2·10⁴ wywołań).
+- **Rozszerzenie runtime'u (`runtime/z/ext.zsharp`, nowe, w OBU trybach)**: `format` (sprintf: `%s %d %i %f %x %X %o %b %c %%`, flagi `- 0 + spacja`, szerokość, precyzja), `capitalize`, `center`, `truncate`,
+  `lines`, `words`, `count_of`, `product`, `mean`, `median`, `merge`, `diff`, `intersect`, `pluck`, `sort_by`, `find_index`, `count_by`, `index_by`, `fill`. Linkowane na żądanie
+  (`prelude.extNames/extSource`); test `tests/m3/prelude_ext.zsharp` (C, Z i cel JS `zst`). `%f` zaokrągla połówki od zera (printf w C: do parzystej).
+- **Duplikaty usunięte**: `zs_f_inf` (pow.zsharp) i `zs_ascii_lower` (resolve.zsharp) — zostały po jednej definicji w `runtime/z`.
+- **Znane ograniczenia**: (1) Domyślny tryb (`ZS_RT` nieustawione) używa runtime'u w C — Z# jest wersją równoległą, sprawdzaną testami parytetu. Tryb Z jest wolniejszy (pomiar:
+  `count`/`strlen` 2,5×, `substr` 15×, `join` 6×, `replace` 40×), więc nie jest domyślny. (2) Porównanie rc: wersje `zs_obj_set/put` w Z# ręcznie kompensują dup argumentu, dlatego nie biorą udziału w pożyczaniu.
+- **Weryfikacja**: kompilator `zzc` zbudowany ze źródeł z opublikowanej binarki `zzc`; testy parytetu C/Z (`rt_*_parity`, `rt_value_parity`, `conc/*`), seria zgodności 26/26 (`zzc`).
 
 ## Runtime w Z# — faza 2, część 4: `Math.pow`, `dump`, `System.sleep`, `System.resolveImport` (wersje komponentów bez zmian)
 - **Postęp**: 108 → **112 z 177** w stanie `both` (**61,0% → 63,3%**); `Math` 87% → 100%, `System` 84% → 92%, wbudowane 58% → 59%. Bez prymitywów `Raw`: 112 / 157 = 71,3%.
