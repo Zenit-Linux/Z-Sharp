@@ -1,0 +1,16 @@
+echo "[", join([], ","), "][", join(["a"], ","), "][", join(["a", "b", "c"], ""), "][", join(["a", "b"], ", "), "]\n";
+echo join([1, 2.5, true, false, null, "x", -3], "|"), "\n";
+echo join(["zażółć", "gęślą", "jaźń"], " — "), "\n";
+echo join(["a", "b"], 5), "|", join([1, 2, 3], null), "\n";
+echo replace("aaa", "aa", "b"), " ", replace("abcabc", "bc", ""), " ", replace("abc", "", "x"), " ", replace("", "a", "b"), " ", replace("abc", "abc", "xyz"), "\n";
+echo replace("aXbXc", "X", "--"), " ", replace("XaX", "X", "Y"), " ", replace("żółć żółć", "ółć", "OLC"), " ", replace("a.b.c", ".", ""), "\n";
+echo replace("abab", "ab", "ababab"), " ", replace("nie ma", "xyz", "q"), " ", replace("aaaa", "a", "bb"), "\n";
+$big = repeat("ab,", 50000);
+$j = join(split($big, ","), ";");
+echo strlen($big), " ", strlen($j), " ", strlen(replace($big, "ab", "XYZ")), " ", strlen(replace($big, "ab,", "")), "\n";
+$items = [];
+for ($i = 0; $i < 30000; $i++) { $items[] = "item" . $i; }
+$s = join($items, "\n");
+echo strlen($s), " ", substr($s, 0, 12), " ", substr($s, strlen($s) - 12), " ", count(split($s, "\n")), "\n";
+try { join("x", ","); } catch (Exception $e) { echo "join: wyjątek\n"; }
+try { replace(1, "a", "b"); } catch (Exception $e) { echo "replace: wyjątek\n"; }
