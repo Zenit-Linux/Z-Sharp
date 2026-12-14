@@ -950,7 +950,7 @@ func humanSize($n) {
     $i = 0;
     while ($v >= 1024 && $i < 4) { $v = $v / 1024; $i++; }
     if ($i === 0) { return strval($n) . "B"; }
-    return strval(round($v * 10) / 10) . $units[$i];
+    return strval(Math.round($v * 10) / 10) . $units[$i];
 }
 
 # ───────────────────────── POSIX: katalogi i pliki ─────────────────────────
