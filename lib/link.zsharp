@@ -153,13 +153,20 @@ func link($ast, $file) {
     $tl = traitlit.desugar($sl["ast"]);
     foreach ($tl["errors"] as $e) { $lk->errors[] = [$e[0], $e[1], $e[2], $file]; }
     foreach (visibility.check($tl["ast"]) as $e) { $lk->errors[] = [$e[0], $e[1], $e[2], $file]; }
-    $all = prelude_pass(module_pass($tl["ast"]));
+    $all = task_pass(prelude_pass(module_pass($tl["ast"])));
+    if (prelude.mode() === "z") {
+        # task_pass przekierowuje wywołania Task/Channel/System.sleep w kodzie runtime'u, a prelude_pass dokleja funkcje, które to przekierowanie
+        # właśnie zaczęło wołać (i które same mogą wołać Task.*): powtarzamy do ustabilizowania (kilka obrotów wystarcza)
+        for ($r = 0; $r < 4; $r++) { $all = task_pass(prelude_pass($all)); }
+        $all = prelude_pass($all);
+    }
     $all = spreadlit.desugar($all);
     $all = matchlit.desugar($all);
     $ds = classes.desugar($all);
     foreach ($ds["errors"] as $e) { $lk->errors[] = [$e[0], $e[1], $e[2], $file]; }
     $cl = closures.lift($ds["ast"]);
     foreach ($cl["errors"] as $e) { $lk->errors[] = [$e[0], $e[1], $e[2], $file]; }
+    $cl["ast"] = prelude_late($cl["ast"]);
     $vr = variadic_pass($cl["ast"]);
     foreach ($vr["errors"] as $e) { $lk->errors[] = [$e[0], $e[1], $e[2], $file]; }
     return ["ast" => $vr["ast"], "errors" => $lk->errors];
@@ -182,7 +189,7 @@ class VarPass {
             foreach ($x[3] as $a) { $a[3] = $this->rw($a[3]); $args[] = $a; }
             $out = [];
             for ($i = 0; $i < count($args) && $i < $k; $i++) {
-                if ($args[$i][4]) { $this->errors[] = [$x[1], "E0104", "rozwinięcie ... w pozycji stałego parametru niedostępne w backendzie natywnym 0.0.1"]; }
+                if ($args[$i][4]) { $this->errors[] = [$x[1], "E0104", "rozwinięcie ... w pozycji stałego parametru niedostępne w backendzie natywnym 0.3"]; }
                 $out[] = $args[$i];
             }
             $named = false;
@@ -201,7 +208,7 @@ class VarPass {
             } else {
                 $items = [];
                 foreach ($rest as $a) {
-                    if ($a[4]) { $this->errors[] = [$x[1], "E0104", "rozwinięcie ... wśród innych argumentów wariadycznych niedostępne w backendzie natywnym 0.0.1"]; }
+                    if ($a[4]) { $this->errors[] = [$x[1], "E0104", "rozwinięcie ... wśród innych argumentów wariadycznych niedostępne w backendzie natywnym 0.3"]; }
                     $items[] = [":Item", 0, null, $a[3], false];
                 }
                 $out[] = [":Arg", 0, null, [":Array", $x[1], $items], false];
@@ -250,6 +257,18 @@ func calls_of($x, $acc) {
  * funkcji zsm_<Moduł>_<nazwa> z runtime/z/sys.zsharp; ich definicje dokleja zaraz potem prelude_pass. W trybie domyślnym (c) nic nie zmienia.
  * Węzły: Call e [Arg...] z e = Dot (Name moduł) funkcja → Call (Name zsm_...) [Arg...] (linia zachowana).
 ##
+##
+ * ZS_RT=z: kod runtime'u doklejony przez prelude_pass (np. System.sleep, zs_wait_fd) woła Task.* — kieruje te wywołania do wersji w Z#
+ * (runtime/z/task.zsharp), żeby wszystko widziało jeden scheduler. Tylko Task.*, Channel.* i System.sleep (oddaje sterowanie zadaniom): pozostałe moduły w kodzie runtime'u
+ * świadomie wołają wersje C (np. Socket.read dla uchwytów C).
+##
+func task_pass($ast) {
+    if (prelude.mode() !== "z") { return $ast; }
+    $map = [];
+    foreach (prelude.portedModules() as $q) { if (starts_with($q, "Task.") || starts_with($q, "Channel.") || $q === "System.sleep") { $map[$q] = prelude.moduleFnName($q); } }
+    return module_rw($ast, $map);
+}
+
 func module_pass($ast) {
     if (prelude.mode() !== "z") { return $ast; }
     $map = [];
@@ -272,14 +291,40 @@ func module_rw($x, $map) {
 }
 
 ##
- * Dokleja funkcje z prelude (map, filter, reduce...) użyte przez program, o ile program ich nie definiuje.
+ * ZS_RT=z, drugi przebieg po sprowadzeniu klas i domknięć: dokleja funkcje z prelude.lateNames() (typeof, count, zs_obj_*, zs_mkfn...),
+ * których wywołania powstają dopiero przy desugarze albo w kodzie doklejonym przez pierwszy przebieg. W trybie domyślnym (c) nic nie zmienia.
 ##
-func prelude_pass($ast) {
+func prelude_late($ast) {
+    if (prelude.mode() !== "z") { return $ast; }
+    return prelude_pass(value_rw($ast), prelude.lateNames());
+}
+
+##
+ * ZS_RT=z: po desugarze jedyne wywołania z calleem Prop to `$e->getMessage()` (emitery mapują je na b_getmessage), a `throw <wyrażenie bez new>`
+ * emitery kierują do b_throw_v. Podmienia je na wywołania zs_getmessage($e) i zs_throw_v($x) (runtime/z/value.zsharp).
+##
+func value_rw($x) {
+    if (!is_array($x)) { return $x; }
+    if (parser.isNode($x) && $x[0] === ":Call" && parser.isNode($x[2]) && $x[2][0] === ":Prop" && count($x[3]) === 0) {
+        return [":Call", $x[1], [":Name", $x[1], "zs_getmessage"], [[":Arg", 0, null, value_rw($x[2][2]), false]]];
+    }
+    if (parser.isNode($x) && $x[0] === ":Throw" && parser.isNode($x[2]) && $x[2][0] !== ":New") {
+        return [":Expr", $x[1], [":Call", $x[1], [":Name", $x[1], "zs_throw_v"], [[":Arg", 0, null, value_rw($x[2]), false]]]];
+    }
+    foreach ($x as $k => $v) { $x[$k] = value_rw($v); }
+    return $x;
+}
+
+##
+ * Dokleja funkcje z prelude (map, filter, reduce...) użyte przez program, o ile program ich nie definiuje.
+ * `$only` (null = prelude.names()): lista nazw dopuszczonych do doklejenia (zależności doklejanych funkcji są dobierane zawsze).
+##
+func prelude_pass($ast, $only = null) {
     $defined = [];
     foreach ($ast as $s) { if ($s[0] === ":FuncStmt") { $defined[$s[2][2]] = true; } }
     $used = calls_of($ast, []);
     $want = [];
-    foreach (prelude.names() as $n) { if (has_key($used, $n) && !has_key($defined, $n)) { $want[$n] = true; } }
+    foreach (($only === null ? prelude.names() : $only) as $n) { if (has_key($used, $n) && !has_key($defined, $n)) { $want[$n] = true; } }
     if (count($want) === 0) { return $ast; }
     $stmts = [];
     foreach (parser.parse(prelude.source()) as $s) { $stmts[$s[2][2]] = $s; }
