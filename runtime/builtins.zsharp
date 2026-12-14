@@ -14,11 +14,7 @@ func zs_str_from_bytes($b) { return zs_bytes_str($b, 0, count($b)); }
 
 func has_key($a, $k) {
     zs_need_arr($a, "has_key", 1);
-    $p = [$k => true];
-    $nk = null;
-    foreach ($p as $kk => $vv) { $nk = $kk; }
-    foreach ($a as $kk => $vv) { if ($kk === $nk) { return true; } }
-    return false;
+    return Raw.find($a, $k) >= 0;
 }
 
 func trim($v) {
@@ -54,24 +50,63 @@ func index_of($a, $b) {
     return zs_find($h, count($h), $n, count($n), 0);
 }
 
+# czy $n bajtów spod adresów $p i $q jest równe (bez alokacji)
+func zs_mem_eq($p, $q, $n) {
+    for ($i = 0; $i < $n; $i++) { if (Raw.load8($p + $i) !== Raw.load8($q + $i)) { return false; } }
+    return true;
+}
+
+# Skleja bajty napisów z listy $parts w jeden napis: długość wyniku liczona z góry, jeden bufor (kolejne `.=` alokowałyby pełną kopię
+# za każdym razem, a arena zwalnia pamięć dopiero z końcem ramki — kwadratowe zużycie pamięci przy dużych wynikach).
+func zs_cat($parts) {
+    $total = 0;
+    foreach ($parts as $x) { $total = $total + Raw.load64(Raw.payload($x)); }
+    $buf = Raw.alloc($total + 1);
+    $off = 0;
+    foreach ($parts as $x) {
+        $xn = Raw.load64(Raw.payload($x));
+        if ($xn > 0) { Raw.copy($buf + $off, Raw.payload($x) + 8, $xn); }
+        $off = $off + $xn;
+    }
+    $r = Raw.getStr($buf, $total);
+    Raw.free($buf);
+    return $r;
+}
+
+# podmiana wszystkich wystąpień (po bajtach): wystąpienia szukane bez alokacji, wynik składany jednym buforem
 func replace($a, $f, $t) {
     zs_need_str($a, "replace", 1);
     zs_need_str($f, "replace", 2);
     zs_need_str($t, "replace", 3);
     if ($f === "") { return $a; }
-    $h = zsm_System_bytes($a);
-    $hn = count($h);
-    $n = zsm_System_bytes($f);
-    $nn = count($n);
+    $ap = Raw.payload($a) + 8;
+    $an = Raw.load64(Raw.payload($a));
+    $fp = Raw.payload($f) + 8;
+    $fl = Raw.load64(Raw.payload($f));
+    $tp = Raw.payload($t) + 8;
+    $tl = Raw.load64(Raw.payload($t));
+    $f0 = Raw.load8($fp);
+    $last = $an - $fl;
+    $hits = [];
     $i = 0;
-    $out = "";
-    while ($i < $hn) {
-        $p = zs_find($h, $hn, $n, $nn, $i);
-        if ($p < 0) { break; }
-        $out .= zs_bytes_str($h, $i, $p) . $t;
-        $i = $p + $nn;
+    while ($i <= $last) {
+        if (Raw.load8($ap + $i) === $f0 && zs_mem_eq($ap + $i, $fp, $fl)) { $hits[] = $i; $i = $i + $fl; } else { $i = $i + 1; }
     }
-    return $out . zs_bytes_str($h, $i, $hn);
+    $hn = count($hits);
+    if ($hn === 0) { return $a; }
+    $total = $an + $hn * ($tl - $fl);
+    $buf = Raw.alloc($total + 1);
+    $pos = 0;
+    $o = 0;
+    foreach ($hits as $p) {
+        if ($p > $pos) { Raw.copy($buf + $o, $ap + $pos, $p - $pos); $o = $o + $p - $pos; }
+        if ($tl > 0) { Raw.copy($buf + $o, $tp, $tl); $o = $o + $tl; }
+        $pos = $p + $fl;
+    }
+    if ($an > $pos) { Raw.copy($buf + $o, $ap + $pos, $an - $pos); }
+    $r = Raw.getStr($buf, $total);
+    Raw.free($buf);
+    return $r;
 }
 
 func zs_split_chars($s) {
@@ -117,14 +152,14 @@ func chars($a) {
 func join($a, $sep) {
     zs_need_arr($a, "join", 1);
     $s = is_string($sep) ? $sep : "";
-    $out = "";
+    $parts = [];
     $first = true;
     foreach ($a as $v) {
-        if (!$first) { $out .= $s; }
+        if (!$first) { $parts[] = $s; }
         $first = false;
-        $out .= $v;
+        $parts[] = Raw.tag($v) === 4 ? $v : "" . $v;
     }
-    return $out;
+    return zs_cat($parts);
 }
 
 # sortowanie stabilne (scalanie od dołu, jak w C); porównania operatorem `<` (zv_cmp), błędy porównania z operatora
