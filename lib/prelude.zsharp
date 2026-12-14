@@ -29,7 +29,7 @@ func ported() {
 ##
  * Funkcje modułów (System/File/Directory/Ucd/Math) przepisane na Z# (faza 2, status "both"): przy ZS_RT=z linker (module_pass w lib/link.zsharp)
  * zamienia `Moduł.funkcja(...)` na wywołanie `zsm_Moduł_funkcja(...)` z runtime/z/sys.zsharp (Raw.syscall, bez libc; Linux).
- * Poza listą (nadal C): Socket.tlsConnect, Task, Channel, System.gc/gcStats.
+ * Poza listą (nadal C): nic — zostają tylko prymitywy Raw.
 ##
 func portedModules() {
     return ["System.pid", "System.cwd", "System.chdir", "System.nowNanos", "System.time", "System.hostname",
@@ -37,20 +37,51 @@ func portedModules() {
             "File.readlink", "File.realpath", "File.stat",
             "Directory.exists", "Directory.create", "Directory.remove", "Directory.list",
             "Ucd.upper", "Ucd.lower", "Ucd.fold", "Ucd.normalize", "Ucd.combining", "Ucd.category", "Ucd.version",
-            "Math.floor", "Math.ceil", "Math.round", "Math.abs", "Math.min", "Math.max", "Math.sqrt",
+            "System.gc", "System.gcStats", "Math.floor", "Math.ceil", "Math.round", "Math.abs", "Math.min", "Math.max", "Math.sqrt",
             "System.os", "System.architecture", "System.version", "System.dirname", "System.cpuCount", "System.monotonic", "System.stdinRead",
             "System.bytes", "System.fromBytes", "System.args", "System.env", "System.environ", "System.setEnv", "System.unsetEnv",
             "File.readBytes", "File.writeBytes", "Process.exec", "Process.run",
-            "Socket.resolve", "Socket.tcpConnect", "Socket.tcpListen", "Socket.accept", "Socket.read", "Socket.write", "Socket.close",
+            "Socket.resolve", "Socket.tcpConnect", "Socket.tcpListen", "Socket.accept", "Socket.read", "Socket.write", "Socket.close", "Socket.tlsConnect",
+            "Task.spawn", "Task.await", "Task.yield", "Task.sleep", "Task.id", "Task.done", "Task.count", "Task.cancel",
+            "Channel.make", "Channel.send", "Channel.recv", "Channel.tryRecv", "Channel.close", "Channel.len", "Channel.isClosed",
             "Socket.setTimeout", "Socket.udpBind", "Socket.sendTo", "Socket.recvFrom", "Socket.localAddr", "Socket.peerAddr",
             "Socket.readBytes", "Socket.writeBytes", "System.localOffset", "System.sleep", "System.resolveImport", "Math.pow"];
+}
+
+##
+ * Wbudowane i funkcje pomocnicze lowering'u przepisane na Z# w runtime/z/value.zsharp (faza 3, status "both"): operują na wnętrzu wartości
+ * (tag, długość, układ obiektu/domknięcia) przez Raw.tag/payload/val/gcAlloc. Część z nich (`zs_obj_*`, `zs_mkfn`, `zs_fn_*`, `zs_no_*`)
+ * pojawia się w AST dopiero po desugarze klas i domknięć, dlatego linker dokleja je drugim przebiegiem (link.zsharp: prelude_late).
+ * `getMessage`/`throw` emitery wołają wprost (b_getmessage/b_throw_v) i pozostają w C, tak samo `zs_sget/zs_sset` (stan statyczny) i `zs_obj_*` poza listą.
+##
+func lateNames() {
+    return ["typeof", "is_int", "is_float", "is_string", "is_bool", "is_array", "is_null", "is_callable", "count", "strlen", "substr",
+            "zs_obj_class", "zs_obj_peek", "zs_obj_get", "zs_obj_new", "zs_obj_set", "zs_obj_put", "zs_obj_take", "zs_no_method", "zs_no_class",
+            "zs_mkfn", "zs_fn_id", "zs_fn_cap", "zs_getmessage", "zs_throw_v", "zs_sget", "zs_sset"];
 }
 
 # "File.read" -> "zsm_File_read"
 func moduleFnName($qualified) { return "zsm_" . replace($qualified, ".", "_"); }
 
+##
+ * Rozszerzenie runtime'u (runtime/z/ext.zsharp): funkcje dostępne bez importu w OBU trybach (c i z), linkowane na żądanie.
+##
+func extNames() {
+    return ["format", "capitalize", "center", "truncate", "lines", "words", "count_of", "product", "mean", "median",
+            "merge", "diff", "intersect", "pluck", "sort_by", "find_index", "count_by", "index_by", "fill"];
+}
+
+func extSource() {
+    $dir = System.env("ZS_RT_Z");
+    $emb = embedded.rt_files();
+    if ($dir !== null && $dir !== "" && File.exists($dir . "/ext.zsharp")) { return File.read($dir . "/ext.zsharp"); }
+    return has_key($emb, "runtime/z/ext.zsharp") ? $emb["runtime/z/ext.zsharp"] : "";
+}
+
 func names() {
-    $n = ["map", "filter", "reduce", "each", "find", "any", "all", "usort", "sum"];
+    $n = ["map", "filter", "reduce", "each", "find", "any", "all", "usort", "sum",
+          "first", "last", "take", "drop", "clamp", "unique", "flatten", "zip", "chunk", "group_by", "partition", "min_of", "max_of"];
+    foreach (extNames() as $e) { $n[] = $e; }
     if (mode() === "z") {
         foreach (ported() as $p) { $n[] = $p; }
         foreach (portedModules() as $q) { $n[] = moduleFnName($q); }
@@ -62,7 +93,7 @@ func names() {
  * Pliki Z# runtime'u (runtime/z/*.zsharp): wkompilowane w lib/embedded.zsharp (rt_files()); zmienna ZS_RT_Z=KATALOG
  * wczytuje je z dysku zamiast tego (praca nad runtime'em bez regeneracji embedded.zsharp).
 ##
-func zFiles() { return ["errno.zsharp", "builtins.zsharp", "sys.zsharp", "proc.zsharp", "net.zsharp", "tz.zsharp", "resolve.zsharp", "pow.zsharp", "ucd.zsharp", "ucd_data.zsharp", "num.zsharp"]; }
+func zFiles() { return ["errno.zsharp", "builtins.zsharp", "sys.zsharp", "proc.zsharp", "net.zsharp", "tz.zsharp", "resolve.zsharp", "pow.zsharp", "ucd.zsharp", "ucd_data.zsharp", "num.zsharp", "value.zsharp", "task.zsharp"]; }
 
 func zSource() {
     $dir = System.env("ZS_RT_Z");
@@ -85,11 +116,26 @@ func source() {
     $l[] = "func any($a, $f) { foreach ($a as $v) { if ($f($v)) { return true; } } return false; }";
     $l[] = "func all($a, $f) { foreach ($a as $v) { if (!$f($v)) { return false; } } return true; }";
     $l[] = "func sum($a) { $t = 0; foreach ($a as $v) { $t = $t + $v; } return $t; }";
+    # kolekcje (0.3): wszystkie zwracają nowe wartości (listy), nie modyfikują argumentów; klucze wejścia są ignorowane poza group_by
+    $l[] = "func first($a) { foreach ($a as $v) { return $v; } return null; }";
+    $l[] = "func last($a) { $r = null; foreach ($a as $v) { $r = $v; } return $r; }";
+    $l[] = "func take($a, $n) { $o = []; $i = 0; foreach ($a as $v) { if ($i >= $n) { break; } $o[] = $v; $i++; } return $o; }";
+    $l[] = "func drop($a, $n) { $o = []; $i = 0; foreach ($a as $v) { if ($i >= $n) { $o[] = $v; } $i++; } return $o; }";
+    $l[] = "func clamp($v, $lo, $hi) { if ($v < $lo) { return $lo; } if ($v > $hi) { return $hi; } return $v; }";
+    $l[] = "func unique($a) { $o = []; foreach ($a as $v) { if (!in_array($v, $o)) { $o[] = $v; } } return $o; }";
+    $l[] = "func flatten($a) { $o = []; foreach ($a as $v) { if (is_array($v)) { foreach ($v as $x) { $o[] = $x; } } else { $o[] = $v; } } return $o; }";
+    $l[] = "func zip($a, $b) { $x = values($a); $y = values($b); $n = count($x) < count($y) ? count($x) : count($y); $o = []; for ($i = 0; $i < $n; $i++) { $o[] = [$x[$i], $y[$i]]; } return $o; }";
+    $l[] = "func chunk($a, $n) { $o = []; $cur = []; foreach ($a as $v) { $cur[] = $v; if (count($cur) >= $n) { $o[] = $cur; $cur = []; } } if (count($cur) > 0) { $o[] = $cur; } return $o; }";
+    $l[] = "func group_by($a, $f) { $o = []; foreach ($a as $v) { $k = $f($v); if (!has_key($o, $k)) { $o[$k] = []; } $o[$k][] = $v; } return $o; }";
+    $l[] = "func partition($a, $f) { $y = []; $n = []; foreach ($a as $v) { if ($f($v)) { $y[] = $v; } else { $n[] = $v; } } return [$y, $n]; }";
+    $l[] = "func min_of($a) { $r = null; $f = true; foreach ($a as $v) { if ($f || $v < $r) { $r = $v; $f = false; } } return $r; }";
+    $l[] = "func max_of($a) { $r = null; $f = true; foreach ($a as $v) { if ($f || $v > $r) { $r = $v; $f = false; } } return $r; }";
     # sortowanie przez scalanie (stabilne); komparator zwraca liczbę: <0, 0, >0
     $l[] = "func usort($a, $f) { $v = values($a); return usort_rec($v, $f); }";
     $l[] = "func usort_rec($v, $f) { $n = count($v); if ($n < 2) { return $v; } $m = intval($n / 2); $l = usort_rec(array_slice($v, 0, $m), $f); $r = usort_rec(array_slice($v, $m), $f); $o = []; $i = 0; $j = 0; $nl = count($l); $nr = count($r); while ($i < $nl && $j < $nr) { if ($f($l[$i], $r[$j]) <= 0) { $o[] = $l[$i]; $i++; } else { $o[] = $r[$j]; $j++; } } while ($i < $nl) { $o[] = $l[$i]; $i++; } while ($j < $nr) { $o[] = $r[$j]; $j++; } return $o; }";
+    $l[] = extSource();
     if (mode() === "z") { $l[] = portedSource(); $l[] = zSource(); }
-    return join($l, " ");
+    return join($l, "\n");
 }
 
 ##
