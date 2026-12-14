@@ -33,11 +33,17 @@ func zs_manifest_member($toml, $name) {
     if ($r[0] !== 0) { return null; }
     $nb = zsm_System_bytes($name);
     $nl = count($nb);
+    $sec = 0;   # 0: przed pierwszą sekcją, 1: [workspace.members], 2: inna sekcja (np. [package] z własnym `edition`)
     foreach (split($r[1], "\n") as $ln) {
         $b = zsm_System_bytes($ln);
         $n = count($b);
         $i = 0;
         while ($i < $n && ($b[$i] === 32 || $b[$i] === 9)) { $i++; }
+        if ($i < $n && $b[$i] === 91) {
+            $sec = starts_with(zs_str_cut($ln, $i, $n), "[workspace.members]") ? 1 : 2;
+            continue;
+        }
+        if ($sec === 2) { continue; }
         if ($i + $nl > $n) { continue; }
         $same = true;
         for ($k = 0; $k < $nl; $k++) { if ($b[$i + $k] !== $nb[$k]) { $same = false; break; } }
@@ -58,13 +64,6 @@ func zs_manifest_member($toml, $name) {
 }
 
 # małe litery tylko ASCII (jak tolower w locale C)
-func zs_ascii_lower($s) {
-    $b = zsm_System_bytes($s);
-    $n = count($b);
-    for ($i = 0; $i < $n; $i++) { if ($b[$i] >= 65 && $b[$i] <= 90) { $b[$i] = $b[$i] + 32; } }
-    return zs_bytes_str($b, 0, $n);
-}
-
 func zsm_System_resolveImport($segs, $dir) {
     if (!is_array($segs)) { throw new Error("System.resolveImport: argument 1 musi być tablicą"); }
     zs_s($dir, "System.resolveImport", 2);
