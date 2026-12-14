@@ -12,6 +12,7 @@
  *   (bez opcji)  tabela postępu per obszar i łącznie + stosunek linii Z# do C
  *   --check      kod 1, gdy zs_rt.c definiuje funkcję spoza inwentarza albo inwentarz zawiera funkcję, której nie ma w C
  *                (status "z" jest wyjątkiem: taka funkcja nie musi już istnieć w C)
+ *   --goal       kod 1, gdy odsetek funkcji (bez obszaru raw) ze statusem both/z jest poniżej [meta] goal_percent (cel wydania 0.3: 100%)
  *   --write      odtwarza inwentarz z zs_rt.c, zachowując dotychczasowe statusy; nowe funkcje dostają "c"
  * Skanowanie inwentarza jest przybliżone: szuka definicji `V m_*(...) {` i `V b_*(...) {` (makra generujące funkcje nie są widoczne).
  * Osobno raportuje (bez wpływu na --check) to, czego inwentarz nie obejmuje, a co też trzeba przepisać na Z#: makra `#define`
@@ -120,6 +121,12 @@ func internalReport($src) {
     return [$fns, $macros];
 }
 
+# cel pośredni z [meta] goal_percent (domyślnie 85): odsetek funkcji bez obszaru raw ze statusem both/z
+func goalPercent($root) {
+    $t = Toml.decode(Os.readFile(invPath($root)));
+    return (has_key($t, "meta") && has_key($t["meta"], "goal_percent")) ? $t["meta"]["goal_percent"] : 85;
+}
+
 func percent($a, $b) { return $b === 0 ? 100 : intval($a * 100 / $b); }
 
 func writeInventory($root, $inv, $cNames) {
@@ -133,7 +140,7 @@ func writeInventory($root, $inv, $cNames) {
     }
     $out = ["# Inwentarz runtime natywnego (runtime/native/zs_rt.c) i postęp przepisywania na Z#.",
             "# Generowany przez `zsi scripts/runtime_status.zsharp --write` (statusy zachowywane); status ręcznie: \"c\", \"both\", \"z\".",
-            "# Cel 0.5: wszystkie funkcje \"z\". Opis: docs/RUNTIME.md.", "", "[meta]", "target = \"0.5\"", "source = \"runtime/native/zs_rt.c\"", ""];
+            "# Cel 0.5: wszystkie funkcje \"z\". Opis: docs/RUNTIME.md.", "", "[meta]", "target = \"0.5\"", "goal_percent = " . strval(goalPercent($root)), "source = \"runtime/native/zs_rt.c\"", ""];
     foreach ($byArea as $area => $names) {
         $out[] = "[area." . $area . "]";
         $out[] = "phase = " . phaseOf($area);
@@ -164,6 +171,8 @@ func main(): int {
     $stale = [];
     $total = 0;
     $done = 0;
+    $lt = 0;   # bez obszaru raw (prymitywy = intrinsiki kompilatora, nie są przepisywane)
+    $ld = 0;
     echo pad_right("obszar", 12) . pad_left("faza", 5) . pad_left("razem", 7) . pad_left("z/both", 8) . pad_left("%", 6);
     foreach ($inv as $area => $a) {
         $t = 0;
@@ -175,6 +184,7 @@ func main(): int {
         }
         $total += $t;
         $done += $d;
+        if ($area !== "raw") { $lt += $t; $ld += $d; }
         echo pad_right($area, 12) . pad_left(strval($a["phase"]), 5) . pad_left(strval($t), 7) . pad_left(strval($d), 8) . pad_left(strval(percent($d, $t)), 6);
     }
     foreach ($cNames as $nm) {
@@ -182,7 +192,10 @@ func main(): int {
         if (!has_key($inv, $a) || !has_key($inv[$a]["functions"], $nm)) { $missing[] = $nm; }
     }
     echo pad_right("RAZEM", 12) . pad_left("", 5) . pad_left(strval($total), 7) . pad_left(strval($done), 8) . pad_left(strval(percent($done, $total)), 6);
-    $zl = Scripts.loc(Scripts.filesIn($root . "/runtime", ".zsharp"));
+    $goal = goalPercent($root);
+    $lp = percent($ld, $lt);
+    echo pad_right("bez Raw", 12) . pad_left("", 5) . pad_left(strval($lt), 7) . pad_left(strval($ld), 8) . pad_left(strval($lp), 6) . "   (cel wydania: " . $goal . "%" . ($lp >= $goal ? ", osiągnięty" : ", nieosiągnięty") . ")";
+    $zl = Scripts.loc(array_merge_lists(Scripts.filesIn($root . "/runtime", ".zsharp"), Scripts.filesIn($root . "/runtime/z", ".zsharp")));
     $cl = Scripts.loc(array_merge_lists(Scripts.filesIn($root . "/runtime/native", ".c"), Scripts.filesIn($root . "/runtime/include", ".h")));
     echo "linie: runtime w Z# " . $zl . ", runtime w C " . $cl . " (cel 0.5: C = 0 poza minimalnym startem)";
     $ir = internalReport(Os.readFile($root . "/runtime/native/zs_rt.c"));
@@ -190,6 +203,7 @@ func main(): int {
     if (count($missing) > 0) { echo "poza inwentarzem (uruchom --write): " . join($missing, ", "); }
     if (count($stale) > 0) { echo "w inwentarzu, a brak w C: " . join($stale, ", "); }
     if (in_array("--check", $args) && (count($missing) > 0 || count($stale) > 0)) { return 1; }
+    if (in_array("--goal", $args) && $lp < $goal) { return 1; }
     return 0;
 }
 
