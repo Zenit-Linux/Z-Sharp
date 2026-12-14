@@ -1,0 +1,12 @@
+func show($v) { return is_array($v) ? "[" . join(map($v, fn($x) => show($x)), ",") . "]" : strval($v); }
+$a = [5, 3, 8, 3, 1, 8];
+echo first($a), last($a), show(take($a, 2)), show(drop($a, 4)), show(take($a, 0)), show(drop($a, 99));
+echo first([]) === null, last([]) === null;
+echo show(unique($a)), show(flatten([[1, 2], 3, [4], []])), show(zip([1, 2, 3], ["a", "b"])), show(chunk($a, 4)), show(chunk([], 2));
+echo clamp(15, 0, 10), clamp(-3, 0, 10), clamp(7, 0, 10);
+$g = group_by([1, 2, 3, 4, 5, 6], fn($x) => $x % 3);
+echo show($g[0]), show($g[1]), show($g[2]), count($g);
+$p = partition($a, fn($x) => $x > 3);
+echo show($p[0]), show($p[1]);
+echo min_of($a), max_of($a), min_of([]) === null, max_of(["b", "a", "c"]);
+echo show(take(["x" => 1, "y" => 2, "z" => 3], 2));
