@@ -1,0 +1,87 @@
+null   - - - - - n - 
+
+bool   - - - b - - - 
+
+int   i - - - - - - 
+
+float   - f - - - - - 
+
+string   - - s - - - - 
+
+array   - - - - a - - 
+
+Pt   - - - - - - - 
+
+function   - - - - - - c 
+
+Exception   - - - - - - - 
+
+Error   - - - - - - - 
+
+0 3 2 0 6 0 6 
+
+[ za� ]
+[ żó� ]
+[ ź ]
+[ za� ]
+[  ]
+[ �ółć gęślą jaź ]
+[  ]
+[  ]
+[ � ]
+[ a� ]
+[ �ółć gęślą jaźń ][ aźń ][ bc ][  ]
+
+9000 10 10000 
+
+2 3 
+
+4 4 
+
+1 2 
+
+changed 
+
+12 
+
+1 99 
+
+30000   449985000 
+
+30000 30001 
+
+20 
+
+7   42 
+
+klasa Box nie ma metody nope 
+
+obiekt klasy Box nie ma właściwości zzz 
+
+strlen: argument #1 powinien być tekstem, jest int 
+
+count: niedostępne dla int 
+
+substr: argument #1 powinien być tekstem, jest int 
+
+substr: argument #2 powinien być liczbą całkowitą, jest string 
+
+nieznana klasa Nope 
+
+dostęp do właściwości `foo` wartości null 
+
+zapis właściwości `foo` na wartości typu null 
+
+z-zmiennej 
+
+ponownie:  wewnetrzny 
+
+przez-funkcje 
+
+throw wymaga obiektu typu Throwable 
+
+wywołanie metody `getMessage` na wartości typu string 
+
+gc-null 
+
+collections,allocated,freed,live,heap,peak,promoted,frames,depth   int 
