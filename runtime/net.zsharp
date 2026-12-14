@@ -545,7 +545,130 @@ func zsm_Socket_accept($h) {
 }
 
 # odbiór do $max bajtów (adres bufora, długość) albo null (limit czasu); EOF = 0 bajtów
+# ───────── TLS (klient): libssl przez dlopen/dlsym/Raw.call, weryfikacja łańcucha i nazwy hosta (jak w C) ─────────
+
+# wynik funkcji C zwracającej int: Raw.call oddaje cały rejestr, więc znak bierzemy z dolnych 32 bitów
+func zs_i32($v) {
+    $v = $v & 4294967295;
+    if ($v >= 2147483648) { $v = $v - 4294967296; }
+    return $v;
+}
+
+# kopia napisu z NUL na końcu w pamięci z Raw.alloc (do wywołań libssl); zwolnić przez Raw.free. Nie mylić z zs_cstr z sys.zsharp (obcięcie do NUL)
+func zs_ccopy($s) {
+    $p = Raw.alloc(strlen($s) + 1);
+    Raw.putStr($p, $s);
+    return $p;
+}
+
+# tablica funkcji libssl + kontekst klienta albo null, gdy biblioteki brak (wynik pamiętany w zs_sget)
+func zs_tls() {
+    $c = zs_sget("zs_tlsf");
+    if ($c !== null) { return $c["ok"] ? $c : null; }
+    $h = 0;
+    foreach (["libssl.so.3", "libssl.so", "libssl.so.1.1"] as $n) { if ($h === 0) { $h = Raw.dlopen($n); } }
+    if ($h === 0) { zs_sset("zs_tlsf", ["ok" => false]); return null; }
+    $f = [];
+    foreach (["TLS_client_method", "SSL_CTX_new", "SSL_CTX_set_default_verify_paths", "SSL_CTX_set_verify", "SSL_new", "SSL_free", "SSL_set_fd",
+              "SSL_connect", "SSL_read", "SSL_write", "SSL_shutdown", "SSL_ctrl", "SSL_set1_host", "SSL_get_error", "SSL_pending", "SSL_get_verify_result"] as $n) {
+        $p = Raw.dlsym($h, $n);
+        if ($p === 0) { zs_sset("zs_tlsf", ["ok" => false]); return null; }
+        $f[$n] = $p;
+    }
+    $ec = Raw.dlopen("libcrypto.so.3");
+    if ($ec === 0) { $ec = Raw.dlopen("libcrypto.so"); }
+    $f["ERR_get_error"] = $ec !== 0 ? Raw.dlsym($ec, "ERR_get_error") : 0;
+    $f["ERR_error_string_n"] = $ec !== 0 ? Raw.dlsym($ec, "ERR_error_string_n") : 0;
+    $m = Raw.call($f["TLS_client_method"], 0, 0, 0, 0, 0, 0);
+    $ctx = Raw.call($f["SSL_CTX_new"], $m, 0, 0, 0, 0, 0);
+    if ($ctx === 0) { zs_sset("zs_tlsf", ["ok" => false]); return null; }
+    Raw.call($f["SSL_CTX_set_default_verify_paths"], $ctx, 0, 0, 0, 0, 0);
+    Raw.call($f["SSL_CTX_set_verify"], $ctx, 1, 0, 0, 0, 0);
+    $c = ["ok" => true, "f" => $f, "ctx" => $ctx];
+    zs_sset("zs_tlsf", $c);
+    return $c;
+}
+
+# wskaźnik SSL* połączenia o deskryptorze $fd albo 0 (zwykły TCP)
+func zs_ssl_of($fd) {
+    $m = zs_sget("zs_ssl");
+    if ($m === null) { return 0; }
+    return $m[$fd] ?? 0;
+}
+
+func zs_ssl_put($fd, $ssl) {
+    $m = zs_sget("zs_ssl");
+    if ($m === null) { $m = []; }
+    $m[$fd] = $ssl;
+    zs_sset("zs_ssl", $m);
+    return null;
+}
+
+# odczyt przez SSL_read jak net_recv w C: bajty, 0 przy końcu strumienia, null przy limicie odbioru
+func zs_ssl_recv($ssl, $fd, $buf, $max, $fn) {
+    $c = zs_tls();
+    $f = $c["f"];
+    if (zs_i32(Raw.call($f["SSL_pending"], $ssl, 0, 0, 0, 0, 0)) <= 0) { zs_wait_fd($fd, 1); }
+    $r = zs_i32(Raw.call($f["SSL_read"], $ssl, $buf, $max > 1073741824 ? 1073741824 : $max, 0, 0, 0));
+    if ($r > 0) { return $r; }
+    $e = zs_i32(Raw.call($f["SSL_get_error"], $ssl, $r, 0, 0, 0, 0));
+    if ($e === 6 || $e === 5) { return 0; }
+    if ($e === 2 || $e === 3) { return null; }
+    throw new Error($fn . ": Input/output error");
+}
+
+# dobranie brakujących bajtów znaku UTF-8 (read): przez SSL albo zwykłe recvfrom; <= 0 przy błędzie/końcu
+func zs_recv_more($fd, $buf, $n) {
+    $ssl = zs_ssl_of($fd);
+    if ($ssl === 0) { return zs_sys("recvfrom", $fd, $buf, $n, 0, 0, 0); }
+    $c = zs_tls();
+    $f = $c["f"];
+    return zs_i32(Raw.call($f["SSL_read"], $ssl, $buf, $n, 0, 0, 0));
+}
+
+func zsm_Socket_tlsConnect($h, $p, $ms) {
+    zs_s($h, "Socket.tlsConnect", 1);
+    $c = zs_tls();
+    if ($c === null) { throw new Error("Socket.tlsConnect: brak biblioteki libssl (zainstaluj OpenSSL 3: libssl.so.3)"); }
+    $f = $c["f"];
+    $th = zsm_Socket_tcpConnect($h, $p, $ms);
+    $x = zs_net_get($th, "Socket.tlsConnect");
+    $fd = $x[0];
+    $ssl = Raw.call($f["SSL_new"], $c["ctx"], 0, 0, 0, 0, 0);
+    if ($ssl === 0) { zsm_Socket_close($th); throw new Error("Socket.tlsConnect: SSL_new nie powiodło się"); }
+    Raw.call($f["SSL_set_fd"], $ssl, $fd, 0, 0, 0, 0);
+    $hp = zs_ccopy($h);
+    Raw.call($f["SSL_ctrl"], $ssl, 55, 0, $hp, 0, 0);
+    Raw.call($f["SSL_set1_host"], $ssl, $hp, 0, 0, 0, 0);
+    zs_i($ms, "Socket.tlsConnect", 3);
+    if ($ms > 0) { zsm_Socket_setTimeout($th, $ms); }
+    $r = zs_i32(Raw.call($f["SSL_connect"], $ssl, 0, 0, 0, 0, 0));
+    if ($r !== 1) {
+        $msg = "uzgodnienie TLS nie powiodło się";
+        $e = zs_i32(Raw.call($f["SSL_get_error"], $ssl, $r, 0, 0, 0, 0));
+        $vr = Raw.call($f["SSL_get_verify_result"], $ssl, 0, 0, 0, 0, 0);
+        if ($f["ERR_get_error"] !== 0 && $f["ERR_error_string_n"] !== 0) {
+            $ue = Raw.call($f["ERR_get_error"], 0, 0, 0, 0, 0, 0);
+            if ($ue !== 0) {
+                $eb = Raw.alloc(256);
+                Raw.call($f["ERR_error_string_n"], $ue, $eb, 256, 0, 0, 0);
+                $msg = Raw.getStr($eb, -1);
+                Raw.free($eb);
+            }
+        }
+        Raw.free($hp);
+        Raw.call($f["SSL_free"], $ssl, 0, 0, 0, 0, 0);
+        zsm_Socket_close($th);
+        throw new Error("Socket.tlsConnect " . $h . ":" . $p . ": " . $msg . " (SSL_get_error=" . $e . ", verify=" . $vr . ")");
+    }
+    Raw.free($hp);
+    zs_ssl_put($fd, $ssl);
+    return $th;
+}
+
 func zs_recv_raw($fd, $buf, $max, $fn) {
+    $ssl = zs_ssl_of($fd);
+    if ($ssl !== 0) { return zs_ssl_recv($ssl, $fd, $buf, $max, $fn); }
     $n = 0;
     zs_wait_fd($fd, 1);
     while (true) {
@@ -579,7 +702,7 @@ func zsm_Socket_read($h, $m) {
             $want = $need - $back;
             $got = 0;
             while ($got < $want) {
-                $r = zs_sys("recvfrom", $x[0], $buf + $n + $got, $want - $got, 0, 0, 0);
+                $r = zs_recv_more($x[0], $buf + $n + $got, $want - $got);
                 if ($r <= 0) { break; }
                 $got = $got + $r;
             }
@@ -595,6 +718,17 @@ func zsm_Socket_read($h, $m) {
 # wysyłka $n bajtów spod adresu $buf (pętla po krótkich zapisach i EINTR; MSG_NOSIGNAL); zwraca 0 albo errno
 func zs_send_all($fd, $buf, $n) {
     $off = 0;
+    $ssl = zs_ssl_of($fd);
+    if ($ssl !== 0) {
+        $c = zs_tls();
+        $f = $c["f"];
+        while ($off < $n) {
+            $w = zs_i32(Raw.call($f["SSL_write"], $ssl, $buf + $off, $n - $off > 1073741824 ? 1073741824 : $n - $off, 0, 0, 0));
+            if ($w <= 0) { return 5; }
+            $off = $off + $w;
+        }
+        return 0;
+    }
     while ($off < $n) {
         $w = zs_sys("sendto", $fd, $buf + $off, $n - $off, 16384, 0, 0);
         if ($w === -4) { continue; }
@@ -660,6 +794,14 @@ func zsm_Socket_close($h) {
     $i = $h - 1048576;
     if ($t === null || $i < 1 || $i > count($t) || $t[$i - 1][0] < 0) { return null; }
     $fd = $t[$i - 1][0];
+    $ssl = zs_ssl_of($fd);
+    if ($ssl !== 0) {
+        $c = zs_tls();
+        $f = $c["f"];
+        Raw.call($f["SSL_shutdown"], $ssl, 0, 0, 0, 0, 0);
+        Raw.call($f["SSL_free"], $ssl, 0, 0, 0, 0, 0);
+        zs_ssl_put($fd, 0);
+    }
     if ($t[$i - 1][1] === 1) { zs_sys("shutdown", $fd, 2); }
     zs_sys("close", $fd);
     zs_net_drop($h);
