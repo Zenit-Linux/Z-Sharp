@@ -1,0 +1,38 @@
+func readonly($a) { return count($a) + $a[0]; }
+func writes($a) { $a[] = 99; return count($a); }
+func writes_idx($a) { $a[0] = -1; return $a[0]; }
+func ret_same($a) { return $a; }
+func ret_tern($a, $c) { return $c ? $a : [0]; }
+func ret_coal($a) { return $a ?? [0]; }
+func store_in($a) { $o = []; $o[] = $a; return $o; }
+func lit($a) { return [$a, $a]; }
+func pass_on($a) { return readonly($a) + writes($a); }
+func two($a, $b) { $b[] = 5; return count($a) * 10 + count($b); }
+func loop_sum($a) { $s = 0; foreach ($a as $v) { $s += $v; } return $s; }
+func rebind($a) { $a = [7, 8, 9]; $a[] = 1; return count($a); }
+func inc($a) { $a[1]++; return $a[1]; }
+func opeq($a) { $a[1] .= "x"; return $a[1]; }
+
+$x = [1, 2, 3];
+echo readonly($x), count($x), "\n";
+echo writes($x), count($x), "\n";
+echo writes_idx($x), $x[0], "\n";
+$r = ret_same($x); $r[] = 4; echo count($x), count($r), "\n";
+$t = ret_tern($x, true); $t[] = 4; echo count($x), count($t), "\n";
+$c = ret_coal($x); $c[] = 4; echo count($x), count($c), "\n";
+$s = store_in($x); $s[0][] = 4; echo count($x), count($s[0]), "\n";
+$l = lit($x); $l[0][] = 4; echo count($x), count($l[0]), count($l[1]), "\n";
+echo pass_on($x), count($x), "\n";
+echo two($x, $x), count($x), "\n";
+echo loop_sum($x), count($x), "\n";
+echo rebind($x), count($x), "\n";
+echo inc($x), $x[1], "\n";
+$y = [1, "a", 3]; echo opeq($y), $y[1], "\n";
+# zapis w innym argumencie tego samego wywołania
+func dummy($a, $b) { return count($a); }
+$w = [1, 2];
+echo dummy($w, $w[] = 3), count($w), "\n";
+# pętla: dopisywanie do tablicy między wywołaniami funkcji czytającej
+$big = [];
+for ($i = 0; $i < 1500; $i++) { $big[] = $i; $n = count($big) + readonly($big); }
+echo $n, " ", count($big), "\n";
