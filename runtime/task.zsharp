@@ -1,0 +1,371 @@
+func zs_mt($k) { return Raw.load64(Raw.gget(3) + $k * 8); }
+func zs_ms($k, $v) { Raw.store64(Raw.gget(3) + $k * 8, $v); return null; }
+func zs_tg($i, $f) { return Raw.load64(Raw.load64(Raw.gget(3) + 48) + $i * 96 + $f * 8); }
+func zs_ts($i, $f, $v) { Raw.store64(Raw.load64(Raw.gget(3) + 48) + $i * 96 + $f * 8, $v); return null; }
+func zs_cg($c, $f) { return Raw.load64(Raw.load64(Raw.gget(3) + 56) + $c * 64 + $f * 8); }
+func zs_cs($c, $f, $v) { Raw.store64(Raw.load64(Raw.gget(3) + 56) + $c * 64 + $f * 8, $v); return null; }
+
+func zs_zero($p, $n) {
+    Raw.fill($p, 0, $n);
+    return null;
+}
+
+func zs_ts_init() {
+    if (Raw.tag(Raw.gget(3)) === 2) { return null; }
+    $m = Raw.alloc(64);
+    zs_zero($m, 64);
+    Raw.gset(3, $m);
+    zs_ms(0, 1);
+    zs_ms(1, 0);
+    zs_ms(4, 16);
+    zs_ms(5, 16);
+    $tb = Raw.alloc(16 * 96);
+    zs_zero($tb, 16 * 96);
+    zs_ms(6, $tb);
+    $cb = Raw.alloc(16 * 64);
+    zs_zero($cb, 16 * 64);
+    zs_ms(7, $cb);
+    zs_ts(0, 0, 1);
+    zs_ts(0, 7, 1);
+    Raw.gset(1, [null]);
+    Raw.gset(7, [null]);
+    Raw.gset(2, []);
+    return null;
+}
+
+# czy wartość jest uchwytem zadania (bit 40 + numer istniejącego zadania)
+func zs_is_task($h) {
+    if (Raw.tag($h) !== 2) { return false; }
+    if (($h & 1099511627776) === 0) { return false; }
+    return ($h & 1099511627775) < zs_mt(0);
+}
+
+func zs_task_of($h, $fn) {
+    zs_ts_init();
+    if (!zs_is_task($h)) { throw new Error($fn . ": to nie jest uchwyt zadania"); }
+    return $h & 1099511627775;
+}
+
+# czy zadanie $i może ruszyć (jak ts_ready)
+func zs_ts_ready($i, $now) {
+    $st = zs_tg($i, 0);
+    if ($st === 1) { return true; }
+    if ($st !== 2) { return false; }
+    if (zs_tg($i, 5) === 1 || zs_tg($i, 6) === 1) { return true; }
+    $wk = zs_tg($i, 1);
+    if ($wk === 1) { return $now >= zs_tg($i, 3); }
+    if ($wk === 3) { $o = zs_tg($i, 2); return zs_tg($o, 0) === 3 || zs_tg($o, 0) === 4; }
+    if ($wk === 4 || $wk === 5 || $wk === 6) {
+        $c = zs_tg($i, 8);
+        $n = zs_cg($c, 0);
+        $cl = zs_cg($c, 5) === 1;
+        if ($wk === 4) { return $n > 0 || $cl; }
+        if ($wk === 5) { return $cl || (zs_cg($c, 2) > 0 ? $n < zs_cg($c, 2) : $n === 0); }
+        return zs_cg($c, 3) >= zs_tg($i, 9) || $cl;
+    }
+    return true;
+}
+
+# usypia proces na $ms milisekund bez udziału schedulera (nanosleep; EINTR ponawiane)
+func zs_nap($ms) {
+    if ($ms <= 0) { return null; }
+    zs_sys("close", -1);
+    $t = Raw.alloc(16);
+    Raw.store64($t, intval($ms / 1000));
+    Raw.store64($t + 8, ($ms % 1000) * 1000000);
+    while (true) {
+        $r = zs_sys("nanosleep", $t, $t);
+        if ($r !== -4) { break; }
+    }
+    Raw.free($t);
+    return null;
+}
+
+# uruchamia zadanie $i do najbliższego oddania sterowania (stos główny)
+func zs_ts_run($i) {
+    if (zs_tg($i, 7) === 0) {
+        zs_ts($i, 7, 1);
+        if (zs_tg($i, 6) === 1) {
+            # anulowane przed startem: ciało nie rusza, jak w ts_entry
+            zs_ts($i, 6, 0);
+            $ea = Raw.gget(7);
+            $ea[$i] = new Exception("Task: anulowano");
+            zs_ts($i, 0, 4);
+            zs_ms(2, zs_mt(2) - 1);
+            return null;
+        }
+    }
+    $r = Raw.coResume($i);
+    if ($r !== 0) {
+        if ($r === 1) {
+            $ra = Raw.gget(1);
+            $ra[$i] = Raw.coResult($i);
+            zs_ts($i, 0, 3);
+        } else {
+            $ea = Raw.gget(7);
+            $ea[$i] = Raw.coExc($i);
+            zs_ts($i, 0, 4);
+        }
+        zs_ms(2, zs_mt(2) - 1);
+        Raw.coFree($i);
+    }
+    return null;
+}
+
+# bieżące zadanie ustawiło już stan (1 dla yield, 2 + rodzaj dla czekania); wraca, gdy jest znów gotowe (jak ts_block)
+func zs_ts_block() {
+    $me = Raw.coCur();
+    zs_ms(3, $me);
+    if ($me !== 0) { Raw.coYield(); return null; }
+    while (true) {
+        $now = zsm_System_monotonic();
+        $n = zs_mt(0);
+        $last = zs_mt(3);
+        $found = -1;
+        for ($k = 1; $k <= $n; $k++) {
+            $i = ($last + $k) % $n;
+            if (zs_ts_ready($i, $now)) { $found = $i; break; }
+        }
+        if ($found >= 0) {
+            zs_ts($found, 0, 1);
+            zs_ts($found, 1, 0);
+            zs_ms(3, $found);
+            if ($found === 0) { return null; }
+            zs_ts_run($found);
+            continue;
+        }
+        # nikt nie jest gotowy: najbliższy czasomierz albo zakleszczenie
+        $next = 0;
+        for ($i = 0; $i < $n; $i++) {
+            if (zs_tg($i, 0) === 2 && zs_tg($i, 1) === 1 && zs_tg($i, 3) > 0 && ($next === 0 || zs_tg($i, 3) < $next)) { $next = zs_tg($i, 3); }
+        }
+        if ($next === 0) {
+            if (zs_tg(0, 0) === 2) { zs_ts(0, 5, 1); continue; }
+            throw new Error("zs: zakleszczenie zadań");
+        }
+        zs_nap(intval(($next - $now + 999999) / 1000000));
+    }
+    return null;
+}
+
+# po powrocie z zs_ts_block: martwy punkt albo anulowanie
+func zs_ts_check() {
+    $me = Raw.coCur();
+    if (zs_tg($me, 5) === 1) { zs_ts($me, 5, 0); throw new Error("Task: zakleszczenie — wszystkie zadania czekają"); }
+    if (zs_tg($me, 6) === 1) { zs_ts($me, 6, 0); throw new Exception("Task: anulowano"); }
+    return null;
+}
+
+func zs_ts_wait($wk) {
+    $me = Raw.coCur();
+    zs_ts($me, 0, 2);
+    zs_ts($me, 1, $wk);
+    zs_ts_block();
+    zs_ts_check();
+    return null;
+}
+
+# tabela zadań rośnie podwajaniem (jak realloc w C)
+func zs_ts_grow() {
+    $n = zs_mt(0);
+    $cap = zs_mt(4);
+    if ($n < $cap) { return null; }
+    $nb = Raw.alloc($cap * 2 * 96);
+    zs_zero($nb, $cap * 2 * 96);
+    Raw.copy($nb, zs_mt(6), $cap * 96);
+    Raw.free(zs_mt(6));
+    zs_ms(6, $nb);
+    zs_ms(4, $cap * 2);
+    return null;
+}
+
+func zsm_Task_spawn($fn, $args = null) {
+    zs_ts_init();
+    $tg = Raw.tag($fn);
+    if ($tg !== 8 && $tg !== 4) { throw new Error("Task.spawn: pierwszy argument ma być funkcją lub nazwą funkcji, jest " . zs_tn($fn)); }
+    if (Raw.tag($args) === 0) { $args = []; } else if (Raw.tag($args) !== 5) { throw new Error("Task.spawn: argumenty mają być tablicą"); }
+    $id = Raw.coNew($fn, $args);
+    zs_ts_grow();
+    zs_zero(zs_mt(6) + $id * 96, 96);
+    zs_ts($id, 0, 1);
+    zs_ms(0, $id + 1);
+    zs_ms(2, zs_mt(2) + 1);
+    $ra = Raw.gget(1);
+    $ra[] = null;
+    $ea = Raw.gget(7);
+    $ea[] = null;
+    return 1099511627776 | $id;
+}
+
+func zsm_Task_await($h) {
+    if (!zs_is_task($h)) { return $h; }
+    $id = $h & 1099511627775;
+    while (zs_tg($id, 0) !== 3 && zs_tg($id, 0) !== 4) {
+        zs_ts(Raw.coCur(), 2, $id);
+        zs_ts_wait(3);
+    }
+    if (zs_tg($id, 0) === 4) { $ea = Raw.gget(7); $e = $ea[$id]; Raw.raise($e); }
+    $ra = Raw.gget(1);
+    return $ra[$id];
+}
+
+func zsm_Task_yield() {
+    zs_ts_init();
+    if (zs_mt(2) > 0 || Raw.coCur() !== 0) {
+        zs_ts(Raw.coCur(), 0, 1);
+        zs_ts_block();
+        zs_ts_check();
+    }
+    return null;
+}
+
+# czy z zadaniami: usypia wołające zadanie przez scheduler (true), inaczej false i woła nanosleep sam wołający
+func zs_ts_try_sleep($ms) {
+    zs_ts_init();
+    if (zs_mt(2) === 0 && Raw.coCur() === 0) { return false; }
+    if ($ms < 0) { $ms = 0; }
+    $me = Raw.coCur();
+    zs_ts($me, 3, zsm_System_monotonic() + $ms * 1000000);
+    zs_ts_wait(1);
+    zs_ts($me, 3, 0);
+    return true;
+}
+
+func zsm_Task_sleep($ms) {
+    zs_ts_init();
+    zs_i($ms, "Task.sleep", 1);
+    if (!zs_ts_try_sleep($ms)) { zs_nap($ms); }
+    return null;
+}
+
+func zsm_Task_id() {
+    zs_ts_init();
+    return Raw.coCur();
+}
+
+func zsm_Task_done($h) {
+    $id = zs_task_of($h, "Task.done");
+    return zs_tg($id, 0) === 3 || zs_tg($id, 0) === 4;
+}
+
+func zsm_Task_count() {
+    if (Raw.tag(Raw.gget(3)) !== 2) { return 0; }
+    return zs_mt(2);
+}
+
+func zsm_Task_cancel($h) {
+    $id = zs_task_of($h, "Task.cancel");
+    if (zs_tg($id, 0) === 3 || zs_tg($id, 0) === 4) { return false; }
+    zs_ts($id, 6, 1);
+    return true;
+}
+
+# ───────── kanały ─────────
+
+func zs_chan($h, $fn) {
+    zs_ts_init();
+    if (Raw.tag($h) !== 2 || ($h & 2199023255552) === 0 || ($h & 2199023255551) >= zs_mt(1)) { throw new Error($fn . ": to nie jest uchwyt kanału"); }
+    return $h & 2199023255551;
+}
+
+func zsm_Channel_make($cap) {
+    zs_ts_init();
+    zs_i($cap, "Channel.make", 1);
+    if ($cap < 0) { $cap = 0; }
+    if ($cap > 16777216) { throw new Error("Channel.make: pojemność zbyt duża"); }
+    $n = zs_mt(1);
+    if ($n >= zs_mt(5)) {
+        $c2 = zs_mt(5) * 2;
+        $nb = Raw.alloc($c2 * 64);
+        zs_zero($nb, $c2 * 64);
+        Raw.copy($nb, zs_mt(7), zs_mt(5) * 64);
+        Raw.free(zs_mt(7));
+        zs_ms(7, $nb);
+        zs_ms(5, $c2);
+    }
+    zs_zero(zs_mt(7) + $n * 64, 64);
+    zs_cs($n, 2, $cap);
+    zs_ms(1, $n + 1);
+    $q = Raw.gget(2);
+    $q[] = [];
+    return 2199023255552 | $n;
+}
+
+# element $hd kolejki kanału $c bez zv_dup (odczyt z układu ZArr: tablica kolejek -> kolejka -> element)
+func zs_qget($c, $hd) {
+    $r = Raw.payload(Raw.gget(2));
+    $qa = Raw.load64(Raw.load64($r + 40) + $c * 16 + 8);
+    $vp = Raw.load64($qa + 40) + $hd * 16;
+    return Raw.val(Raw.load64($vp), Raw.load64($vp + 8));
+}
+
+func zsm_Channel_send($h, $v) {
+    $c = zs_chan($h, "Channel.send");
+    $me = Raw.coCur();
+    while (true) {
+        if (zs_cg($c, 5) === 1) { throw new Error("Channel.send: kanał jest zamknięty"); }
+        if (zs_cg($c, 2) > 0 ? zs_cg($c, 0) < zs_cg($c, 2) : zs_cg($c, 0) === 0) { break; }
+        zs_ts($me, 8, $c);
+        zs_ts_wait(5);
+    }
+    $q = Raw.gget(2);
+    $q[$c][] = $v;
+    zs_cs($c, 0, zs_cg($c, 0) + 1);
+    zs_cs($c, 4, zs_cg($c, 4) + 1);
+    if (zs_cg($c, 2) === 0) {
+        zs_ts($me, 8, $c);
+        zs_ts($me, 9, zs_cg($c, 4));
+        while (zs_cg($c, 3) < zs_cg($c, 4) && zs_cg($c, 5) !== 1) { zs_ts_wait(6); }
+    }
+    return null;
+}
+
+# wyjmuje pierwszy element kolejki kanału (jak chan_pop); od czasu do czasu zwalnia odebrany początek listy
+func zs_chan_pop($c) {
+    $hd = zs_cg($c, 1);
+    $v = zs_qget($c, $hd);
+    $hd = $hd + 1;
+    zs_cs($c, 1, $hd);
+    zs_cs($c, 0, zs_cg($c, 0) - 1);
+    zs_cs($c, 3, zs_cg($c, 3) + 1);
+    if ($hd >= 512 && zs_cg($c, 0) === 0) {
+        $q = Raw.gget(2);
+        $q[$c] = [];
+        zs_cs($c, 1, 0);
+    }
+    return $v;
+}
+
+func zsm_Channel_recv($h) {
+    $c = zs_chan($h, "Channel.recv");
+    while (zs_cg($c, 0) === 0) {
+        if (zs_cg($c, 5) === 1) { return null; }
+        zs_ts(Raw.coCur(), 8, $c);
+        zs_ts_wait(4);
+    }
+    $v = zs_chan_pop($c);
+    return $v;
+}
+
+func zsm_Channel_tryRecv($h) {
+    $c = zs_chan($h, "Channel.tryRecv");
+    if (zs_cg($c, 0) === 0) { return [false, null]; }
+    $v = zs_chan_pop($c);
+    return [true, $v];
+}
+
+func zsm_Channel_close($h) {
+    $c = zs_chan($h, "Channel.close");
+    zs_cs($c, 5, 1);
+    return null;
+}
+
+func zsm_Channel_len($h) {
+    $c = zs_chan($h, "Channel.len");
+    return zs_cg($c, 0);
+}
+
+func zsm_Channel_isClosed($h) {
+    $c = zs_chan($h, "Channel.isClosed");
+    return zs_cg($c, 5) === 1;
+}
