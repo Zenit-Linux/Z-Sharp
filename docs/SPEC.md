@@ -1192,4 +1192,8 @@ Szczegóły, które różniły się od dawnego interpretera:
   `Raw.alloc(n)` (wyzerowana pamięć) · `Raw.free(p)` · `Raw.load8/16/32/64(p)` (bez znaku; `load64` ze znakiem) · `Raw.load32s(p)` · `Raw.loadf(p)` (double) ·
   `Raw.store8/16/32/64(p, v)` (obcina) · `Raw.storef(p, x)` · `Raw.bits(x)` / `Raw.fromBits(n)` (wzorzec bitów double) · `Raw.copy(dst, src, n)` (memmove) · `Raw.fill(p, bajt, n)` ·
   `Raw.putStr(p, s)` (bajty + NUL, zwraca długość) · `Raw.getStr(p, n)` (`n < 0` = do NUL) ·
+  `Raw.tag(v)` (tag wartości: 0 null, 1 bool, 2 int, 3 float, 4 napis, 5 tablica, 6 obiekt, 7 wyjątek, 8 funkcja) · `Raw.payload(v)` (słowo danych: liczba albo adres struktury) ·
+  `Raw.val(tag, bits)` (składa wartość z tagu i słowa danych) · `Raw.gcAlloc(n)` (wyzerowana pamięć z areny ZAMM bieżącej ramki) · `Raw.raise(v)` (rzuca wyjątek/Throwable) · `Raw.stat(i)` (liczniki areny ZAMM, i = 0..7) · `Raw.find(tablica, klucz)` (pozycja klucza przez indeks haszujący albo -1) · `Raw.pin(v)` (kopia do areny trwałej) · `Raw.gget(i)`/`Raw.gset(i, v)` (16 trwałych slotów-korzeni) ·
+  FFI: `Raw.dlopen(nazwa)`, `Raw.dlsym(uchwyt, nazwa)`, `Raw.call(adres, a1..a6)` (całkowite argumenty i wynik) ·
+  współprogramy (rdzeń pod Task/Channel): `Raw.coNew(f, args)`, `Raw.coResume(id)` (0 oddał sterowanie, 1 koniec, 2 wyjątek), `Raw.coYield()`, `Raw.coCur()`, `Raw.coResult(id)`, `Raw.coExc(id)`, `Raw.coFree(id)` — fundament `runtime/z/value.zsharp` ·
   `Raw.syscall(nr, a1..a6)` (zawsze 7 argumentów; wynik jak w jądrze: `>= 0` albo `-errno`; Linux x86-64 i aarch64 bez libc, inaczej `syscall(3)`).
