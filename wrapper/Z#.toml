@@ -1,6 +1,6 @@
 [package]
 name = "z#"
-version = "0.2.0"
+version = "0.3.0"
 edition = "0.2"
 kind = "bin"
 entry = "src/main.zsharp"
