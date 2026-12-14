@@ -4308,7 +4308,7 @@ func humanSize($n) {
     $i = 0;
     while ($v >= 1024 && $i < 4) { $v = $v / 1024; $i++; }
     if ($i === 0) { return strval($n) . "B"; }
-    return strval(round($v * 10) / 10) . $units[$i];
+    return strval(Math.round($v * 10) / 10) . $units[$i];
 }
 
 # ───────────────────────── POSIX: katalogi i pliki ─────────────────────────
@@ -8436,7 +8436,7 @@ V m_System_architecture(void) {
 }
 V m_System_time(void) { struct timespec t; clock_gettime(CLOCK_REALTIME, &t); return zv_float((double)t.tv_sec + (double)t.tv_nsec / 1e9); }
 V m_System_cpuCount(void) { long n = sysconf(_SC_NPROCESSORS_ONLN); return zv_int(n > 0 ? n : 1); }
-V m_System_version(void) { return zv_str("0.0.1"); }
+V m_System_version(void) { return zv_str("0.3.0"); }
 V m_System_dirname(V p) {
     ZStr *s = need_s(p, "System.dirname", 1); int64_t i = s->len; while (i > 1 && s->d[i - 1] == \'/\') i--;
     while (i > 0 && s->d[i - 1] != \'/\') i--; while (i > 1 && s->d[i - 1] == \'/\') i--;
@@ -8450,9 +8450,11 @@ static int with_ext_(char *base, size_t cap, char *out) {
     return 0;
 }
 static int manifest_member(const char *toml, const char *name, char *path, size_t cap) {
-    FILE *f = fopen(toml, "r"); if (!f) return 0; char ln[2048]; int ok = 0; size_t nl = strlen(name);
+    FILE *f = fopen(toml, "r"); if (!f) return 0; char ln[2048]; int ok = 0; size_t nl = strlen(name); int sec = 0; /* 0: przed pierwszą sekcją, 1: [workspace.members], 2: inna sekcja (np. [package] z własnym `edition = \\"0.2\\"`) */
     while (fgets(ln, sizeof ln, f)) {
         char *p = ln; while (*p == \' \' || *p == \'\\t\') p++;
+        if (*p == \'[\') { sec = strncmp(p, "[workspace.members]", 19) == 0 ? 1 : 2; continue; }
+        if (sec == 2) continue;
         if (strncmp(p, name, nl) != 0) continue; p += nl; while (*p == \' \' || *p == \'\\t\') p++;
         if (*p != \'=\') continue; p++; while (*p == \' \' || *p == \'\\t\') p++;
         if (*p != \'"\') continue; p++; char *e = strchr(p, \'"\'); if (!e) continue;
@@ -8604,12 +8606,12 @@ V m_System_environ(void) {
 V m_System_cwd(void) { char b[4096]; if (!getcwd(b, sizeof b)) io_die("System.cwd", errno); return zv_str(b); }
 V m_System_chdir(V p) { ZStr *s = need_s(p, "System.chdir", 1); if (chdir(s->d)) io_die(s->d, errno); return zv_null(); }
 /* M4: System.gc() wymusza kolekcję; System.gcStats() -> ["collections","allocated","freed","live","heap","peak"] (bajty) */
-V m_System_gc(void) { return zv_null(); }   /* ZAMM nie ma kolekcji: pamięć wraca z końcem ramki (nic do wymuszenia) */
+' .
+        'V m_System_gc(void) { return zv_null(); }   /* ZAMM nie ma kolekcji: pamięć wraca z końcem ramki (nic do wymuszenia) */
 V m_System_gcStats(void) {
     V r = assoc_new();
     assoc_set(r, "collections", zv_int(0)); assoc_set(r, "allocated", zv_int((int64_t)zm_b_alloc));
-' .
-        '    assoc_set(r, "freed", zv_int((int64_t)zm_b_rel)); assoc_set(r, "live", zv_int((int64_t)zm_live));
+    assoc_set(r, "freed", zv_int((int64_t)zm_b_rel)); assoc_set(r, "live", zv_int((int64_t)zm_live));
     assoc_set(r, "heap", zv_int((int64_t)(zm_top * ZM_PAGE))); assoc_set(r, "peak", zv_int((int64_t)zm_peak));
     assoc_set(r, "promoted", zv_int((int64_t)zm_b_prom)); assoc_set(r, "frames", zv_int((int64_t)zm_n_frames)); assoc_set(r, "depth", zv_int((int64_t)zs_depth));
     return r;
@@ -8974,13 +8976,13 @@ V m_Task_await(V h) {
     if (t->st == TS_FAIL) zs_reraise(t->exc);
     return zv_dup(t->result);
 }
-V m_Task_yield(void) { ts_init(); if (g_tlive > 0 || g_cur_t != &g_main_t) { g_cur_t->st = TS_RUN; ts_block(); ts_check(); } return zv_null(); }
+' .
+        'V m_Task_yield(void) { ts_init(); if (g_tlive > 0 || g_cur_t != &g_main_t) { g_cur_t->st = TS_RUN; ts_block(); ts_check(); } return zv_null(); }
 static int ts_try_sleep(int64_t ms) {
     if (!g_cur_t || (g_tlive == 0 && g_cur_t == &g_main_t)) return 0;
     if (ms < 0) ms = 0; g_cur_t->wake_ns = ts_now() + ms * 1000000LL; ts_wait(WK_TIMER); g_cur_t->wake_ns = 0; return 1;
 }
-' .
-        'V m_Task_sleep(V ms) {
+V m_Task_sleep(V ms) {
     ts_init(); int64_t m = need_i(ms, "Task.sleep", 1);
     if (!ts_try_sleep(m)) { fflush(stdout); if (m > 0) { struct timespec t = { (time_t)(m / 1000), (long)(m % 1000) * 1000000L }; while (nanosleep(&t, &t) && errno == EINTR) {} } }
     return zv_null();
@@ -9041,6 +9043,77 @@ V m_Channel_tryRecv(V h) {
 V m_Channel_close(V h) { ts_init(); chan_of(h, "Channel.close")->closed = 1; return zv_null(); }
 V m_Channel_len(V h) { ts_init(); return zv_int(chan_of(h, "Channel.len")->n); }
 V m_Channel_isClosed(V h) { ts_init(); return zv_bool(chan_of(h, "Channel.isClosed")->closed); }
+
+/* ───────── Współprogramy (rdzeń) pod Task/Channel w Z# (runtime/z/task.zsharp) ─────────
+ * Model asymetryczny: Raw.coNew tworzy współprogram (własny stos C + własny stos aren ZAMM), Raw.coResume(id) wchodzi do niego ze stosu głównego,
+ * a Raw.coYield() (z wnętrza) albo koniec funkcji oddaje sterowanie wznawiającemu. Cała polityka (stany, kolejka gotowych, czasomierze, kanały,
+ * zakleszczenia) jest w Z#; tu zostaje wyłącznie przełączanie kontekstu wraz ze stanem ZAMM i obsługi wyjątków (jak ts_save/ts_load wyżej). */
+typedef struct ZCo {
+    int64_t id; int done; ucontext_t ctx; char *stk; size_t stk_sz;
+    ZmArena *ar; uint32_t cap, depth, tgt; ZsHandler *h; V cur_exc; int64_t line;
+    V fn, args, result, exc; struct ZCo *resumer;
+} ZCo;
+static ZCo **g_co; static int64_t g_nco, g_cocap; static ZCo g_co_main, *g_co_cur;
+static void co_init(void) {
+    if (g_co_cur) return;
+    if (!zm_inited) zm_init();
+    g_cocap = 16; g_co = calloc((size_t)g_cocap, sizeof *g_co); if (!g_co) zm_oom();
+    g_co_main.id = 0; g_co[0] = &g_co_main; g_nco = 1; g_co_cur = &g_co_main;
+}
+static void co_save(ZCo *t) { t->ar = zm_ar; t->cap = zm_cap; t->depth = zs_depth; t->tgt = zm_tgt; t->h = zs_h; t->cur_exc = zs_cur_exc; t->line = zs_line; }
+static void co_load(ZCo *t) { zm_ar = t->ar; zm_cap = t->cap; zs_depth = t->depth; zm_tgt = t->tgt; zs_h = t->h; zs_cur_exc = t->cur_exc; zs_line = t->line; }
+static ZCo *co_of(V h, const char *f) {
+    if (h.tag != ZS_INT || h.u.i < 1 || h.u.i >= g_nco) zs_die("%s: zły numer współprogramu", f);
+    return g_co[h.u.i];
+}
+static void co_entry(void) {
+    ZCo *t = g_co_cur; ZsHandler h; volatile int ok = 0;
+    zs_try_push(&h);
+    if (setjmp(h.jb) == 0) { V r = g_callfn(t->fn, t->args); t->result = ts_persist(r); ok = 1; zs_h = h.prev; }
+    else { t->exc = ts_persist(zs_cur_exc); }
+    t->done = ok ? 1 : 2;
+    ZCo *to = t->resumer; co_save(t); g_co_cur = to; co_load(to); swapcontext(&t->ctx, &to->ctx); abort();
+}
+V m_Raw_coNew(V fn, V args) {
+    co_init();
+    if (!g_callfn) zs_die("Task.spawn: brak dyspozytora wywołań (program nie używa wartości wywoływalnych)");
+    ZCo *t = calloc(1, sizeof *t); if (!t) zm_oom();
+    if (g_nco == g_cocap) { g_cocap *= 2; g_co = realloc(g_co, (size_t)g_cocap * sizeof *g_co); if (!g_co) zm_oom(); }
+    t->id = g_nco; g_co[g_nco++] = t;
+    t->fn = ts_persist(fn); t->args = ts_persist(args);
+    t->stk_sz = TS_STACK; t->stk = mmap(NULL, t->stk_sz, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_STACK, -1, 0);
+    if (t->stk == MAP_FAILED) zs_die("Task.spawn: brak pamięci na stos zadania");
+    t->cap = 64; t->ar = calloc(t->cap, sizeof *t->ar); if (!t->ar) zm_oom();
+    getcontext(&t->ctx); t->ctx.uc_stack.ss_sp = t->stk; t->ctx.uc_stack.ss_size = t->stk_sz; t->ctx.uc_link = NULL;
+    makecontext(&t->ctx, co_entry, 0);
+    return zv_int(t->id);
+}
+/* wchodzi do współprogramu; wraca przy yield (0), po zakończeniu (1) albo po wyjątku (2) */
+V m_Raw_coResume(V id) {
+    co_init(); ZCo *t = co_of(id, "Raw.coResume");
+    if (t->done) return zv_int(t->done);
+    if (g_co_cur != &g_co_main) zs_die("Raw.coResume: wznawiać wolno tylko ze stosu głównego");
+    ZCo *from = g_co_cur; t->resumer = from; co_save(from); g_co_cur = t; co_load(t);
+    swapcontext(&from->ctx, &t->ctx);
+    return zv_int(t->done);
+}
+V m_Raw_coYield(void) {
+    co_init(); ZCo *me = g_co_cur; if (me == &g_co_main) zs_die("Raw.coYield: brak współprogramu do oddania sterowania");
+    ZCo *to = me->resumer; co_save(me); g_co_cur = to; co_load(to);
+    swapcontext(&me->ctx, &to->ctx);
+    return zv_null();
+}
+V m_Raw_coCur(void) { co_init(); return zv_int(g_co_cur->id); }
+V m_Raw_coResult(V id) { co_init(); return co_of(id, "Raw.coResult")->result; }
+V m_Raw_coExc(V id) { co_init(); return co_of(id, "Raw.coExc")->exc; }
+V m_Raw_coFree(V id) {
+    co_init(); ZCo *t = co_of(id, "Raw.coFree");
+    if (t->done && t != g_co_cur && t->stk) {
+        for (uint32_t d = 1; d < t->cap; d++) if (t->ar[d].chunks || t->ar[d].large) zm_release(&t->ar[d]);
+        munmap(t->stk, t->stk_sz); t->stk = NULL; free(t->ar); t->ar = NULL;
+    }
+    return zv_null();
+}
 
 /* ───────── TLS (klient): libssl ładowane przez dlopen (bez nagłówków OpenSSL), weryfikacja łańcucha i nazwy hosta ───────── */
 #include <dlfcn.h>
@@ -9188,6 +9261,51 @@ V m_Raw_getStr(V a, V n) {   /* napis z n bajtów spod adresu; n < 0 = do pierws
     if (m < 0) m = (int64_t)strlen(p);
     return zv_strn(p, m);
 }
+/* Raw.tag(v) / Raw.payload(v) / Raw.val(tag, bits): wnętrze wartości V = {tag, słowo danych} dla runtime\'u pisanego w Z#
+   (układ ZStr/ZArr/ZExc/ZFn/ZObj czyta się potem przez Raw.load64 spod adresu z payload; Raw.val składa V z powrotem) */
+V m_Raw_tag(V v) { return zv_int(v.tag); }
+V m_Raw_payload(V v) { return zv_int(v.u.i); }
+/* Raw.gcAlloc(n): pamięć z areny ZAMM bieżącej ramki (jak gc_alloc_scan), wyzerowana; skanowana przez promocję, gdy wskazuje ją wartość złożona z Raw.val */
+V m_Raw_gcAlloc(V n) {
+    int64_t m = need_i(n, "Raw.gcAlloc", 1); if (m < 0 || m > (1 << 20)) zs_die("Raw.gcAlloc: zły rozmiar");
+    void *p = gc_alloc_scan((size_t)(m ? m : 1)); memset(p, 0, (size_t)(m ? m : 1)); return zv_int((int64_t)(intptr_t)p);
+}
+/* Raw.raise(v): zs_raise (wyjątek lub obiekt Throwable) — dla throw/getMessage przepisanych na Z# (runtime/z/value.zsharp) */
+V m_Raw_raise(V x) { zs_raise(x); }
+/* Raw.stat(i): liczniki areny ZAMM dla System.gcStats w Z#: 0 allocated, 1 freed, 2 live, 3 heap, 4 peak, 5 promoted, 6 frames, 7 depth */
+V m_Raw_stat(V i) {
+    switch (need_i(i, "Raw.stat", 1)) {
+        case 0: return zv_int((int64_t)zm_b_alloc);  case 1: return zv_int((int64_t)zm_b_rel);   case 2: return zv_int((int64_t)zm_live);
+        case 3: return zv_int((int64_t)(zm_top * ZM_PAGE)); case 4: return zv_int((int64_t)zm_peak); case 5: return zv_int((int64_t)zm_b_prom);
+        case 6: return zv_int((int64_t)zm_n_frames); case 7: return zv_int((int64_t)zs_depth);
+        default: return zv_null();
+    }
+}
+/* Raw.pin(v): kopiuje wartość do areny trwałej (poziom 0), jak ts_persist; Raw.gget(i)/Raw.gset(i, v): 16 trwałych slotów-korzeni
+   (gset przypina wartość) — stan globalny runtime\'u w Z# (zs_sget/zs_sset, tablice zadań i kanałów) */
+static V g_roots[16];
+V m_Raw_pin(V v) {
+    if (v.tag >= ZS_STR) { if (v.tag == ZS_OBJ) v.u.p = obj_canon(v.u.p); if (zm_level(v.u.p) > 0) v = zm_prom(v, 0); }
+    return v;
+}
+V m_Raw_gget(V i) { int64_t k = need_i(i, "Raw.gget", 1); if (k < 0 || k > 15) zs_die("Raw.gget: slot 0..15"); return g_roots[k]; }
+V m_Raw_gset(V i, V v) { int64_t k = need_i(i, "Raw.gset", 1); if (k < 0 || k > 15) zs_die("Raw.gset: slot 0..15"); g_roots[k] = m_Raw_pin(v); return v; }
+/* FFI dla runtime\'u w Z#: Raw.dlopen(nazwa) → uchwyt (0 = brak), Raw.dlsym(uchwyt, nazwa) → adres (0 = brak),
+   Raw.call(adres, a1..a6) → wynik całkowity (rejestr zwrotny; dla funkcji zwracających int starsze 32 bity są nieokreślone) — TLS przez libssl w Z# */
+V m_Raw_dlopen(V n) { ZStr *s = need_s(n, "Raw.dlopen", 1); return zv_int((int64_t)(intptr_t)dlopen(s->d, RTLD_NOW | RTLD_GLOBAL)); }
+V m_Raw_dlsym(V h, V n) { ZStr *s = need_s(n, "Raw.dlsym", 2); void *p = dlsym((void *)(intptr_t)need_i(h, "Raw.dlsym", 1), s->d); return zv_int((int64_t)(intptr_t)p); }
+V m_Raw_call(V f, V a1, V a2, V a3, V a4, V a5, V a6) {
+    typedef int64_t (*F6)(int64_t, int64_t, int64_t, int64_t, int64_t, int64_t);
+    F6 fn = (F6)(intptr_t)need_i(f, "Raw.call", 1); if (!fn) zs_die("Raw.call: pusty adres funkcji");
+    return zv_int(fn(need_i(a1, "Raw.call", 2), need_i(a2, "Raw.call", 3), need_i(a3, "Raw.call", 4), need_i(a4, "Raw.call", 5), need_i(a5, "Raw.call", 6), need_i(a6, "Raw.call", 7)));
+}
+/* Raw.find(tablica, klucz): pozycja klucza (po normalizacji jak w indeksowaniu) albo -1; używa indeksu haszującego tablicy (O(1) dla n > 8) */
+V m_Raw_find(V a, V k) { ZArr *x = need_a(a, "Raw.find", 1); return zv_int(arr_find(x, norm_key(k))); }
+V m_Raw_val(V t, V bits) {
+    int64_t tg = need_i(t, "Raw.val", 1), b = need_i(bits, "Raw.val", 2);
+    if (tg < ZS_NULL || tg > ZS_FN) zs_die("Raw.val: nieznany tag %lld", (long long)tg);
+    V v; memset(&v, 0, sizeof v); v.tag = tg; v.u.i = b; return v;
+}
 V m_Raw_syscall(V nr, V a1, V a2, V a3, V a4, V a5, V a6) {
     int64_t n = need_i(nr, "Raw.syscall", 1), a = need_i(a1, "Raw.syscall", 2), b = need_i(a2, "Raw.syscall", 3), c = need_i(a3, "Raw.syscall", 4),
             d = need_i(a4, "Raw.syscall", 5), e = need_i(a5, "Raw.syscall", 6), f = need_i(a6, "Raw.syscall", 7);
@@ -9208,8 +9326,7 @@ V m_Raw_syscall(V nr, V a1, V a2, V a3, V a4, V a5, V a6) {
 #endif
 }
 ',
-            "runtime/native/zs_unicode.inc" => '/* GENEROWANE przez scripts/gen-unicode-tables.zsharp (Unicode 15.0.0) — nie edytuj ręcznie. */
-#define UC_VERSION "15.0.0"
+            "runtime/native/zs_unicode.inc" => '#define UC_VERSION "15.0.0"
 static const uint32_t UC_UPPER[][4] = {
 {0x61,0x7A,4294967264u,1u},
 {0xB5,0xB5,743u,1u},
@@ -10339,14 +10456,14 @@ static const uint32_t UC_DECOMP_IDX[][3] = {
 {0x1E7E,1076,2},
 {0x1E7F,1078,2},
 {0x1E80,1080,2},
-' .
-        '{0x1E81,1082,2},
+{0x1E81,1082,2},
 {0x1E82,1084,2},
 {0x1E83,1086,2},
 {0x1E84,1088,2},
 {0x1E85,1090,2},
 {0x1E86,1092,2},
-{0x1E87,1094,2},
+' .
+        '{0x1E87,1094,2},
 {0x1E88,1096,2},
 {0x1E89,1098,2},
 {0x1E8A,1100,2},
@@ -11726,13 +11843,13 @@ static const uint32_t UC_DECOMP_IDX[][3] = {
 {0x2F998,2953,1},
 {0x2F999,2954,1},
 {0x2F99A,2955,1},
-' .
-        '{0x2F99B,2956,1},
+{0x2F99B,2956,1},
 {0x2F99C,2957,1},
 {0x2F99D,2958,1},
 {0x2F99E,2959,1},
 {0x2F99F,2960,1},
-{0x2F9A0,2961,1},
+' .
+        '{0x2F9A0,2961,1},
 {0x2F9A1,2962,1},
 {0x2F9A2,2963,1},
 {0x2F9A3,2964,1},
@@ -11957,12 +12074,12 @@ static const uint32_t UC_COMP[][3] = {
 {0x4C,0x32D,0x1E3C},
 {0x4C,0x331,0x1E3A},
 {0x4D,0x301,0x1E3E},
-' .
-        '{0x4D,0x307,0x1E40},
+{0x4D,0x307,0x1E40},
 {0x4D,0x323,0x1E42},
 {0x4E,0x300,0x1F8},
 {0x4E,0x301,0x143},
-{0x4E,0x303,0xD1},
+' .
+        '{0x4E,0x303,0xD1},
 {0x4E,0x307,0x1E44},
 {0x4E,0x30C,0x147},
 {0x4E,0x323,0x1E46},
@@ -13097,12 +13214,12 @@ static const uint32_t UC_CCC[][3] = {
 {0xAAB4,0xAAB4,220},
 {0xAAB7,0xAAB8,230},
 {0xAABE,0xAABF,230},
-' .
-        '{0xAAC1,0xAAC1,230},
+{0xAAC1,0xAAC1,230},
 {0xAAF6,0xAAF6,9},
 {0xABED,0xABED,9},
 {0xFB1E,0xFB1E,26},
-{0xFE20,0xFE26,230},
+' .
+        '{0xFE20,0xFE26,230},
 {0xFE27,0xFE2D,220},
 {0xFE2E,0xFE2F,230},
 {0x101FD,0x101FD,220},
@@ -14996,15 +15113,15 @@ static const uint32_t UC_CAT[][2] = {
 {0x2019,18},
 {0x201A,4},
 {0x201B,15},
-' .
-        '{0x201D,18},
+{0x201D,18},
 {0x201E,4},
 {0x201F,15},
 {0x2020,2},
 {0x2028,26},
 {0x2029,27},
 {0x202A,16},
-{0x202F,1},
+' .
+        '{0x202F,1},
 {0x2030,2},
 {0x2039,15},
 {0x203A,18},
@@ -16829,14 +16946,14 @@ static const uint32_t UC_CAT[][2] = {
 {0x1CF47,22},
 {0x1CF50,13},
 {0x1CFC4,22},
-' .
-        '{0x1D000,13},
+{0x1D000,13},
 {0x1D0F6,22},
 {0x1D100,13},
 {0x1D127,22},
 {0x1D129,13},
 {0x1D165,24},
-{0x1D167,21},
+' .
+        '{0x1D167,21},
 {0x1D16A,13},
 {0x1D16D,24},
 {0x1D173,16},
@@ -17347,6 +17464,7 @@ V m_Socket_localAddr(V); V m_Socket_peerAddr(V);
 V m_Raw_alloc(V); V m_Raw_free(V); V m_Raw_load8(V); V m_Raw_load16(V); V m_Raw_load32(V); V m_Raw_load32s(V); V m_Raw_load64(V); V m_Raw_loadf(V);
 V m_Raw_store8(V, V); V m_Raw_store16(V, V); V m_Raw_store32(V, V); V m_Raw_store64(V, V); V m_Raw_storef(V, V);
 V m_Raw_bits(V); V m_Raw_fromBits(V); V m_Raw_copy(V, V, V); V m_Raw_fill(V, V, V); V m_Raw_putStr(V, V); V m_Raw_getStr(V, V);
+V m_Raw_tag(V); V m_Raw_payload(V); V m_Raw_val(V, V); V m_Raw_gcAlloc(V); V m_Raw_raise(V); V m_Raw_pin(V); V m_Raw_find(V, V); V m_Raw_coNew(V, V); V m_Raw_coResume(V); V m_Raw_coYield(void); V m_Raw_coCur(void); V m_Raw_coResult(V); V m_Raw_coExc(V); V m_Raw_coFree(V); V m_Raw_dlopen(V); V m_Raw_dlsym(V, V); V m_Raw_call(V, V, V, V, V, V, V); V m_Raw_gget(V); V m_Raw_gset(V, V); V m_Raw_stat(V);
 V m_Raw_syscall(V, V, V, V, V, V, V);
 
 /* pomocniki backendu LLVM */
@@ -17359,12 +17477,7 @@ V zl_undef_var(const char *name);
 
 #endif
 ',
-            "runtime/z/builtins.zsharp" => '# Wbudowane przepisane na Z# — kolejna partia fazy 1 (docs/RUNTIME.md). Zasady jak w prelude.portedSource(): bez rekurencji po nazwie,
-# semantyka bajtowa zgodna z runtime C (UTF-8 jak w b_split/b_chars). Parytet sprawdza tests/rt_parity.zsharp.
-# Znane różnice: komunikaty błędów typów (Exception z nazwą funkcji), złożoność (has_key liniowo zamiast tablicy mieszającej,
-# index_of/replace/split przez porównania okien bajtów).
-
-func zs_u8len($c) { return $c < 128 ? 1 : ($c < 224 ? 2 : ($c < 240 ? 3 : 4)); }
+            "runtime/z/builtins.zsharp" => 'func zs_u8len($c) { return $c < 128 ? 1 : ($c < 224 ? 2 : ($c < 240 ? 3 : 4)); }
 
 # napis z bajtów $b[$from..$to) — dokładnie, także dla niepoprawnego UTF-8 (System.fromBytes jest stratne: zamienia je na U+FFFD)
 func zs_bytes_str($b, $from, $to) {
@@ -17380,11 +17493,7 @@ func zs_str_from_bytes($b) { return zs_bytes_str($b, 0, count($b)); }
 
 func has_key($a, $k) {
     zs_need_arr($a, "has_key", 1);
-    $p = [$k => true];
-    $nk = null;
-    foreach ($p as $kk => $vv) { $nk = $kk; }
-    foreach ($a as $kk => $vv) { if ($kk === $nk) { return true; } }
-    return false;
+    return Raw.find($a, $k) >= 0;
 }
 
 func trim($v) {
@@ -17420,24 +17529,63 @@ func index_of($a, $b) {
     return zs_find($h, count($h), $n, count($n), 0);
 }
 
+# czy $n bajtów spod adresów $p i $q jest równe (bez alokacji)
+func zs_mem_eq($p, $q, $n) {
+    for ($i = 0; $i < $n; $i++) { if (Raw.load8($p + $i) !== Raw.load8($q + $i)) { return false; } }
+    return true;
+}
+
+# Skleja bajty napisów z listy $parts w jeden napis: długość wyniku liczona z góry, jeden bufor (kolejne `.=` alokowałyby pełną kopię
+# za każdym razem, a arena zwalnia pamięć dopiero z końcem ramki — kwadratowe zużycie pamięci przy dużych wynikach).
+func zs_cat($parts) {
+    $total = 0;
+    foreach ($parts as $x) { $total = $total + Raw.load64(Raw.payload($x)); }
+    $buf = Raw.alloc($total + 1);
+    $off = 0;
+    foreach ($parts as $x) {
+        $xn = Raw.load64(Raw.payload($x));
+        if ($xn > 0) { Raw.copy($buf + $off, Raw.payload($x) + 8, $xn); }
+        $off = $off + $xn;
+    }
+    $r = Raw.getStr($buf, $total);
+    Raw.free($buf);
+    return $r;
+}
+
+# podmiana wszystkich wystąpień (po bajtach): wystąpienia szukane bez alokacji, wynik składany jednym buforem
 func replace($a, $f, $t) {
     zs_need_str($a, "replace", 1);
     zs_need_str($f, "replace", 2);
     zs_need_str($t, "replace", 3);
     if ($f === "") { return $a; }
-    $h = zsm_System_bytes($a);
-    $hn = count($h);
-    $n = zsm_System_bytes($f);
-    $nn = count($n);
+    $ap = Raw.payload($a) + 8;
+    $an = Raw.load64(Raw.payload($a));
+    $fp = Raw.payload($f) + 8;
+    $fl = Raw.load64(Raw.payload($f));
+    $tp = Raw.payload($t) + 8;
+    $tl = Raw.load64(Raw.payload($t));
+    $f0 = Raw.load8($fp);
+    $last = $an - $fl;
+    $hits = [];
     $i = 0;
-    $out = "";
-    while ($i < $hn) {
-        $p = zs_find($h, $hn, $n, $nn, $i);
-        if ($p < 0) { break; }
-        $out .= zs_bytes_str($h, $i, $p) . $t;
-        $i = $p + $nn;
+    while ($i <= $last) {
+        if (Raw.load8($ap + $i) === $f0 && zs_mem_eq($ap + $i, $fp, $fl)) { $hits[] = $i; $i = $i + $fl; } else { $i = $i + 1; }
     }
-    return $out . zs_bytes_str($h, $i, $hn);
+    $hn = count($hits);
+    if ($hn === 0) { return $a; }
+    $total = $an + $hn * ($tl - $fl);
+    $buf = Raw.alloc($total + 1);
+    $pos = 0;
+    $o = 0;
+    foreach ($hits as $p) {
+        if ($p > $pos) { Raw.copy($buf + $o, $ap + $pos, $p - $pos); $o = $o + $p - $pos; }
+        if ($tl > 0) { Raw.copy($buf + $o, $tp, $tl); $o = $o + $tl; }
+        $pos = $p + $fl;
+    }
+    if ($an > $pos) { Raw.copy($buf + $o, $ap + $pos, $an - $pos); }
+    $r = Raw.getStr($buf, $total);
+    Raw.free($buf);
+    return $r;
 }
 
 func zs_split_chars($s) {
@@ -17483,14 +17631,14 @@ func chars($a) {
 func join($a, $sep) {
     zs_need_arr($a, "join", 1);
     $s = is_string($sep) ? $sep : "";
-    $out = "";
+    $parts = [];
     $first = true;
     foreach ($a as $v) {
-        if (!$first) { $out .= $s; }
+        if (!$first) { $parts[] = $s; }
         $first = false;
-        $out .= $v;
+        $parts[] = Raw.tag($v) === 4 ? $v : "" . $v;
     }
-    return $out;
+    return zs_cat($parts);
 }
 
 # sortowanie stabilne (scalanie od dołu, jak w C); porównania operatorem `<` (zv_cmp), błędy porównania z operatora
@@ -17597,9 +17745,7 @@ func dump($v) {
     return null;
 }
 ',
-            "runtime/z/errno.zsharp" => '# Komunikaty errno dla Linuksa (glibc, locale C) — odpowiednik strerror(3) bez libc. Faza 2 planu docs/RUNTIME.md.
-# Nieznane kody: jak w glibc, "Unknown error N". Tablicę wygenerowano z os.strerror (glibc) i sprawdza ją tests/rt_sys_parity.zsharp.
-func zs_strerror($e) {
+            "runtime/z/errno.zsharp" => 'func zs_strerror($e) {
     $t = [
         1 => "Operation not permitted",
         2 => "No such file or directory",
@@ -17738,14 +17884,287 @@ func zs_strerror($e) {
     return "Unknown error " . $e;
 }
 ',
-            "runtime/z/net.zsharp" => '# ───────── Socket: TCP i UDP na Raw.syscall (Linux; x86-64 i aarch64) ─────────
-# Uchwyty Z# to liczby >= 1048576 (indeks w tablicy zs_net + 1048576), uchwyty C (< 1048576, np. z Socket.tlsConnect) są przekazywane do C-owych
-# funkcji modułu Socket, więc TLS nadal działa. Gdy żyją zadania (Task), oczekiwanie na gotowość deskryptora oddaje sterowanie
-# (System.sleep(1) + ppoll bez czekania) zamiast blokować; bez zadań funkcje blokują jak w C.
-# Adresy: własny resolver — zapis liczbowy (IPv4 z inet_aton: 1–4 części, dziesiętnie/szesnastkowo/ósemkowo; IPv6 z \'::\' i końcówką IPv4),
-# potem /etc/hosts (ZS_HOSTS), potem DNS po UDP wg /etc/resolv.conf (ZS_RESOLV_CONF), zapytania A i AAAA; kolejność jak z reguły 6 RFC 6724.
+            "runtime/z/ext.zsharp" => '# Rozszerzenie runtime\'u (0.3): biblioteka funkcji dostępnych bez importu, napisana w Z# i linkowana na żądanie w OBU trybach (c i z) —
+# w odróżnieniu od reszty runtime/z/*.zsharp, która zastępuje wbudowane tylko przy ZS_RT=z (zob. lib/prelude.zsharp: extNames/extSource).
+# Zasady: tylko wbudowane i funkcje preludium (żadnych Raw.*), wyniki to nowe wartości (argumenty nie są modyfikowane), nazwy nie kolidują
+# z wbudowanymi PHP/JS/C++/Rust (cele zst). Błędy użycia to Exception z nazwą funkcji.
+#
+# Tekst:   format, capitalize, center, truncate, lines, words, count_of
+# Liczby:  product, mean, median
+# Kolekcje: merge, diff, intersect, pluck, sort_by, find_index, count_by, index_by, fill
 
-func zs_net_base() { return 1048576; }
+# ── tekst ──
+
+func zs_fmt_pad($s, $w, $left, $zero) {
+    $n = count(chars($s));
+    if ($n >= $w) { return $s; }
+    if ($left) { return $s . repeat(" ", $w - $n); }
+    if ($zero) {
+        $sign = "";
+        $h = substr($s, 0, 1);
+        if ($h === "-" || $h === "+" || $h === " ") { $sign = $h; $s = substr($s, 1); }
+        return $sign . repeat("0", $w - $n) . $s;
+    }
+    return repeat(" ", $w - $n) . $s;
+}
+
+# liczba z $prec miejscami po przecinku (zaokrąglenie połówek od zera); bardzo duże wartości wracają jako strval
+func zs_fmt_fixed($x, $prec) {
+    $neg = $x < 0;
+    $a = $neg ? -$x : $x;
+    $sc = 1;
+    for ($i = 0; $i < $prec; $i++) { $sc = $sc * 10; }
+    if ($a * $sc >= 9000000000000000000) { return strval($x); }
+    $r = intval(Math.round($a * $sc));
+    $d = strval($r);
+    while (strlen($d) <= $prec) { $d = "0" . $d; }
+    $ip = substr($d, 0, strlen($d) - $prec);
+    $o = $prec > 0 ? $ip . "." . substr($d, strlen($d) - $prec) : $ip;
+    return ($neg && $r > 0 ? "-" : "") . $o;
+}
+
+func zs_fmt_radix($x, $bits) {
+    if ($x === 0) { return "0"; }
+    $neg = $x < 0;
+    if ($neg) { $x = -$x; }
+    $digits = "01234567";
+    $o = [];
+    $mask = (1 << $bits) - 1;
+    while ($x > 0) { $o[] = substr($digits, $x & $mask, 1); $x = $x >> $bits; }
+    return ($neg ? "-" : "") . join(reverse($o), "");
+}
+
+##
+ * sprintf: %s %d %i %f %x %X %o %b %c %%, flagi `-` `0` `+` ` `, szerokość i `.precyzja` (dla %f miejsca po przecinku, dla %s obcięcie).
+ * Szerokość liczona w znakach. Za mało argumentów albo nieznana specyfikacja to Exception.
+##
+func format($fmt, ...$args) {
+    $cs = chars($fmt);
+    $n = count($cs);
+    $na = count($args);
+    $parts = [];
+    $ai = 0;
+    $i = 0;
+    while ($i < $n) {
+        $c = $cs[$i];
+        $i++;
+        if ($c !== "%") { $parts[] = $c; continue; }
+        if ($i >= $n) { throw new Exception("format: niedokończona specyfikacja"); }
+        $left = false; $zero = false; $plus = false; $space = false;
+        while ($i < $n && ($cs[$i] === "-" || $cs[$i] === "0" || $cs[$i] === "+" || $cs[$i] === " ")) {
+            if ($cs[$i] === "-") { $left = true; }
+            if ($cs[$i] === "0") { $zero = true; }
+            if ($cs[$i] === "+") { $plus = true; }
+            if ($cs[$i] === " ") { $space = true; }
+            $i++;
+        }
+        $w = 0;
+        while ($i < $n && is_digit($cs[$i])) { $w = $w * 10 + intval($cs[$i]); $i++; }
+        $prec = -1;
+        if ($i < $n && $cs[$i] === ".") {
+            $i++;
+            $prec = 0;
+            while ($i < $n && is_digit($cs[$i])) { $prec = $prec * 10 + intval($cs[$i]); $i++; }
+        }
+        if ($i >= $n) { throw new Exception("format: niedokończona specyfikacja"); }
+        $t = $cs[$i];
+        $i++;
+        if ($t === "%") { $parts[] = "%"; continue; }
+        if ($ai >= $na) { throw new Exception("format: za mało argumentów"); }
+        $v = $args[$ai];
+        $ai++;
+        $s = "";
+        $sg = $plus ? "+" : ($space ? " " : "");
+        if ($t === "s") {
+            $s = strval($v);
+            if ($prec >= 0 && count(chars($s)) > $prec) { $s = join(array_slice(chars($s), 0, $prec), ""); }
+        } else if ($t === "d" || $t === "i") {
+            $x = intval($v);
+            $s = ($x >= 0 ? $sg : "") . strval($x);
+        } else if ($t === "f") {
+            $x = floatval($v);
+            $s = ($x >= 0 ? $sg : "") . zs_fmt_fixed($x, $prec < 0 ? 6 : $prec);
+        } else if ($t === "x") {
+            $x = intval($v);
+            $s = $x === 0 ? "0" : ($x < 0 ? "-" . to_hex(-$x) : to_hex($x));
+        } else if ($t === "X") {
+            $x = intval($v);
+            $s = $x === 0 ? "0" : ($x < 0 ? "-" . upper(to_hex(-$x)) : upper(to_hex($x)));
+        } else if ($t === "o") {
+            $s = zs_fmt_radix(intval($v), 3);
+        } else if ($t === "b") {
+            $s = zs_fmt_radix(intval($v), 1);
+        } else if ($t === "c") {
+            $s = chr(intval($v));
+        } else {
+            throw new Exception("format: nieznana specyfikacja %" . $t);
+        }
+        $parts[] = zs_fmt_pad($s, $w, $left, $zero && !$left);
+    }
+    return join($parts, "");
+}
+
+# pierwszy znak (UTF-8) wielką literą
+func capitalize($s) {
+    $cs = chars($s);
+    if (count($cs) === 0) { return $s; }
+    $cs[0] = upper($cs[0]);
+    return join($cs, "");
+}
+
+# tekst wyśrodkowany w polu o szerokości $w (znaki), wypełnienie $pad (jeden znak lub dłuższy napis, cyklicznie); nadmiar po prawej
+func center($s, $w, $pad = " ") {
+    $n = count(chars($s));
+    if ($n >= $w || $pad === "") { return $s; }
+    $total = $w - $n;
+    $l = intval($total / 2);
+    $r = $total - $l;
+    $pc = chars($pad);
+    $lp = [];
+    for ($i = 0; $i < $l; $i++) { $lp[] = $pc[$i % count($pc)]; }
+    $rp = [];
+    for ($i = 0; $i < $r; $i++) { $rp[] = $pc[$i % count($pc)]; }
+    return join($lp, "") . $s . join($rp, "");
+}
+
+# skraca do $n znaków razem ze znacznikiem $ell (domyślnie "…")
+func truncate($s, $n, $ell = "…") {
+    $cs = chars($s);
+    if (count($cs) <= $n) { return $s; }
+    $ec = count(chars($ell));
+    if ($n <= $ec) { return join(array_slice(chars($ell), 0, $n), ""); }
+    return join(array_slice($cs, 0, $n - $ec), "") . $ell;
+}
+
+# wiersze tekstu bez znaków końca wiersza (\\n i \\r\\n); końcowy znak nowej linii nie tworzy pustego elementu
+func lines($s) {
+    if ($s === "") { return []; }
+    $o = [];
+    foreach (split($s, "\\n") as $l) {
+        if (ends_with($l, "\\r")) { $l = substr($l, 0, strlen($l) - 1); }
+        $o[] = $l;
+    }
+    if (ends_with($s, "\\n")) { $n = count($o); $o = array_slice($o, 0, $n - 1); }
+    return $o;
+}
+
+# słowa rozdzielone ciągami białych znaków (spacja, tabulator, \\n, \\r), bez pustych
+func words($s) {
+    $o = [];
+    $cur = [];
+    foreach (chars($s) as $c) {
+        if ($c === " " || $c === "\\t" || $c === "\\n" || $c === "\\r") {
+            if (count($cur) > 0) { $o[] = join($cur, ""); $cur = []; }
+        } else { $cur[] = $c; }
+    }
+    if (count($cur) > 0) { $o[] = join($cur, ""); }
+    return $o;
+}
+
+# liczba nienakładających się wystąpień $sub w $s (puste $sub = 0)
+func count_of($s, $sub) {
+    if ($sub === "") { return 0; }
+    return count(split($s, $sub)) - 1;
+}
+
+# ── liczby ──
+
+func product($a) { $t = 1; foreach ($a as $v) { $t = $t * $v; } return $t; }
+
+# średnia arytmetyczna (null dla pustej kolekcji)
+func mean($a) {
+    $n = 0;
+    $t = 0;
+    foreach ($a as $v) { $t = $t + $v; $n++; }
+    if ($n === 0) { return null; }
+    return $t / $n;
+}
+
+# mediana (null dla pustej kolekcji); dla parzystej liczby elementów średnia dwóch środkowych
+func median($a) {
+    $v = sort(values($a));
+    $n = count($v);
+    if ($n === 0) { return null; }
+    if ($n % 2 === 1) { return $v[intval($n / 2)]; }
+    return ($v[$n / 2 - 1] + $v[$n / 2]) / 2;
+}
+
+# ── kolekcje ──
+
+# łączy dwie kolekcje: klucze liczbowe dopisują elementy na końcu, klucze tekstowe z $b nadpisują te z $a
+func merge($a, $b) {
+    $o = [];
+    foreach ($a as $k => $v) { if (is_int($k)) { $o[] = $v; } else { $o[$k] = $v; } }
+    foreach ($b as $k => $v) { if (is_int($k)) { $o[] = $v; } else { $o[$k] = $v; } }
+    return $o;
+}
+
+# wartości z $a, których nie ma w $b (lista, kolejność z $a)
+func diff($a, $b) {
+    $o = [];
+    foreach ($a as $v) { if (!in_array($v, $b)) { $o[] = $v; } }
+    return $o;
+}
+
+# wartości z $a, które są też w $b (lista, kolejność z $a)
+func intersect($a, $b) {
+    $o = [];
+    foreach ($a as $v) { if (in_array($v, $b)) { $o[] = $v; } }
+    return $o;
+}
+
+# pole $key z każdego elementu (null, gdy brak)
+func pluck($a, $key) {
+    $o = [];
+    foreach ($a as $x) { $o[] = $x[$key] ?? null; }
+    return $o;
+}
+
+# stabilne sortowanie po kluczu wyliczanym przez $f
+func sort_by($a, $f) {
+    $d = [];
+    foreach ($a as $v) { $d[] = [$f($v), $v]; }
+    $s = usort($d, fn($x, $y) => $x[0] < $y[0] ? -1 : ($x[0] > $y[0] ? 1 : 0));
+    $o = [];
+    foreach ($s as $p) { $o[] = $p[1]; }
+    return $o;
+}
+
+# pozycja (od 0, w kolejności iteracji) pierwszego elementu spełniającego $f albo -1
+func find_index($a, $f) {
+    $i = 0;
+    foreach ($a as $v) {
+        if ($f($v)) { return $i; }
+        $i++;
+    }
+    return -1;
+}
+
+# klucz wyliczony przez $f => liczba elementów
+func count_by($a, $f) {
+    $o = [];
+    foreach ($a as $v) {
+        $k = $f($v);
+        $o[$k] = ($o[$k] ?? 0) + 1;
+    }
+    return $o;
+}
+
+# klucz wyliczony przez $f => element (przy powtórzeniu wygrywa ostatni)
+func index_by($a, $f) {
+    $o = [];
+    foreach ($a as $v) { $o[$f($v)] = $v; }
+    return $o;
+}
+
+# lista $n kopii wartości $v
+func fill($n, $v) {
+    $o = [];
+    for ($i = 0; $i < $n; $i++) { $o[] = $v; }
+    return $o;
+}
+',
+            "runtime/z/net.zsharp" => 'func zs_net_base() { return 1048576; }
 
 func zs_net_c($h) { return is_int($h) && $h < 1048576; }
 
@@ -18292,7 +18711,130 @@ func zsm_Socket_accept($h) {
 }
 
 # odbiór do $max bajtów (adres bufora, długość) albo null (limit czasu); EOF = 0 bajtów
+# ───────── TLS (klient): libssl przez dlopen/dlsym/Raw.call, weryfikacja łańcucha i nazwy hosta (jak w C) ─────────
+
+# wynik funkcji C zwracającej int: Raw.call oddaje cały rejestr, więc znak bierzemy z dolnych 32 bitów
+func zs_i32($v) {
+    $v = $v & 4294967295;
+    if ($v >= 2147483648) { $v = $v - 4294967296; }
+    return $v;
+}
+
+# kopia napisu z NUL na końcu w pamięci z Raw.alloc (do wywołań libssl); zwolnić przez Raw.free. Nie mylić z zs_cstr z sys.zsharp (obcięcie do NUL)
+func zs_ccopy($s) {
+    $p = Raw.alloc(strlen($s) + 1);
+    Raw.putStr($p, $s);
+    return $p;
+}
+
+# tablica funkcji libssl + kontekst klienta albo null, gdy biblioteki brak (wynik pamiętany w zs_sget)
+func zs_tls() {
+    $c = zs_sget("zs_tlsf");
+    if ($c !== null) { return $c["ok"] ? $c : null; }
+    $h = 0;
+    foreach (["libssl.so.3", "libssl.so", "libssl.so.1.1"] as $n) { if ($h === 0) { $h = Raw.dlopen($n); } }
+    if ($h === 0) { zs_sset("zs_tlsf", ["ok" => false]); return null; }
+    $f = [];
+    foreach (["TLS_client_method", "SSL_CTX_new", "SSL_CTX_set_default_verify_paths", "SSL_CTX_set_verify", "SSL_new", "SSL_free", "SSL_set_fd",
+              "SSL_connect", "SSL_read", "SSL_write", "SSL_shutdown", "SSL_ctrl", "SSL_set1_host", "SSL_get_error", "SSL_pending", "SSL_get_verify_result"] as $n) {
+        $p = Raw.dlsym($h, $n);
+        if ($p === 0) { zs_sset("zs_tlsf", ["ok" => false]); return null; }
+        $f[$n] = $p;
+    }
+    $ec = Raw.dlopen("libcrypto.so.3");
+    if ($ec === 0) { $ec = Raw.dlopen("libcrypto.so"); }
+    $f["ERR_get_error"] = $ec !== 0 ? Raw.dlsym($ec, "ERR_get_error") : 0;
+    $f["ERR_error_string_n"] = $ec !== 0 ? Raw.dlsym($ec, "ERR_error_string_n") : 0;
+    $m = Raw.call($f["TLS_client_method"], 0, 0, 0, 0, 0, 0);
+    $ctx = Raw.call($f["SSL_CTX_new"], $m, 0, 0, 0, 0, 0);
+    if ($ctx === 0) { zs_sset("zs_tlsf", ["ok" => false]); return null; }
+    Raw.call($f["SSL_CTX_set_default_verify_paths"], $ctx, 0, 0, 0, 0, 0);
+    Raw.call($f["SSL_CTX_set_verify"], $ctx, 1, 0, 0, 0, 0);
+    $c = ["ok" => true, "f" => $f, "ctx" => $ctx];
+    zs_sset("zs_tlsf", $c);
+    return $c;
+}
+
+# wskaźnik SSL* połączenia o deskryptorze $fd albo 0 (zwykły TCP)
+func zs_ssl_of($fd) {
+    $m = zs_sget("zs_ssl");
+    if ($m === null) { return 0; }
+    return $m[$fd] ?? 0;
+}
+
+func zs_ssl_put($fd, $ssl) {
+    $m = zs_sget("zs_ssl");
+    if ($m === null) { $m = []; }
+    $m[$fd] = $ssl;
+    zs_sset("zs_ssl", $m);
+    return null;
+}
+
+# odczyt przez SSL_read jak net_recv w C: bajty, 0 przy końcu strumienia, null przy limicie odbioru
+func zs_ssl_recv($ssl, $fd, $buf, $max, $fn) {
+    $c = zs_tls();
+    $f = $c["f"];
+    if (zs_i32(Raw.call($f["SSL_pending"], $ssl, 0, 0, 0, 0, 0)) <= 0) { zs_wait_fd($fd, 1); }
+    $r = zs_i32(Raw.call($f["SSL_read"], $ssl, $buf, $max > 1073741824 ? 1073741824 : $max, 0, 0, 0));
+    if ($r > 0) { return $r; }
+    $e = zs_i32(Raw.call($f["SSL_get_error"], $ssl, $r, 0, 0, 0, 0));
+    if ($e === 6 || $e === 5) { return 0; }
+    if ($e === 2 || $e === 3) { return null; }
+    throw new Error($fn . ": Input/output error");
+}
+
+# dobranie brakujących bajtów znaku UTF-8 (read): przez SSL albo zwykłe recvfrom; <= 0 przy błędzie/końcu
+func zs_recv_more($fd, $buf, $n) {
+    $ssl = zs_ssl_of($fd);
+    if ($ssl === 0) { return zs_sys("recvfrom", $fd, $buf, $n, 0, 0, 0); }
+    $c = zs_tls();
+    $f = $c["f"];
+    return zs_i32(Raw.call($f["SSL_read"], $ssl, $buf, $n, 0, 0, 0));
+}
+
+func zsm_Socket_tlsConnect($h, $p, $ms) {
+    zs_s($h, "Socket.tlsConnect", 1);
+    $c = zs_tls();
+    if ($c === null) { throw new Error("Socket.tlsConnect: brak biblioteki libssl (zainstaluj OpenSSL 3: libssl.so.3)"); }
+    $f = $c["f"];
+    $th = zsm_Socket_tcpConnect($h, $p, $ms);
+    $x = zs_net_get($th, "Socket.tlsConnect");
+    $fd = $x[0];
+    $ssl = Raw.call($f["SSL_new"], $c["ctx"], 0, 0, 0, 0, 0);
+    if ($ssl === 0) { zsm_Socket_close($th); throw new Error("Socket.tlsConnect: SSL_new nie powiodło się"); }
+    Raw.call($f["SSL_set_fd"], $ssl, $fd, 0, 0, 0, 0);
+    $hp = zs_ccopy($h);
+    Raw.call($f["SSL_ctrl"], $ssl, 55, 0, $hp, 0, 0);
+    Raw.call($f["SSL_set1_host"], $ssl, $hp, 0, 0, 0, 0);
+    zs_i($ms, "Socket.tlsConnect", 3);
+    if ($ms > 0) { zsm_Socket_setTimeout($th, $ms); }
+    $r = zs_i32(Raw.call($f["SSL_connect"], $ssl, 0, 0, 0, 0, 0));
+    if ($r !== 1) {
+        $msg = "uzgodnienie TLS nie powiodło się";
+        $e = zs_i32(Raw.call($f["SSL_get_error"], $ssl, $r, 0, 0, 0, 0));
+        $vr = Raw.call($f["SSL_get_verify_result"], $ssl, 0, 0, 0, 0, 0);
+        if ($f["ERR_get_error"] !== 0 && $f["ERR_error_string_n"] !== 0) {
+            $ue = Raw.call($f["ERR_get_error"], 0, 0, 0, 0, 0, 0);
+            if ($ue !== 0) {
+                $eb = Raw.alloc(256);
+                Raw.call($f["ERR_error_string_n"], $ue, $eb, 256, 0, 0, 0);
+                $msg = Raw.getStr($eb, -1);
+                Raw.free($eb);
+            }
+        }
+        Raw.free($hp);
+        Raw.call($f["SSL_free"], $ssl, 0, 0, 0, 0, 0);
+        zsm_Socket_close($th);
+        throw new Error("Socket.tlsConnect " . $h . ":" . $p . ": " . $msg . " (SSL_get_error=" . $e . ", verify=" . $vr . ")");
+    }
+    Raw.free($hp);
+    zs_ssl_put($fd, $ssl);
+    return $th;
+}
+
 func zs_recv_raw($fd, $buf, $max, $fn) {
+    $ssl = zs_ssl_of($fd);
+    if ($ssl !== 0) { return zs_ssl_recv($ssl, $fd, $buf, $max, $fn); }
     $n = 0;
     zs_wait_fd($fd, 1);
     while (true) {
@@ -18318,7 +18860,8 @@ func zsm_Socket_read($h, $m) {
     $n = zs_recv_raw($x[0], $buf, $m, "Socket.read");
     if ($n === null) { Raw.free($buf); return null; }
     # niepełna sekwencja UTF-8 na końcu porcji: dobierz brakujące bajty, żeby znak nie został uszkodzony
-    for ($back = 1; $back <= 3 && $back <= $n; $back++) {
+' .
+        '    for ($back = 1; $back <= 3 && $back <= $n; $back++) {
         $c = Raw.load8($buf + $n - $back);
         if (($c & 192) === 128) { continue; }
         $need = $c >= 240 ? 4 : ($c >= 224 ? 3 : ($c >= 192 ? 2 : 1));
@@ -18326,7 +18869,7 @@ func zsm_Socket_read($h, $m) {
             $want = $need - $back;
             $got = 0;
             while ($got < $want) {
-                $r = zs_sys("recvfrom", $x[0], $buf + $n + $got, $want - $got, 0, 0, 0);
+                $r = zs_recv_more($x[0], $buf + $n + $got, $want - $got);
                 if ($r <= 0) { break; }
                 $got = $got + $r;
             }
@@ -18342,6 +18885,17 @@ func zsm_Socket_read($h, $m) {
 # wysyłka $n bajtów spod adresu $buf (pętla po krótkich zapisach i EINTR; MSG_NOSIGNAL); zwraca 0 albo errno
 func zs_send_all($fd, $buf, $n) {
     $off = 0;
+    $ssl = zs_ssl_of($fd);
+    if ($ssl !== 0) {
+        $c = zs_tls();
+        $f = $c["f"];
+        while ($off < $n) {
+            $w = zs_i32(Raw.call($f["SSL_write"], $ssl, $buf + $off, $n - $off > 1073741824 ? 1073741824 : $n - $off, 0, 0, 0));
+            if ($w <= 0) { return 5; }
+            $off = $off + $w;
+        }
+        return 0;
+    }
     while ($off < $n) {
         $w = zs_sys("sendto", $fd, $buf + $off, $n - $off, 16384, 0, 0);
         if ($w === -4) { continue; }
@@ -18407,6 +18961,14 @@ func zsm_Socket_close($h) {
     $i = $h - 1048576;
     if ($t === null || $i < 1 || $i > count($t) || $t[$i - 1][0] < 0) { return null; }
     $fd = $t[$i - 1][0];
+    $ssl = zs_ssl_of($fd);
+    if ($ssl !== 0) {
+        $c = zs_tls();
+        $f = $c["f"];
+        Raw.call($f["SSL_shutdown"], $ssl, 0, 0, 0, 0, 0);
+        Raw.call($f["SSL_free"], $ssl, 0, 0, 0, 0, 0);
+        zs_ssl_put($fd, 0);
+    }
     if ($t[$i - 1][1] === 1) { zs_sys("shutdown", $fd, 2); }
     zs_sys("close", $fd);
     zs_net_drop($h);
@@ -18454,8 +19016,7 @@ func zsm_Socket_sendTo($h, $host, $p, $d) {
     $r = zs_sys("sendto", $x[0], $buf, $n, 0, $sa[0], $sa[1]);
     Raw.free($buf);
     Raw.free($sa[0]);
-' .
-        '    if ($r < 0) { throw new Error("Socket.sendTo: " . zs_strerror(-$r)); }
+    if ($r < 0) { throw new Error("Socket.sendTo: " . zs_strerror(-$r)); }
     return $r;
 }
 
@@ -18509,14 +19070,7 @@ func zsm_Socket_peerAddr($h) {
     return zs_net_name($h, true, "Socket.peerAddr");
 }
 ',
-            "runtime/z/num.zsharp" => '# ───────── Liczby w Z# (faza 3 planu docs/RUNTIME.md): Math.floor/ceil/round/abs/min/max/sqrt, strval(float), floatval(tekst) ─────────
-# Bez libm i bez snprintf/strtod: liczby dużej precyzji (tablice limbów w bazie 1e9, little-endian) + operacje na bitach double (Raw.bits/fromBits).
-# strval(float) odtwarza fmt_float z zs_rt.c (najkrótszy zapis round-trip, pozycyjny); floatval(tekst) to strtod z poprawnym zaokrągleniem
-# (dziesiętne, inf/infinity/nan; zapis szesnastkowy 0x... nie jest obsługiwany => 0.0, inaczej niż glibc).
-# Znane różnice: Math.floor/ceil/round poza zakresem int64 i NaN dają INT64_MIN (jak x86-64; na aarch64 C nasyca), Math.sqrt(<0) = NaN.
-
-# ───────── liczby dużej precyzji ─────────
-func zs_bn_from($n) {
+            "runtime/z/num.zsharp" => 'func zs_bn_from($n) {
     $o = [];
     while ($n > 0) { $q = zs_idiv($n, 1000000000); $o[] = $n - $q * 1000000000; $n = $q; }
     return $o;
@@ -19019,14 +19573,7 @@ func intval($v) {
 
 func boolval($v) { return $v ? true : false; }
 ',
-            "runtime/z/pow.zsharp" => '# ───────── Math.pow bez libm ─────────
-# Część całkowita: jak zv_pow w C (szybkie potęgowanie, przy przepełnieniu int64 wynik zmiennoprzecinkowy).
-# Część zmiennoprzecinkowa: reguły C99 dla wartości szczególnych, a dla reszty exp(y * ln x) w arytmetyce double-double (~100 bitów):
-# ln przez szereg atanh po sprowadzeniu mantysy do [sqrt(1/2), sqrt(2)), exp przez redukcję o ln 2, szereg Taylora i 8 podniesień do kwadratu.
-# Wynik jest poprawnie zaokrąglony (glibc myli się w ostatnim bicie w ok. 0,1% losowych wejść i zależy od wariantu CPU, więc zgodność bitowa z nim
-# nie jest możliwa), także dla wyników podnormalnych (zaokrąglenie wprost do jednostek 2^-1074).
-
-func zs_f_bits($x) { return Raw.bits($x); }
+            "runtime/z/pow.zsharp" => 'func zs_f_bits($x) { return Raw.bits($x); }
 
 # 1 = NaN, 2 = +-Inf, 0 = reszta
 func zs_f_class($x) {
@@ -19051,7 +19598,6 @@ func zs_f_isodd($y) {
     return 1.0 * $t === $y && $t % 2 !== 0;
 }
 
-func zs_f_inf($neg) { return Raw.fromBits($neg ? -4503599627370496 : 9218868437227405312); }
 func zs_f_nan() { return Raw.fromBits(9221120237041090560); }
 func zs_f_zero($neg) { return Raw.fromBits($neg ? -9223372036854775807 - 1 : 0); }
 
@@ -19287,13 +19833,7 @@ func zsm_Math_pow($a, $b) {
     throw new Error("operacja Pow niedostępna dla " . typeof($a) . " i " . typeof($b));
 }
 ',
-            "runtime/z/proc.zsharp" => '# ───────── Process: uruchamianie programów (Linux; x86-64 i aarch64) ─────────
-# fork = clone(SIGCHLD), exec = execve z wyszukiwaniem w PATH jak execvp z glibc, czekanie = wait4, rury = pipe2 + ppoll.
-# Raw.syscall opróżnia bufor wyjścia runtime\'u przed każdym wywołaniem, więc kolejność wyjścia względem potomka jest taka sama jak w C.
-# Wszystko, co potrzebne potomkowi (argv, envp, ścieżki), jest przygotowane przed rozwidleniem.
-
-# lista napisów -> tablica char*[] zakończona zerem: [adres tablicy, [adresy napisów]]
-func zs_cstr_array($list) {
+            "runtime/z/proc.zsharp" => 'func zs_cstr_array($list) {
     $n = count($list);
     $arr = Raw.alloc(($n + 1) * 8);
     $ptrs = [];
@@ -19459,10 +19999,7 @@ func zsm_Process_run($cmd, $args = null) {
     return ["status" => zs_exit_code($st), "stdout" => $out, "stderr" => $err];
 }
 ',
-            "runtime/z/resolve.zsharp" => '# ───────── System.resolveImport: wyszukiwanie plików importów (Workspace.x przez Z#.toml, Std.x, ścieżki względne) ─────────
-# Odpowiednik m_System_resolveImport z zs_rt.c: te same kroki i kolejność (katalog pliku, cwd, ZS_PATH; ZS_STD, ZS_HOME/stdlib).
-
-func zs_is_file($p) {
+            "runtime/z/resolve.zsharp" => 'func zs_is_file($p) {
     $s = zs_stat($p, false);
     return $s[0] === 0 && ($s[1] & 61440) === 32768;
 }
@@ -19497,11 +20034,17 @@ func zs_manifest_member($toml, $name) {
     if ($r[0] !== 0) { return null; }
     $nb = zsm_System_bytes($name);
     $nl = count($nb);
+    $sec = 0;   # 0: przed pierwszą sekcją, 1: [workspace.members], 2: inna sekcja (np. [package] z własnym `edition`)
     foreach (split($r[1], "\\n") as $ln) {
         $b = zsm_System_bytes($ln);
         $n = count($b);
         $i = 0;
         while ($i < $n && ($b[$i] === 32 || $b[$i] === 9)) { $i++; }
+        if ($i < $n && $b[$i] === 91) {
+            $sec = starts_with(zs_str_cut($ln, $i, $n), "[workspace.members]") ? 1 : 2;
+            continue;
+        }
+        if ($sec === 2) { continue; }
         if ($i + $nl > $n) { continue; }
         $same = true;
         for ($k = 0; $k < $nl; $k++) { if ($b[$i + $k] !== $nb[$k]) { $same = false; break; } }
@@ -19522,13 +20065,6 @@ func zs_manifest_member($toml, $name) {
 }
 
 # małe litery tylko ASCII (jak tolower w locale C)
-func zs_ascii_lower($s) {
-    $b = zsm_System_bytes($s);
-    $n = count($b);
-    for ($i = 0; $i < $n; $i++) { if ($b[$i] >= 65 && $b[$i] <= 90) { $b[$i] = $b[$i] + 32; } }
-    return zs_bytes_str($b, 0, $n);
-}
-
 func zsm_System_resolveImport($segs, $dir) {
     if (!is_array($segs)) { throw new Error("System.resolveImport: argument 1 musi być tablicą"); }
     zs_s($dir, "System.resolveImport", 2);
@@ -19604,13 +20140,7 @@ func zsm_System_resolveImport($segs, $dir) {
     return null;
 }
 ',
-            "runtime/z/sys.zsharp" => '# ───────── Warstwa systemowa Linux w Z# (faza 2 planu docs/RUNTIME.md) ─────────
-# Zbudowana wyłącznie na Raw.syscall i Raw.* — bez libc. Przy ZS_RT=z linker (prelude_pass w lib/link.zsharp) podmienia wywołania
-# System.* / File.* / Directory.* wymienione w prelude.portedModules() na funkcje zsm_<Moduł>_<nazwa> z tego pliku.
-# Numery wywołań: x86_64 (zweryfikowane) i aarch64/generic (nieprzetestowane). Błędy jądra to -errno; komunikaty jak w glibc (errno.zsharp).
-# Funkcje z prefiksem zs_ są pomocnicze (doklejane tylko jako zależności).
-
-func zs_x86() { return zsm_System_architecture() !== "aarch64"; }
+            "runtime/z/sys.zsharp" => 'func zs_x86() { return zsm_System_architecture() !== "aarch64"; }
 
 # numer wywołania: [x86_64, aarch64]
 func zs_nr($name) {
@@ -19935,7 +20465,15 @@ func zs_a($v, $fn, $pos) {
 func zsm_System_os() { return "linux"; }
 
 # ta sama wartość co w C (wersje komponentów nie są tu zmieniane)
-func zsm_System_version() { return "0.0.1"; }
+func zsm_System_version() { return "0.3.0"; }
+
+# ZAMM nie ma kolekcji: pamięć wraca z końcem ramki (nic do wymuszenia)
+func zsm_System_gc() { return null; }
+
+func zsm_System_gcStats() {
+    return ["collections" => 0, "allocated" => Raw.stat(0), "freed" => Raw.stat(1), "live" => Raw.stat(2), "heap" => Raw.stat(3),
+            "peak" => Raw.stat(4), "promoted" => Raw.stat(5), "frames" => Raw.stat(6), "depth" => Raw.stat(7)];
+}
 
 # architektura bez libc: nr 39 to getpid na x86-64 (wynik > 0), a na aarch64 umount2(NULL, 0), które zawsze zwraca błąd;
 # na aarch64 getpid ma nr 172. Obsługiwane są tylko x86-64 i aarch64 (jak Raw.syscall); wynik pamiętany w zs_sget.
@@ -20329,22 +20867,406 @@ func zsm_System_sleep($ms) {
         Raw.store64($t + 8, ($ms % 1000) * 1000000);
         while (true) {
             $r = zs_sys("nanosleep", $t, $t);
-' .
-        '            if ($r !== -4) { break; }
+            if ($r !== -4) { break; }
         }
         Raw.free($t);
     }
     return null;
 }
 ',
-            "runtime/z/tz.zsharp" => '# ───────── System.localOffset: przesunięcie strefy lokalnej (s od UTC) bez libc ─────────
-# Jak tzset/localtime_r z glibc: TZ (pusty = "Universal", ":nazwa" = plik), nazwa pliku względem /usr/share/zoneinfo (TZDIR) albo ścieżka bezwzględna,
-# brak TZ = /etc/localtime; gdy pliku nie ma — zapis POSIX ("CET-1CEST,M3.5.0,M10.5.0/3", "<+03>-3", "EST5EDT"); brak danych = UTC.
-# Plik TZif v2+: dane 64-bitowe, po ostatnim przejściu reguła z końcówki pliku. Strefa jest ustalana raz (jak w localtime_r); sekundy przestępne pomijane.
-# Znane różnice: zapis POSIX z DST bez reguł używa reguł USA (M3.2.0, M11.1.0) także dla dat sprzed 2007 (glibc czyta wtedy plik posixrules).
+            "runtime/z/task.zsharp" => '# Task i Channel w Z# (faza 3 planu runtime\'u): polityka współbieżności kooperacyjnej, jak w runtime/native/zs_rt.c (ts_*, chan_*).
+# W C zostaje wyłącznie rdzeń przełączania kontekstu: Raw.coNew / coResume / coYield / coCur / coResult / coExc / coFree
+# (własny stos C i własny stos aren ZAMM na zadanie, stan obsługi wyjątków; model asymetryczny).
+#
+# Model: zadania uruchamia pętla harmonogramu (zs_ts_block) na STOSIE GŁÓWNYM, kiedy zadanie główne czeka (await, yield, sleep, send, recv).
+# Zadanie, które ma czekać, tylko ustawia swój stan i oddaje sterowanie (Raw.coYield); pętla wybiera następne gotowe w kolejności round-robin
+# od ostatnio działającego — tak jak ts_block w C.
+#
+# Stan skalarny (stany zadań, liczniki kanałów) leży w płaskiej pamięci Raw (Raw.alloc), NIE w tablicach Z#: zv_dup podnosi licznik referencji
+# przy każdym odczycie łańcuchowym `$t[$i][$k]` i przy przekazaniu tablicy do funkcji, a ponieważ rc nigdy nie maleje, każdy kolejny zapis
+# kopiowałby tablicę do areny trwałej (albo ginął). W tablicach (sloty-korzenie Raw.gget/gset) trzymamy tylko wartości V: 1 wyniki zadań,
+# 7 wyjątki zadań, 2 kolejki kanałów; zapisujemy je wyłącznie `$A[$i] = $v` / `$Q[$c][] = $v`, a elementy kolejek czytamy z układu ZArr (zs_qget).
+#
+# Slot 3: adres bloku meta (int64): 0 liczba zadań, 1 liczba kanałów, 2 żywe zadania, 3 ostatnio działające, 4 pojemność tabeli zadań,
+#   5 pojemność tabeli kanałów, 6 adres tabeli zadań, 7 adres tabeli kanałów
+# Zadanie (96 B): 0 stan, 1 rodzaj czekania, 2 id czekanego zadania, 3 czas pobudki (ns), 4 zarezerwowane, 5 zakleszczenie, 6 anulowanie,
+#   7 wystartowało, 8 kanał, 9 bilet wysyłki.  Stany: 0 wolne, 1 gotowe, 2 czeka, 3 zakończone, 4 błąd.  Czekanie: 0 brak, 1 czasomierz,
+#   3 zadanie, 4 odbiór, 5 wysyłka, 6 potwierdzenie
+# Kanał (64 B): 0 liczba elementów, 1 głowa kolejki, 2 pojemność, 3 odebrane, 4 wysłane, 5 zamknięty
 
-# nieujemna liczba z $n bajtów big-endian; dla $n = 8 wynik jest liczbą ze znakiem (U2)
-func zs_tz_be($b, $o, $n) {
+func zs_mt($k) { return Raw.load64(Raw.gget(3) + $k * 8); }
+func zs_ms($k, $v) { Raw.store64(Raw.gget(3) + $k * 8, $v); return null; }
+func zs_tg($i, $f) { return Raw.load64(Raw.load64(Raw.gget(3) + 48) + $i * 96 + $f * 8); }
+func zs_ts($i, $f, $v) { Raw.store64(Raw.load64(Raw.gget(3) + 48) + $i * 96 + $f * 8, $v); return null; }
+func zs_cg($c, $f) { return Raw.load64(Raw.load64(Raw.gget(3) + 56) + $c * 64 + $f * 8); }
+func zs_cs($c, $f, $v) { Raw.store64(Raw.load64(Raw.gget(3) + 56) + $c * 64 + $f * 8, $v); return null; }
+
+func zs_zero($p, $n) {
+    Raw.fill($p, 0, $n);
+    return null;
+}
+
+func zs_ts_init() {
+    if (Raw.tag(Raw.gget(3)) === 2) { return null; }
+    $m = Raw.alloc(64);
+    zs_zero($m, 64);
+    Raw.gset(3, $m);
+    zs_ms(0, 1);
+    zs_ms(1, 0);
+    zs_ms(4, 16);
+    zs_ms(5, 16);
+    $tb = Raw.alloc(16 * 96);
+    zs_zero($tb, 16 * 96);
+    zs_ms(6, $tb);
+    $cb = Raw.alloc(16 * 64);
+    zs_zero($cb, 16 * 64);
+    zs_ms(7, $cb);
+    zs_ts(0, 0, 1);
+    zs_ts(0, 7, 1);
+    Raw.gset(1, [null]);
+    Raw.gset(7, [null]);
+    Raw.gset(2, []);
+    return null;
+}
+
+# czy wartość jest uchwytem zadania (bit 40 + numer istniejącego zadania)
+func zs_is_task($h) {
+    if (Raw.tag($h) !== 2) { return false; }
+    if (($h & 1099511627776) === 0) { return false; }
+    return ($h & 1099511627775) < zs_mt(0);
+}
+
+func zs_task_of($h, $fn) {
+    zs_ts_init();
+    if (!zs_is_task($h)) { throw new Error($fn . ": to nie jest uchwyt zadania"); }
+    return $h & 1099511627775;
+}
+
+# czy zadanie $i może ruszyć (jak ts_ready)
+func zs_ts_ready($i, $now) {
+    $st = zs_tg($i, 0);
+    if ($st === 1) { return true; }
+    if ($st !== 2) { return false; }
+    if (zs_tg($i, 5) === 1 || zs_tg($i, 6) === 1) { return true; }
+    $wk = zs_tg($i, 1);
+    if ($wk === 1) { return $now >= zs_tg($i, 3); }
+    if ($wk === 3) { $o = zs_tg($i, 2); return zs_tg($o, 0) === 3 || zs_tg($o, 0) === 4; }
+    if ($wk === 4 || $wk === 5 || $wk === 6) {
+        $c = zs_tg($i, 8);
+        $n = zs_cg($c, 0);
+        $cl = zs_cg($c, 5) === 1;
+        if ($wk === 4) { return $n > 0 || $cl; }
+        if ($wk === 5) { return $cl || (zs_cg($c, 2) > 0 ? $n < zs_cg($c, 2) : $n === 0); }
+        return zs_cg($c, 3) >= zs_tg($i, 9) || $cl;
+    }
+    return true;
+}
+
+# usypia proces na $ms milisekund bez udziału schedulera (nanosleep; EINTR ponawiane)
+func zs_nap($ms) {
+    if ($ms <= 0) { return null; }
+    zs_sys("close", -1);
+    $t = Raw.alloc(16);
+    Raw.store64($t, intval($ms / 1000));
+    Raw.store64($t + 8, ($ms % 1000) * 1000000);
+    while (true) {
+        $r = zs_sys("nanosleep", $t, $t);
+        if ($r !== -4) { break; }
+    }
+    Raw.free($t);
+    return null;
+}
+
+# uruchamia zadanie $i do najbliższego oddania sterowania (stos główny)
+func zs_ts_run($i) {
+    if (zs_tg($i, 7) === 0) {
+        zs_ts($i, 7, 1);
+        if (zs_tg($i, 6) === 1) {
+            # anulowane przed startem: ciało nie rusza, jak w ts_entry
+            zs_ts($i, 6, 0);
+            $ea = Raw.gget(7);
+            $ea[$i] = new Exception("Task: anulowano");
+            zs_ts($i, 0, 4);
+            zs_ms(2, zs_mt(2) - 1);
+            return null;
+        }
+    }
+    $r = Raw.coResume($i);
+    if ($r !== 0) {
+        if ($r === 1) {
+            $ra = Raw.gget(1);
+            $ra[$i] = Raw.coResult($i);
+            zs_ts($i, 0, 3);
+        } else {
+            $ea = Raw.gget(7);
+            $ea[$i] = Raw.coExc($i);
+            zs_ts($i, 0, 4);
+        }
+        zs_ms(2, zs_mt(2) - 1);
+        Raw.coFree($i);
+    }
+    return null;
+}
+
+# bieżące zadanie ustawiło już stan (1 dla yield, 2 + rodzaj dla czekania); wraca, gdy jest znów gotowe (jak ts_block)
+func zs_ts_block() {
+    $me = Raw.coCur();
+    zs_ms(3, $me);
+    if ($me !== 0) { Raw.coYield(); return null; }
+    while (true) {
+        $now = zsm_System_monotonic();
+        $n = zs_mt(0);
+        $last = zs_mt(3);
+        $found = -1;
+        for ($k = 1; $k <= $n; $k++) {
+            $i = ($last + $k) % $n;
+            if (zs_ts_ready($i, $now)) { $found = $i; break; }
+        }
+        if ($found >= 0) {
+            zs_ts($found, 0, 1);
+            zs_ts($found, 1, 0);
+            zs_ms(3, $found);
+            if ($found === 0) { return null; }
+            zs_ts_run($found);
+            continue;
+        }
+        # nikt nie jest gotowy: najbliższy czasomierz albo zakleszczenie
+        $next = 0;
+        for ($i = 0; $i < $n; $i++) {
+            if (zs_tg($i, 0) === 2 && zs_tg($i, 1) === 1 && zs_tg($i, 3) > 0 && ($next === 0 || zs_tg($i, 3) < $next)) { $next = zs_tg($i, 3); }
+        }
+        if ($next === 0) {
+            if (zs_tg(0, 0) === 2) { zs_ts(0, 5, 1); continue; }
+            throw new Error("zs: zakleszczenie zadań");
+        }
+        zs_nap(intval(($next - $now + 999999) / 1000000));
+    }
+    return null;
+}
+
+# po powrocie z zs_ts_block: martwy punkt albo anulowanie
+func zs_ts_check() {
+    $me = Raw.coCur();
+    if (zs_tg($me, 5) === 1) { zs_ts($me, 5, 0); throw new Error("Task: zakleszczenie — wszystkie zadania czekają"); }
+    if (zs_tg($me, 6) === 1) { zs_ts($me, 6, 0); throw new Exception("Task: anulowano"); }
+    return null;
+}
+
+func zs_ts_wait($wk) {
+    $me = Raw.coCur();
+    zs_ts($me, 0, 2);
+    zs_ts($me, 1, $wk);
+    zs_ts_block();
+    zs_ts_check();
+    return null;
+}
+
+# tabela zadań rośnie podwajaniem (jak realloc w C)
+func zs_ts_grow() {
+    $n = zs_mt(0);
+    $cap = zs_mt(4);
+    if ($n < $cap) { return null; }
+    $nb = Raw.alloc($cap * 2 * 96);
+    zs_zero($nb, $cap * 2 * 96);
+    Raw.copy($nb, zs_mt(6), $cap * 96);
+    Raw.free(zs_mt(6));
+    zs_ms(6, $nb);
+    zs_ms(4, $cap * 2);
+    return null;
+}
+
+func zsm_Task_spawn($fn, $args = null) {
+    zs_ts_init();
+    $tg = Raw.tag($fn);
+    if ($tg !== 8 && $tg !== 4) { throw new Error("Task.spawn: pierwszy argument ma być funkcją lub nazwą funkcji, jest " . zs_tn($fn)); }
+    if (Raw.tag($args) === 0) { $args = []; } else if (Raw.tag($args) !== 5) { throw new Error("Task.spawn: argumenty mają być tablicą"); }
+    $id = Raw.coNew($fn, $args);
+    zs_ts_grow();
+    zs_zero(zs_mt(6) + $id * 96, 96);
+    zs_ts($id, 0, 1);
+    zs_ms(0, $id + 1);
+    zs_ms(2, zs_mt(2) + 1);
+    $ra = Raw.gget(1);
+    $ra[] = null;
+    $ea = Raw.gget(7);
+    $ea[] = null;
+    return 1099511627776 | $id;
+}
+
+func zsm_Task_await($h) {
+    if (!zs_is_task($h)) { return $h; }
+    $id = $h & 1099511627775;
+    while (zs_tg($id, 0) !== 3 && zs_tg($id, 0) !== 4) {
+        zs_ts(Raw.coCur(), 2, $id);
+        zs_ts_wait(3);
+    }
+    if (zs_tg($id, 0) === 4) { $ea = Raw.gget(7); $e = $ea[$id]; Raw.raise($e); }
+    $ra = Raw.gget(1);
+    return $ra[$id];
+}
+
+func zsm_Task_yield() {
+    zs_ts_init();
+    if (zs_mt(2) > 0 || Raw.coCur() !== 0) {
+        zs_ts(Raw.coCur(), 0, 1);
+        zs_ts_block();
+        zs_ts_check();
+    }
+    return null;
+}
+
+# czy z zadaniami: usypia wołające zadanie przez scheduler (true), inaczej false i woła nanosleep sam wołający
+func zs_ts_try_sleep($ms) {
+    zs_ts_init();
+    if (zs_mt(2) === 0 && Raw.coCur() === 0) { return false; }
+    if ($ms < 0) { $ms = 0; }
+    $me = Raw.coCur();
+    zs_ts($me, 3, zsm_System_monotonic() + $ms * 1000000);
+    zs_ts_wait(1);
+    zs_ts($me, 3, 0);
+    return true;
+}
+
+func zsm_Task_sleep($ms) {
+    zs_ts_init();
+    zs_i($ms, "Task.sleep", 1);
+    if (!zs_ts_try_sleep($ms)) { zs_nap($ms); }
+    return null;
+}
+
+func zsm_Task_id() {
+    zs_ts_init();
+    return Raw.coCur();
+}
+
+func zsm_Task_done($h) {
+    $id = zs_task_of($h, "Task.done");
+    return zs_tg($id, 0) === 3 || zs_tg($id, 0) === 4;
+}
+
+func zsm_Task_count() {
+    if (Raw.tag(Raw.gget(3)) !== 2) { return 0; }
+    return zs_mt(2);
+}
+
+func zsm_Task_cancel($h) {
+    $id = zs_task_of($h, "Task.cancel");
+    if (zs_tg($id, 0) === 3 || zs_tg($id, 0) === 4) { return false; }
+    zs_ts($id, 6, 1);
+    return true;
+}
+
+# ───────── kanały ─────────
+
+func zs_chan($h, $fn) {
+    zs_ts_init();
+    if (Raw.tag($h) !== 2 || ($h & 2199023255552) === 0 || ($h & 2199023255551) >= zs_mt(1)) { throw new Error($fn . ": to nie jest uchwyt kanału"); }
+    return $h & 2199023255551;
+}
+
+func zsm_Channel_make($cap) {
+    zs_ts_init();
+    zs_i($cap, "Channel.make", 1);
+    if ($cap < 0) { $cap = 0; }
+    if ($cap > 16777216) { throw new Error("Channel.make: pojemność zbyt duża"); }
+    $n = zs_mt(1);
+    if ($n >= zs_mt(5)) {
+        $c2 = zs_mt(5) * 2;
+        $nb = Raw.alloc($c2 * 64);
+        zs_zero($nb, $c2 * 64);
+        Raw.copy($nb, zs_mt(7), zs_mt(5) * 64);
+        Raw.free(zs_mt(7));
+        zs_ms(7, $nb);
+        zs_ms(5, $c2);
+    }
+    zs_zero(zs_mt(7) + $n * 64, 64);
+    zs_cs($n, 2, $cap);
+    zs_ms(1, $n + 1);
+    $q = Raw.gget(2);
+    $q[] = [];
+    return 2199023255552 | $n;
+}
+
+# element $hd kolejki kanału $c bez zv_dup (odczyt z układu ZArr: tablica kolejek -> kolejka -> element)
+func zs_qget($c, $hd) {
+    $r = Raw.payload(Raw.gget(2));
+    $qa = Raw.load64(Raw.load64($r + 40) + $c * 16 + 8);
+    $vp = Raw.load64($qa + 40) + $hd * 16;
+    return Raw.val(Raw.load64($vp), Raw.load64($vp + 8));
+}
+
+func zsm_Channel_send($h, $v) {
+    $c = zs_chan($h, "Channel.send");
+    $me = Raw.coCur();
+    while (true) {
+        if (zs_cg($c, 5) === 1) { throw new Error("Channel.send: kanał jest zamknięty"); }
+        if (zs_cg($c, 2) > 0 ? zs_cg($c, 0) < zs_cg($c, 2) : zs_cg($c, 0) === 0) { break; }
+        zs_ts($me, 8, $c);
+        zs_ts_wait(5);
+    }
+    $q = Raw.gget(2);
+    $q[$c][] = $v;
+    zs_cs($c, 0, zs_cg($c, 0) + 1);
+    zs_cs($c, 4, zs_cg($c, 4) + 1);
+    if (zs_cg($c, 2) === 0) {
+        zs_ts($me, 8, $c);
+        zs_ts($me, 9, zs_cg($c, 4));
+        while (zs_cg($c, 3) < zs_cg($c, 4) && zs_cg($c, 5) !== 1) { zs_ts_wait(6); }
+    }
+    return null;
+}
+
+# wyjmuje pierwszy element kolejki kanału (jak chan_pop); od czasu do czasu zwalnia odebrany początek listy
+func zs_chan_pop($c) {
+    $hd = zs_cg($c, 1);
+    $v = zs_qget($c, $hd);
+    $hd = $hd + 1;
+    zs_cs($c, 1, $hd);
+    zs_cs($c, 0, zs_cg($c, 0) - 1);
+    zs_cs($c, 3, zs_cg($c, 3) + 1);
+    if ($hd >= 512 && zs_cg($c, 0) === 0) {
+        $q = Raw.gget(2);
+        $q[$c] = [];
+        zs_cs($c, 1, 0);
+    }
+    return $v;
+}
+
+func zsm_Channel_recv($h) {
+    $c = zs_chan($h, "Channel.recv");
+    while (zs_cg($c, 0) === 0) {
+        if (zs_cg($c, 5) === 1) { return null; }
+        zs_ts(Raw.coCur(), 8, $c);
+        zs_ts_wait(4);
+    }
+    $v = zs_chan_pop($c);
+    return $v;
+}
+
+func zsm_Channel_tryRecv($h) {
+    $c = zs_chan($h, "Channel.tryRecv");
+    if (zs_cg($c, 0) === 0) { return [false, null]; }
+    $v = zs_chan_pop($c);
+    return [true, $v];
+}
+
+func zsm_Channel_close($h) {
+    $c = zs_chan($h, "Channel.close");
+    zs_cs($c, 5, 1);
+    return null;
+}
+
+func zsm_Channel_len($h) {
+    $c = zs_chan($h, "Channel.len");
+    return zs_cg($c, 0);
+}
+
+func zsm_Channel_isClosed($h) {
+    $c = zs_chan($h, "Channel.isClosed");
+    return zs_cg($c, 5) === 1;
+}
+',
+            "runtime/z/tz.zsharp" => 'func zs_tz_be($b, $o, $n) {
     $v = 0;
     for ($i = 0; $i < $n; $i++) { $v = ($v << 8) | $b[$o + $i]; }
     return $v;
@@ -20666,11 +21588,7 @@ func zsm_System_localOffset($t) {
     return $types[$z[2][$lo]][0];
 }
 ',
-            "runtime/z/ucd.zsharp" => '# ───────── Ucd w Z# (faza 3 planu docs/RUNTIME.md): Ucd.upper/lower/fold/normalize/combining/category/version + upper()/lower() ─────────
-# Tablice z ucd_data.zsharp ładowane leniwie do pamięci surowej (Raw.alloc + Raw.store32) i zapamiętane w statykach (zs_sget/zs_sset).
-# Algorytmy odtwarzają runtime/native/zs_rt.c 1:1 (uc_dec, uc_map, uc_ccc, uc_decomp_cp, uc_comp_pair, m_Ucd_normalize).
-
-func zs_idiv($a, $b) { return ($a - $a % $b) / $b; }
+            "runtime/z/ucd.zsharp" => 'func zs_idiv($a, $b) { return ($a - $a % $b) / $b; }
 
 # tabela $name jako adres bufora słów 32-bitowych
 func zs_uc($name) {
@@ -20935,12 +21853,7 @@ func zsm_Ucd_category($cp) {
 
 func zsm_Ucd_version() { return zs_ucd_version(); }
 ',
-            "runtime/z/ucd_data.zsharp" => '# GENEROWANE z runtime/native/zs_unicode.inc (Unicode 15.0.0) — nie edytuj ręcznie. Dane tablic UCD dla runtime/z/ucd.zsharp:
-# każda tabela to ciąg słów 32-bitowych zapisanych jako 8 cyfr szesnastkowych (A-F wielkie, najstarszy półbajt pierwszy).
-# Długie napisy są dzielone na odcinki <= 2000 znaków (kompilatory mają kwadratowe zużycie pamięci na bardzo długich literałach).
-# Odtworzenie: zsi scripts/gen-ucd-z.zsharp
-
-func zs_ucd_version() { return "15.0.0"; }
+            "runtime/z/ucd_data.zsharp" => 'func zs_ucd_version() { return "15.0.0"; }
 
 func zs_ucd_catnames() { return ["Cc", "Zs", "Po", "Sc", "Ps", "Pe", "Sm", "Pd", "Nd", "Lu", "Sk", "Pc", "Ll", "So", "Lo", "Pi", "Cf", "No", "Pf", "Lt", "Lm", "Mn", "Cn", "Me", "Mc", "Nl", "Zl", "Zp", "Cs", "Co"]; }
 
@@ -21085,6 +21998,238 @@ func zs_ucd_hex($name) {
     if ($name === "ccc") { return zs_ucd_hex_ccc(); }
     if ($name === "cat") { return zs_ucd_hex_cat(); }
     throw new Error("Ucd: nieznana tablica " . $name);
+}
+',
+            "runtime/z/value.zsharp" => '# Wbudowane operujące na wnętrzu wartości, przepisane na Z# (faza 3 planu runtime\'u, docs/RUNTIME.md).
+# Wartość V = { tag, słowo danych }; Raw.tag/payload/val (prymitywy) rozbierają ją i składają, a układ struktur C czyta się przez Raw.load64:
+#   ZStr  { len @0, bajty @8 }            ZArr { rc @0, n @8, cap @16, next @24, keys* @32, vals* @40 } (klucz i wartość = V po 16 bajtów)
+#   ZObj  { cls* @0, f* @8, fwd* @16 }    ZFn  { id V @0/8, cap V @16/24 }          ZExc { kind @0, msg V @8/16 }
+# Funkcje dokleja linker w drugim przebiegu prelude (po sprowadzeniu klas i domknięć — zob. link.zsharp:prelude_late), tylko przy ZS_RT=z.
+# Zasady: żadnych wywołań funkcji o tej samej nazwie ani innych przepisanych tu wbudowanych (count/strlen/is_*/typeof) — tylko Raw.*.
+
+# nazwa typu jak zv_tn / b_typeof (bez wyjątków klas: obiekt -> nazwa klasy)
+func zs_tn($v) {
+    $t = Raw.tag($v);
+    if ($t === 0) { return "null"; }
+    if ($t === 1) { return "bool"; }
+    if ($t === 2) { return "int"; }
+    if ($t === 3) { return "float"; }
+    if ($t === 4) { return "string"; }
+    if ($t === 5) { return "array"; }
+    if ($t === 6) { return Raw.val(4, Raw.load64(zs_canon(Raw.payload($v)))); }
+    if ($t === 8) { return "function"; }
+    return "object";
+}
+
+# egzemplarz kanoniczny obiektu (łańcuch wskaźników przekierowujących po promocji ZAMM)
+func zs_canon($p) {
+    $q = Raw.load64($p + 16);
+    while ($q !== 0) { $p = $q; $q = Raw.load64($p + 16); }
+    return $p;
+}
+
+func typeof($v) {
+    $t = Raw.tag($v);
+    if ($t === 7) { return Raw.load32(Raw.payload($v)) !== 0 ? "Error" : "Exception"; }
+    return zs_tn($v);
+}
+
+func is_int($v) { return Raw.tag($v) === 2; }
+func is_float($v) { return Raw.tag($v) === 3; }
+func is_string($v) { return Raw.tag($v) === 4; }
+func is_bool($v) { return Raw.tag($v) === 1; }
+func is_array($v) { return Raw.tag($v) === 5; }
+func is_null($v) { return Raw.tag($v) === 0; }
+func is_callable($v) { return Raw.tag($v) === 8; }
+
+func count($v) {
+    $t = Raw.tag($v);
+    if ($t === 5) { return Raw.load64(Raw.payload($v) + 8); }
+    if ($t === 4) { return Raw.load64(Raw.payload($v)); }
+    throw new Error("count: niedostępne dla " . zs_tn($v));
+}
+
+func strlen($v) {
+    if (Raw.tag($v) !== 4) { throw new Error("strlen: argument #1 powinien być tekstem, jest " . zs_tn($v)); }
+    return Raw.load64(Raw.payload($v));
+}
+
+# podnapis po bajtach; wynik jak String::from_utf8_lossy (rozcięty znak wielobajtowy -> U+FFFD), jak b_substr w C
+func substr($s, $a, $l = null) {
+    if (Raw.tag($s) !== 4) { throw new Error("substr: argument #1 powinien być tekstem, jest " . zs_tn($s)); }
+    if (Raw.tag($a) !== 2) { throw new Error("substr: argument #2 powinien być liczbą całkowitą, jest " . zs_tn($a)); }
+    $p = Raw.payload($s);
+    $len = Raw.load64($p);
+    $st = $a;
+    if ($st < 0) { $st = $len + $st; if ($st < 0) { $st = 0; } }
+    if ($st > $len) { $st = $len; }
+    if (Raw.tag($l) === 2) {
+        $n = $l >= 0 ? $l : $len - $st + $l;
+        if ($n < 0) { $n = 0; }
+    } else { $n = $len - $st; }
+    if ($st + $n > $len) { $n = $len - $st; }
+    $base = $p + 8 + $st;
+    if (zs_utf8_ok($base, $n)) { return Raw.getStr($base, $n); }
+    $b = [];
+    for ($i = 0; $i < $n; $i++) { $b[] = Raw.load8($base + $i); }
+    return zsm_System_fromBytes($b);
+}
+
+# czy $n bajtów spod adresu $p to poprawny UTF-8 (te same zakresy co utf8_lossy w C); bez alokacji
+func zs_utf8_ok($p, $n) {
+    $i = 0;
+    while ($i < $n) {
+        $c = Raw.load8($p + $i);
+        if ($c < 128) { $i++; continue; }
+        $lo = 128; $hi = 191;
+        if ($c >= 194 && $c <= 223) { $need = 1; }
+        else if ($c === 224) { $need = 2; $lo = 160; }
+        else if ($c >= 225 && $c <= 236) { $need = 2; }
+        else if ($c === 237) { $need = 2; $hi = 159; }
+        else if ($c >= 238 && $c <= 239) { $need = 2; }
+        else if ($c === 240) { $need = 3; $lo = 144; }
+        else if ($c >= 241 && $c <= 243) { $need = 3; }
+        else if ($c === 244) { $need = 3; $hi = 143; }
+        else { return false; }
+        if ($i + $need >= $n) { return false; }
+        for ($j = 1; $j <= $need; $j++) {
+            $d = Raw.load8($p + $i + $j);
+            if ($j === 1 ? ($d < $lo || $d > $hi) : ($d < 128 || $d > 191)) { return false; }
+        }
+        $i = $i + $need + 1;
+    }
+    return true;
+}
+
+# ── stan statyczny (zs_sget/zs_sset): tablica nazwa => wartość w trwałym slocie-korzeniu 0 (Raw.gget/gset) ──
+func zs_sget($name) {
+    $t = Raw.gget(0);
+    if (Raw.tag($t) !== 5) { return null; }
+    return $t[$name] ?? null;
+}
+
+func zs_sset($name, $v) {
+    $t = Raw.gget(0);
+    if (Raw.tag($t) !== 5) { $t = []; }
+    $t[$name] = $v;
+    Raw.gset(0, $t);
+    return $v;
+}
+
+# ── wyjątki: `$e->getMessage()` i `throw <wyrażenie>` (linker podmienia te węzły na wywołania poniższych funkcji, zob. link.zsharp: value_rw) ──
+func zs_getmessage($x) {
+    if (Raw.tag($x) !== 7) { throw new Error("wywołanie metody `getMessage` na wartości typu " . zs_tn($x)); }
+    $p = Raw.payload($x);
+    return Raw.val(Raw.load64($p + 8), Raw.load64($p + 16));
+}
+
+func zs_throw_v($x) {
+    $t = Raw.tag($x);
+    if ($t !== 7 && $t !== 6) { throw new Error("throw wymaga obiektu typu Throwable"); }
+    Raw.raise($x);
+    return null;
+}
+
+# ── obiekty (klasy sprowadzone do funkcji przez lib/classes.zsharp) ──
+
+# tablica pól obiektu (ta sama tablica, bez kopii; rc = 1, więc zapis idzie w miejscu)
+func zs_obj_fields($o) { return Raw.val(5, Raw.load64(zs_canon(Raw.payload($o)) + 8)); }
+
+func zs_obj_class($o) {
+    if (Raw.tag($o) !== 6) { return null; }
+    return Raw.val(4, Raw.load64(zs_canon(Raw.payload($o))));
+}
+
+# indeks pola o nazwie $name w tablicy $f (adres ZArr) albo -1 (indeks haszujący tablicy)
+func zs_field_idx($f, $name) { return Raw.find(Raw.val(5, $f), $name); }
+
+func zs_obj_peek($o, $name) {
+    $t = Raw.tag($o);
+    if ($t !== 6) {
+        if ($t === 0) { throw new Error("dostęp do właściwości `" . $name . "` wartości null"); }
+        throw new Error("dostęp do właściwości `" . $name . "` typu " . zs_tn($o));
+    }
+    $p = zs_canon(Raw.payload($o));
+    $f = Raw.load64($p + 8);
+    $i = zs_field_idx($f, $name);
+    if ($i < 0) { throw new Error("obiekt klasy " . Raw.val(4, Raw.load64($p)) . " nie ma właściwości " . $name); }
+    $vp = Raw.load64($f + 40) + $i * 16;
+    return Raw.val(Raw.load64($vp), Raw.load64($vp + 8));
+}
+
+# UWAGA o liczniku referencji (rc): wywołanie funkcji Z# robi zv_dup argumentów, `$a[k] = $v` robi zv_dup wartości, a `return $zmienna` też.
+# Wersje C (b_zs_obj_*) nie dupują nic ponad to, co opisano przy każdej funkcji, a protokół take/put (zapis w miejscu bez kopiowania tablicy)
+# wymaga IDENTYCZNEGO bilansu rc. Dlatego wyniki zwracamy jako tymczasowe Raw.val (bez dupa), a nadmiar zwiększeń cofamy ręcznie.
+# Test tests/rt_value_parity.zsharp pilnuje tego bilansu (aliasing + 30000 × push bez kopiowania).
+
+# C: zv_dup(peek) — jedno zwiększenie rc dla tablicy (robi je `return $v`)
+func zs_obj_get($o, $name) {
+    $v = zs_obj_peek($o, $name);
+    return $v;
+}
+
+func zs_obj_new($cls) {
+    $p = Raw.gcAlloc(24);
+    Raw.store64($p, Raw.payload($cls));
+    $f = [];
+    Raw.store64($p + 8, Raw.payload($f));
+    return Raw.val(6, $p);
+}
+
+# C: arr_put(f, name, zv_dup(v)) — jedno zwiększenie rc; tu: dup argumentu + dup zapisu = 2, więc cofamy 1
+func zs_obj_set($o, $name, $v) {
+    if (Raw.tag($o) !== 6) { throw new Error("zapis właściwości `" . $name . "` na wartości typu " . zs_tn($o)); }
+    $f = zs_obj_fields($o);
+    $f[$name] = $v;
+    if (Raw.tag($v) === 5) { $q = Raw.payload($v); Raw.store64($q, Raw.load64($q) - 1); }
+    return Raw.val(Raw.tag($v), Raw.payload($v));
+}
+
+# C: arr_put(f, name, v) bez zwiększania rc (para z take); tu: dup argumentu + dup zapisu = 2, więc cofamy 2
+func zs_obj_put($o, $name, $v) {
+    $f = zs_obj_fields($o);
+    $f[$name] = $v;
+    if (Raw.tag($v) === 5) { $q = Raw.payload($v); Raw.store64($q, Raw.load64($q) - 2); }
+    return Raw.val(Raw.tag($v), Raw.payload($v));
+}
+
+# C: get (dup) i od razu rc-- = bilans 0; tu: peek nie dupuje, zwracamy tymczasowe Raw.val (bez dupa) = bilans 0
+# wyjmuje wartość pola (pole := null), aby zapis w miejscu nie kopiował tablicy
+func zs_obj_take($o, $name) {
+    $v = zs_obj_peek($o, $name);
+    $f = zs_obj_fields($o);
+    $f[$name] = null;
+    return Raw.val(Raw.tag($v), Raw.payload($v));
+}
+
+func zs_no_method($o, $name) {
+    if (Raw.tag($o) === 6) { throw new Error("klasa " . zs_tn($o) . " nie ma metody " . $name); }
+    throw new Error("wywołanie metody `" . $name . "` na wartości typu " . zs_tn($o));
+}
+
+func zs_no_class($name) { throw new Error("nieznana klasa " . $name); }
+
+# ── wartości funkcyjne (domknięcia) ──
+func zs_mkfn($id, $cap) {
+    $p = Raw.gcAlloc(32);
+    Raw.store64($p, Raw.tag($id));
+    Raw.store64($p + 8, Raw.payload($id));
+    Raw.store64($p + 16, Raw.tag($cap));
+    Raw.store64($p + 24, Raw.payload($cap));
+    return Raw.val(8, $p);
+}
+
+func zs_fn_id($f) {
+    $t = Raw.tag($f);
+    if ($t === 8) { $p = Raw.payload($f); return Raw.val(Raw.load64($p), Raw.load64($p + 8)); }
+    if ($t === 4) { return $f; }
+    return null;
+}
+
+func zs_fn_cap($f) {
+    if (Raw.tag($f) !== 8) { return null; }
+    $p = Raw.payload($f);
+    return Raw.val(Raw.load64($p + 16), Raw.load64($p + 24));
 }
 '];
 }
