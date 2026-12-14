@@ -8,7 +8,7 @@
  * zduplikowana w podzbiorze natywnym względem lib/{manifest,edition,features,buildscript}.zsharp (te są wzorcem i mają testy).
 ##
 
-func version(): string { return "z# 0.2.0"; }
+func version(): string { return "z# 0.3.0"; }
 
 # najnowsza edycja języka znana temu wrapperowi i lista znanych edycji (zob. docs/EDITIONS.md, lib/edition.zsharp)
 func edition_current(): string { return "0.2"; }
