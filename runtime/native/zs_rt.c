@@ -966,7 +966,7 @@ V m_System_architecture(void) {
 }
 V m_System_time(void) { struct timespec t; clock_gettime(CLOCK_REALTIME, &t); return zv_float((double)t.tv_sec + (double)t.tv_nsec / 1e9); }
 V m_System_cpuCount(void) { long n = sysconf(_SC_NPROCESSORS_ONLN); return zv_int(n > 0 ? n : 1); }
-V m_System_version(void) { return zv_str("0.0.1"); }
+V m_System_version(void) { return zv_str("0.3.0"); }
 V m_System_dirname(V p) {
     ZStr *s = need_s(p, "System.dirname", 1); int64_t i = s->len; while (i > 1 && s->d[i - 1] == '/') i--;
     while (i > 0 && s->d[i - 1] != '/') i--; while (i > 1 && s->d[i - 1] == '/') i--;
@@ -980,9 +980,11 @@ static int with_ext_(char *base, size_t cap, char *out) {
     return 0;
 }
 static int manifest_member(const char *toml, const char *name, char *path, size_t cap) {
-    FILE *f = fopen(toml, "r"); if (!f) return 0; char ln[2048]; int ok = 0; size_t nl = strlen(name);
+    FILE *f = fopen(toml, "r"); if (!f) return 0; char ln[2048]; int ok = 0; size_t nl = strlen(name); int sec = 0; /* 0: przed pierwszą sekcją, 1: [workspace.members], 2: inna sekcja (np. [package] z własnym `edition = \"0.2\"`) */
     while (fgets(ln, sizeof ln, f)) {
         char *p = ln; while (*p == ' ' || *p == '\t') p++;
+        if (*p == '[') { sec = strncmp(p, "[workspace.members]", 19) == 0 ? 1 : 2; continue; }
+        if (sec == 2) continue;
         if (strncmp(p, name, nl) != 0) continue; p += nl; while (*p == ' ' || *p == '\t') p++;
         if (*p != '=') continue; p++; while (*p == ' ' || *p == '\t') p++;
         if (*p != '"') continue; p++; char *e = strchr(p, '"'); if (!e) continue;
@@ -1570,6 +1572,77 @@ V m_Channel_close(V h) { ts_init(); chan_of(h, "Channel.close")->closed = 1; ret
 V m_Channel_len(V h) { ts_init(); return zv_int(chan_of(h, "Channel.len")->n); }
 V m_Channel_isClosed(V h) { ts_init(); return zv_bool(chan_of(h, "Channel.isClosed")->closed); }
 
+/* ───────── Współprogramy (rdzeń) pod Task/Channel w Z# (runtime/z/task.zsharp) ─────────
+ * Model asymetryczny: Raw.coNew tworzy współprogram (własny stos C + własny stos aren ZAMM), Raw.coResume(id) wchodzi do niego ze stosu głównego,
+ * a Raw.coYield() (z wnętrza) albo koniec funkcji oddaje sterowanie wznawiającemu. Cała polityka (stany, kolejka gotowych, czasomierze, kanały,
+ * zakleszczenia) jest w Z#; tu zostaje wyłącznie przełączanie kontekstu wraz ze stanem ZAMM i obsługi wyjątków (jak ts_save/ts_load wyżej). */
+typedef struct ZCo {
+    int64_t id; int done; ucontext_t ctx; char *stk; size_t stk_sz;
+    ZmArena *ar; uint32_t cap, depth, tgt; ZsHandler *h; V cur_exc; int64_t line;
+    V fn, args, result, exc; struct ZCo *resumer;
+} ZCo;
+static ZCo **g_co; static int64_t g_nco, g_cocap; static ZCo g_co_main, *g_co_cur;
+static void co_init(void) {
+    if (g_co_cur) return;
+    if (!zm_inited) zm_init();
+    g_cocap = 16; g_co = calloc((size_t)g_cocap, sizeof *g_co); if (!g_co) zm_oom();
+    g_co_main.id = 0; g_co[0] = &g_co_main; g_nco = 1; g_co_cur = &g_co_main;
+}
+static void co_save(ZCo *t) { t->ar = zm_ar; t->cap = zm_cap; t->depth = zs_depth; t->tgt = zm_tgt; t->h = zs_h; t->cur_exc = zs_cur_exc; t->line = zs_line; }
+static void co_load(ZCo *t) { zm_ar = t->ar; zm_cap = t->cap; zs_depth = t->depth; zm_tgt = t->tgt; zs_h = t->h; zs_cur_exc = t->cur_exc; zs_line = t->line; }
+static ZCo *co_of(V h, const char *f) {
+    if (h.tag != ZS_INT || h.u.i < 1 || h.u.i >= g_nco) zs_die("%s: zły numer współprogramu", f);
+    return g_co[h.u.i];
+}
+static void co_entry(void) {
+    ZCo *t = g_co_cur; ZsHandler h; volatile int ok = 0;
+    zs_try_push(&h);
+    if (setjmp(h.jb) == 0) { V r = g_callfn(t->fn, t->args); t->result = ts_persist(r); ok = 1; zs_h = h.prev; }
+    else { t->exc = ts_persist(zs_cur_exc); }
+    t->done = ok ? 1 : 2;
+    ZCo *to = t->resumer; co_save(t); g_co_cur = to; co_load(to); swapcontext(&t->ctx, &to->ctx); abort();
+}
+V m_Raw_coNew(V fn, V args) {
+    co_init();
+    if (!g_callfn) zs_die("Task.spawn: brak dyspozytora wywołań (program nie używa wartości wywoływalnych)");
+    ZCo *t = calloc(1, sizeof *t); if (!t) zm_oom();
+    if (g_nco == g_cocap) { g_cocap *= 2; g_co = realloc(g_co, (size_t)g_cocap * sizeof *g_co); if (!g_co) zm_oom(); }
+    t->id = g_nco; g_co[g_nco++] = t;
+    t->fn = ts_persist(fn); t->args = ts_persist(args);
+    t->stk_sz = TS_STACK; t->stk = mmap(NULL, t->stk_sz, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_STACK, -1, 0);
+    if (t->stk == MAP_FAILED) zs_die("Task.spawn: brak pamięci na stos zadania");
+    t->cap = 64; t->ar = calloc(t->cap, sizeof *t->ar); if (!t->ar) zm_oom();
+    getcontext(&t->ctx); t->ctx.uc_stack.ss_sp = t->stk; t->ctx.uc_stack.ss_size = t->stk_sz; t->ctx.uc_link = NULL;
+    makecontext(&t->ctx, co_entry, 0);
+    return zv_int(t->id);
+}
+/* wchodzi do współprogramu; wraca przy yield (0), po zakończeniu (1) albo po wyjątku (2) */
+V m_Raw_coResume(V id) {
+    co_init(); ZCo *t = co_of(id, "Raw.coResume");
+    if (t->done) return zv_int(t->done);
+    if (g_co_cur != &g_co_main) zs_die("Raw.coResume: wznawiać wolno tylko ze stosu głównego");
+    ZCo *from = g_co_cur; t->resumer = from; co_save(from); g_co_cur = t; co_load(t);
+    swapcontext(&from->ctx, &t->ctx);
+    return zv_int(t->done);
+}
+V m_Raw_coYield(void) {
+    co_init(); ZCo *me = g_co_cur; if (me == &g_co_main) zs_die("Raw.coYield: brak współprogramu do oddania sterowania");
+    ZCo *to = me->resumer; co_save(me); g_co_cur = to; co_load(to);
+    swapcontext(&me->ctx, &to->ctx);
+    return zv_null();
+}
+V m_Raw_coCur(void) { co_init(); return zv_int(g_co_cur->id); }
+V m_Raw_coResult(V id) { co_init(); return co_of(id, "Raw.coResult")->result; }
+V m_Raw_coExc(V id) { co_init(); return co_of(id, "Raw.coExc")->exc; }
+V m_Raw_coFree(V id) {
+    co_init(); ZCo *t = co_of(id, "Raw.coFree");
+    if (t->done && t != g_co_cur && t->stk) {
+        for (uint32_t d = 1; d < t->cap; d++) if (t->ar[d].chunks || t->ar[d].large) zm_release(&t->ar[d]);
+        munmap(t->stk, t->stk_sz); t->stk = NULL; free(t->ar); t->ar = NULL;
+    }
+    return zv_null();
+}
+
 /* ───────── TLS (klient): libssl ładowane przez dlopen (bez nagłówków OpenSSL), weryfikacja łańcucha i nazwy hosta ───────── */
 #include <dlfcn.h>
 static struct {
@@ -1715,6 +1788,51 @@ V m_Raw_getStr(V a, V n) {   /* napis z n bajtów spod adresu; n < 0 = do pierws
     const char *p = raw_ptr(a, "Raw.getStr", 1); int64_t m = need_i(n, "Raw.getStr", 2);
     if (m < 0) m = (int64_t)strlen(p);
     return zv_strn(p, m);
+}
+/* Raw.tag(v) / Raw.payload(v) / Raw.val(tag, bits): wnętrze wartości V = {tag, słowo danych} dla runtime'u pisanego w Z#
+   (układ ZStr/ZArr/ZExc/ZFn/ZObj czyta się potem przez Raw.load64 spod adresu z payload; Raw.val składa V z powrotem) */
+V m_Raw_tag(V v) { return zv_int(v.tag); }
+V m_Raw_payload(V v) { return zv_int(v.u.i); }
+/* Raw.gcAlloc(n): pamięć z areny ZAMM bieżącej ramki (jak gc_alloc_scan), wyzerowana; skanowana przez promocję, gdy wskazuje ją wartość złożona z Raw.val */
+V m_Raw_gcAlloc(V n) {
+    int64_t m = need_i(n, "Raw.gcAlloc", 1); if (m < 0 || m > (1 << 20)) zs_die("Raw.gcAlloc: zły rozmiar");
+    void *p = gc_alloc_scan((size_t)(m ? m : 1)); memset(p, 0, (size_t)(m ? m : 1)); return zv_int((int64_t)(intptr_t)p);
+}
+/* Raw.raise(v): zs_raise (wyjątek lub obiekt Throwable) — dla throw/getMessage przepisanych na Z# (runtime/z/value.zsharp) */
+V m_Raw_raise(V x) { zs_raise(x); }
+/* Raw.stat(i): liczniki areny ZAMM dla System.gcStats w Z#: 0 allocated, 1 freed, 2 live, 3 heap, 4 peak, 5 promoted, 6 frames, 7 depth */
+V m_Raw_stat(V i) {
+    switch (need_i(i, "Raw.stat", 1)) {
+        case 0: return zv_int((int64_t)zm_b_alloc);  case 1: return zv_int((int64_t)zm_b_rel);   case 2: return zv_int((int64_t)zm_live);
+        case 3: return zv_int((int64_t)(zm_top * ZM_PAGE)); case 4: return zv_int((int64_t)zm_peak); case 5: return zv_int((int64_t)zm_b_prom);
+        case 6: return zv_int((int64_t)zm_n_frames); case 7: return zv_int((int64_t)zs_depth);
+        default: return zv_null();
+    }
+}
+/* Raw.pin(v): kopiuje wartość do areny trwałej (poziom 0), jak ts_persist; Raw.gget(i)/Raw.gset(i, v): 16 trwałych slotów-korzeni
+   (gset przypina wartość) — stan globalny runtime'u w Z# (zs_sget/zs_sset, tablice zadań i kanałów) */
+static V g_roots[16];
+V m_Raw_pin(V v) {
+    if (v.tag >= ZS_STR) { if (v.tag == ZS_OBJ) v.u.p = obj_canon(v.u.p); if (zm_level(v.u.p) > 0) v = zm_prom(v, 0); }
+    return v;
+}
+V m_Raw_gget(V i) { int64_t k = need_i(i, "Raw.gget", 1); if (k < 0 || k > 15) zs_die("Raw.gget: slot 0..15"); return g_roots[k]; }
+V m_Raw_gset(V i, V v) { int64_t k = need_i(i, "Raw.gset", 1); if (k < 0 || k > 15) zs_die("Raw.gset: slot 0..15"); g_roots[k] = m_Raw_pin(v); return v; }
+/* FFI dla runtime'u w Z#: Raw.dlopen(nazwa) → uchwyt (0 = brak), Raw.dlsym(uchwyt, nazwa) → adres (0 = brak),
+   Raw.call(adres, a1..a6) → wynik całkowity (rejestr zwrotny; dla funkcji zwracających int starsze 32 bity są nieokreślone) — TLS przez libssl w Z# */
+V m_Raw_dlopen(V n) { ZStr *s = need_s(n, "Raw.dlopen", 1); return zv_int((int64_t)(intptr_t)dlopen(s->d, RTLD_NOW | RTLD_GLOBAL)); }
+V m_Raw_dlsym(V h, V n) { ZStr *s = need_s(n, "Raw.dlsym", 2); void *p = dlsym((void *)(intptr_t)need_i(h, "Raw.dlsym", 1), s->d); return zv_int((int64_t)(intptr_t)p); }
+V m_Raw_call(V f, V a1, V a2, V a3, V a4, V a5, V a6) {
+    typedef int64_t (*F6)(int64_t, int64_t, int64_t, int64_t, int64_t, int64_t);
+    F6 fn = (F6)(intptr_t)need_i(f, "Raw.call", 1); if (!fn) zs_die("Raw.call: pusty adres funkcji");
+    return zv_int(fn(need_i(a1, "Raw.call", 2), need_i(a2, "Raw.call", 3), need_i(a3, "Raw.call", 4), need_i(a4, "Raw.call", 5), need_i(a5, "Raw.call", 6), need_i(a6, "Raw.call", 7)));
+}
+/* Raw.find(tablica, klucz): pozycja klucza (po normalizacji jak w indeksowaniu) albo -1; używa indeksu haszującego tablicy (O(1) dla n > 8) */
+V m_Raw_find(V a, V k) { ZArr *x = need_a(a, "Raw.find", 1); return zv_int(arr_find(x, norm_key(k))); }
+V m_Raw_val(V t, V bits) {
+    int64_t tg = need_i(t, "Raw.val", 1), b = need_i(bits, "Raw.val", 2);
+    if (tg < ZS_NULL || tg > ZS_FN) zs_die("Raw.val: nieznany tag %lld", (long long)tg);
+    V v; memset(&v, 0, sizeof v); v.tag = tg; v.u.i = b; return v;
 }
 V m_Raw_syscall(V nr, V a1, V a2, V a3, V a4, V a5, V a6) {
     int64_t n = need_i(nr, "Raw.syscall", 1), a = need_i(a1, "Raw.syscall", 2), b = need_i(a2, "Raw.syscall", 3), c = need_i(a3, "Raw.syscall", 4),
