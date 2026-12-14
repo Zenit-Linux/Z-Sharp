@@ -1,4 +1,4 @@
-# Status Z# 0.2.0 (po sesji „współbieżność, Unicode, TLS, LLVM 21”)
+# Status Z# 0.3.0 (po sesji „runtime 85%, kolekcje preludium, naprawy”)
 
 Legenda: ✅ działa i jest testowane · 🟡 częściowo · ❌ brak. Platforma weryfikacji: Linux x86-64, LLVM 21.1.8.
 
@@ -6,7 +6,7 @@ Legenda: ✅ działa i jest testowane · 🟡 częściowo · ❌ brak. Platforma
 
 | Komponent | Wersja | | Element | Stan |
 |---|---|---|---|---|
-| Z# / zsi / zzc | 0.2.0 | | edycje (`edition`) | 🟡 napisane, niezweryfikowane toolchainem (patrz CHANGELOG) |
+| Z# | 0.3.0 | | zsi / zzc | 0.2.0 | | edycje (`edition`) | 🟡 napisane, niezweryfikowane toolchainem (patrz CHANGELOG) |
 | zsc / zst | 0.1.0 | | cechy + `@when` | 🟡 jw. |
 | Z# Tools | 0.0.1 | | skrypt `.build` | 🟡 jw. |
 | | | | `Std.Sh` POSIX | 🟡 jw.; test `tests/std/sh_posix` |
