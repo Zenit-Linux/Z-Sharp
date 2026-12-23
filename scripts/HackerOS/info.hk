@@ -1,0 +1,27 @@
+[metadata]
+-> name    => z-sharp
+-> version => 0.2.0
+-> authors => HackerOS Team
+-> license => see upstream
+-> tags    => "language"
+-> bins.z# => "bin/z#"
+-> bins.zsc => "bin/zsc"
+-> bins.zzc => "bin/zzc"
+-> bins.zsi => "bin/zsi"
+-> bins.zst => "bin/zst"
+
+[description]
+-> summary => Z# (Z-Sharp): z#, zsc, zzc, zsi, zst
+
+[specs]
+-> arch => x86_64
+
+[sandbox]
+-> disabled => true
+
+[recipe]
+-> asset.a => "https://github.com/Zenit-Linux/Z-Sharp/releases/download/v0.2/zsharp 1b56012c02a675533ec649ea7f25a5eab0a8951436c6896549d97b303536ab90 bin/z#"
+-> asset.b => "https://github.com/Zenit-Linux/zsc/releases/download/v0.0.1/zsc 12803cf499c1d748989091652e2c3239ba674f866028c708616aeb20d75a5d00 bin/zsc"
+-> asset.c => "https://github.com/Zenit-Linux/zzc/releases/download/v0.1/zzc eea4dea2c48a87b69f1da5c92e875c5fdd2a91752557664060e28c2675a8fca5 bin/zzc"
+-> asset.d => "https://github.com/Zenit-Linux/zsi/releases/download/v0.1/zsi f315bb676cff00e18a05a8cb7b88f2fcee9d3a0ac32f7d9b971eb557f99b5ae8 bin/zsi"
+-> asset.e => "https://github.com/Zenit-Linux/zst/releases/download/v0.0.1/zst 9a6a7f9cb9d17651e2012e96b95c1cf6dad0233b74cb50addc31e8a1829c8985 bin/zst"
