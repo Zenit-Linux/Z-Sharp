@@ -2,8 +2,8 @@
 -> name    => z-sharp
 -> version => 0.2.0
 -> authors => HackerOS Team
--> license => see upstream
--> tags    => "language"
+-> license => GPL-3.0
+-> tags    => "language, z#, compiler"
 -> bins.z# => "bin/z#"
 -> bins.zsc => "bin/zsc"
 -> bins.zzc => "bin/zzc"
@@ -12,6 +12,7 @@
 
 [description]
 -> summary => Z# (Z-Sharp): z#, zsc, zzc, zsi, zst
+-> long    => Narzędzia języka Z#: z#, zsc, zzc, zsi i zst z wydań projektów Zenit-Linux.
 
 [specs]
 -> arch => x86_64
