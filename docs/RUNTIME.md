@@ -70,7 +70,8 @@ a emitery (C i LLVM) dają funkcjom użytkownika pierwszeństwo przed wbudowanym
 
 | `ZS_RT` | Zachowanie |
 |---|---|
-| nieustawione / `c` | domyślnie: wbudowane z `runtime/native/zs_rt.c` |
+| nieustawione / `z` | **domyślnie**: funkcje z `prelude.ported()`, moduły z `prelude.portedModules()`, operator `.`/`.=`, `echo` i zamiana na tekst pochodzą z Z# |
+| `c` | wbudowane z `runtime/native/zs_rt.c` (tryb referencyjny do testów parytetu; `tests/rt_ops_parity`, `rt_rawz_parity` wymagają `z`) |
 | `z` | funkcje z `prelude.ported()` pochodzą z Z#, a wywołania modułów z `prelude.portedModules()` (`System.pid`, `File.read`, `Directory.list`…) są podmieniane przez `module_pass` (`lib/link.zsharp`) na `zsm_<Moduł>_<nazwa>` z `runtime/z/sys.zsharp` (zależności `zs_*` doklejane automatycznie; prefiks `zs_` jest zarezerwowany) |
 
 `tests/rt_parity.zsharp` (wbudowane) i `tests/rt_sys_parity.zsharp` (System/File/Directory) muszą dać ten sam wynik (`.out`) w obu trybach; CI (`check.yml`, zadanie `rt-parity`) uruchamia go w
@@ -143,3 +144,94 @@ Do zrobienia (kolejność wg zależności; nic z tej listy nie jest jeszcze zaim
 9. `@when(os = "...")` ([FEATURES.md](FEATURES.md)) — warianty platformowe (numery syscalli, offsety `stat`) bez preprocesora; dziś oznaczone jako niezweryfikowane.
 
 Zob. także [BOOTSTRAP.md](BOOTSTRAP.md) i [MEMORY.md](MEMORY.md).
+
+## Sesja: operatory wartości i prymitywy `Raw` w Z# (`runtime/ops.zsharp`, `runtime/rawz.zsharp`)
+
+Wersje komponentów bez zmian. Zweryfikowane prawdziwym kompilatorem (`zzc` zbudowany ze źródeł z archiwum, ziarno: wydana binarka `zzc`; gcc 13.3), nie tylko modelem.
+
+**Nowe intrinsiki `Raw`** (C: `m_Raw_addw/subw/mulw/shru`; tabela arności w `lib/ir.zsharp`, deklaracje w `zs_native.h`, inwentarz `PORT.md`): arytmetyka modulo 2^64 i przesunięcie logiczne.
+Odblokowują to, co wcześniej było niemożliwe w Z# (`*` i `+` sprawdzają przepełnienie): haszowanie kluczy i arytmetykę z kontrolą przepełnienia.
+
+**`runtime/ops.zsharp`** — odpowiedniki wewnętrznych funkcji C (prefiks `zs_ops_`): `zv_truthy`, `zv_ident`, `zv_eq`, `zv_cmp`, `key_eq`, `norm_key`, `hash_key` (FNV-1a 64 i miksowanie liczb, wartości zgodne z referencją w Pythonie),
+`zv_add` (także suma tablic), `zv_sub`, `zv_mul`, `zv_div`, `zv_mod`, `zv_bitand/or/xor`, `zv_shl`, `zv_shr`, `zv_bitnot`, `zv_neg`, `zv_pow`. Wyniki i komunikaty błędów są porównywane z operatorami natywnymi
+(`tests/rt_ops_parity.zsharp`, ~5 tys. par). Różnice świadome: `MIN / -1` i `MIN % -1` w C kończą się SIGFPE (UB), wersja Z# zwraca poprawny wynik/zgłasza przepełnienie; `zv_pow` dla wyników float używa `Math.pow` (zgodny z C do 1e-15 względnie).
+Nie przepisano: `zv_concat`/`to_text`/`text_into`/`fmt_float` (formatowanie), tablic (`arr_*`), ZAMM (`zm_*`), wyjątków (`zs_raise`, `zs_reraise`), `zs_init`, `echo`.
+
+**`runtime/rawz.zsharp`** — 9 prymitywów `Raw` wyrażonych przez pozostałe (`zs_raw_load16/load32/load32s/store16/store32/copy/fill/putStr/getStr`), status `both` w `PORT.md`;
+`tests/rt_rawz_parity.zsharp` (w tym `copy` z nakładaniem się obszarów w obie strony i komunikaty błędów). Zostaje 35 prymitywów w C: `alloc free load8 load64 loadf store8 store64 storef bits fromBits tag payload val gcAlloc raise stat pin find gget gset
+coNew coResume coYield coCur coResult coExc coFree dlopen dlsym call syscall addw subw mulw shru` — każdy wymaga albo instrukcji maszynowej/ABI, albo dostępu do wnętrza wartości, albo przełączania stosów.
+
+**Dostęp z programów:** `lib/prelude.zsharp` (`internalNames()`, tylko tryb `ZS_RT=z`) udostępnia `zs_ops_*` i `zs_raw_*`; testy uruchamiać z `ZS_RT=z`. Emitery nadal wołają `zv_*` i `m_Raw_*` z C — podmiana to osobny krok
+(zmiana w `emit_c`/`emit_llvm`; `zsc` nadal nieprzetestowany: brak LLVM 21).
+`lib/embedded.zsharp` zregenerowany (`scripts/gen-embedded-rt.zsharp`); generator czyta `runtime/z/`, więc w archiwum, gdzie pliki leżą w `runtime/`, uruchamiano go na kopii z `runtime/z/`.
+
+## Sesja 3: domyślnie Z#, formatowanie w Z# (`runtime/text.zsharp`)
+
+- **Tryb domyślny to `z`** (`prelude.mode()`, `emit_c`: `ZS_RT` nieustawione = Z#; `ZS_RT=c` = natywny C). Kompilator zbudowany w trybie Z# wytwarza kod C identyczny bajt w bajt z kompilatorem zbudowanym w trybie C;
+  pełna seria testów (`rt_*_parity`, `runtime_test`, `basics`, `conformance`) przechodzi w trybie domyślnym; budowa `zzc` trwa ok. 35 s zamiast ok. 22 s (kod Z# zamiast C).
+- **`runtime/text.zsharp`**: `zs_ops_text` (odpowiednik `text_into`/`dump_into`/`to_text`: null, bool, int, float przez `zs_fmt_float`, napisy i zrzut napisów, tablice, obiekty, wyjątki, funkcje), `zs_ops_concat`, `zs_ops_itoa`, `zs_ops_dump_str`.
+  `value_rw` (`lib/link.zsharp`) w trybie `z` podmienia operator `.`, `$zmienna .= ...` i argumenty `echo` na wywołania tych funkcji — więc `echo`/konkatenacja floatów, tablic i obiektów nie idą już przez `fmt_float`/`text_into` z C.
+  W tym pliku nie wolno używać `.`, `.=` ani `echo` (rekurencja po podmianie). `Raw.gcAlloc` alokuje w arenie bieżącej ramki — adres nie może wracać z funkcji pomocniczej (błąd znaleziony i naprawiony w tej sesji).
+  Test: `tests/rt_text_parity.zsharp` (identyczny wynik w `c` i `z`).
+- Nadal w C (używane przez kod C: wyjątki, `join`, zapis plików, gniazda itd.): `text_into`, `fmt_float`, `dump_str`, `to_text`, `zv_concat`.
+
+## Sesja 4: intrinsiki `Raw` w `emit_c` (`zi_*`)
+
+20 prymitywów `Raw` (`tag payload val load8/16/32/32s/64/f store8/16/32/64/f bits fromBits addw subw mulw shru`) `emit_c` wstawia jako funkcje inline z `runtime/include/zs_native.h` (`zi_*`) zamiast wywołań `m_Raw_*` z `zs_rt.c`.
+Zachowanie i komunikaty błędów są identyczne (ścieżki błędów: `zi_slow_*` w `zs_rt.c`; `tests/rt_raw_intrinsics`). `emit_llvm` nadal woła `m_Raw_*` (bez LLVM nie sprawdzone), więc funkcje w C zostają.
+Pomiar prostej pętli (5 mln iteracji): bez różnicy w czasie, bo dominują operatory `zv_*` — intrinsiki są warunkiem wstępnym podmiany operatorów na `zs_ops_*`.
+(Ten akapit o operatorach jest nieaktualny — zob. „Sesja 5”.)
+
+## Sesja 5: operatory przez Z# (szybka ścieżka inline + wolna ścieżka w Z#), LLVM, narzędzia
+
+- **Operatory w trybie `z`** (`emit_c`: `zbin/zun/zcmp/zeq`): `+ - * / % & | ^ << >> == != === !== < > <= >=`, `-`, `~`, `++`/`--` — szybka ścieżka inline (`zi_f_*` w `zs_native.h`: int, float, bool, napisy),
+  a przy braku pokrycia (przepełnienie, dzielenie przez zero, tablice, typy mieszane, błędy) wywołanie `f_zs_ops_*` z `runtime/ops.zsharp` (funkcje doklejane zawsze: `prelude.opsNames()` + parametr `$force` w `prelude_pass`).
+  Wnętrze `zs_ops_*` używa `zv_*` z C (inaczej rekurencja). Funkcje `zs_*` są emitowane z `L()` wyłączonym (`#define L(n) ((void)0)`), więc błędy z wolnej ścieżki niosą linię wołającego.
+  Testy: `tests/rt_ops_line_parity` (4 881 wyników i komunikatów błędów identycznych w `c` i `z`), `tests/rt_ops_lines.sh` (linie nieobsłużonych wyjątków, 12 przypadków).
+  `INT64_MIN / -1` i `% -1` w C = SIGFPE; w Z# poprawnie (wynik/przepełnienie). Pomiar (fib + pętle int/float + tablica): c 0,47 s, z (przed) 0,47 s, z (teraz) 0,33 s.
+- **Duże napisy:** limit `Raw.gcAlloc` podniesiony z 1 MiB do 4 GiB (poprzednio konkatenacja w Z# padała na napisach > 1 MiB; wychodziło to w `zsc`). Test: `tests/rt_bigstr`.
+- **`emit_llvm`**: intrinsiki `Raw` inline (`tag payload val load*/store* bits fromBits addw subw mulw shru`) i szybkie ścieżki int dla `+ - * < > <= >= === !==` (wolna ścieżka = wywołanie z C, więc komunikaty bez zmian). Zweryfikowane `zsc` z LLVM 18 (`ZS_ALLOW_OLD_LLVM=1`): wszystkie testy `rt_*`, `basics`, `runtime_test`, `conformance` (26/26). Benchmark: 0,51 → 0,38 s.
+- **`zsi` i `zst` linkują w trybie `c`** (`src/main.zsharp`: `ZS_RT=c` na czas `link.link`, potem przywracane): interpreter drzewa i transpilator nie obsługują kodu runtime'u opartego na `Raw.*`. `zst`: wyniki identyczne z baseline; `zsi`: 19 ok / 1 błąd (`toml`; w oryginale 18 ok / 2 błędy).
+- **`extern` o nazwie wbudowanej funkcji** (np. `strlen` z libc) zastępuje wersję z prelude (`prelude_pass` pomija nazwy z `:Extern`).
+- **`lib/interp_rt.zsharp`**: `Raw.addw/subw/mulw/shru` w interpreterze.
+- Luki w środowisku testowym (jak w oryginale): brak `tests/run_conformance.sh` w archiwum (kroki „konformancja” w `zst`/`zzc`/`zsc`), brak `rustc`/`php`, LLVM 18 zamiast 21 (krok „odmowa dla LLVM 18” nie ma sensu z `ZS_ALLOW_OLD_LLVM=1`).
+- **Dane Unicode w C wyłączone w trybie domyślnym**: `zs_rt.c` ma `#ifndef ZS_NO_UCD` wokół `#include "zs_unicode.inc"` i funkcji zależnych od tablic (`uc_map`..`b_lower`, `m_Ucd_upper`..`m_Ucd_version`);
+  `zzc` kompiluje runtime z `-DZS_NO_UCD`, gdy `ZS_RT` != `c` (obiekt runtime 293 KB → 190 KB). Tryb `ZS_RT=c` nadal ma Unicode w C (`zs_unicode.inc` zostaje w repozytorium). Testy: `rt_ucd_parity`, `rt_string_parity`, `rt_value_parity` w obu trybach.
+  `zsc` kompiluje runtime bez tej flagi (Unicode w C zostaje) — nie zmieniane.
+- **Nie ruszone** (wymagają zmian w emiterach/ZAMM): wyjątki (`zv_exc_new`, `zs_raise`/`zs_reraise`), podstawowe operacje tablicowe (`zv_index`, `zv_set`, `zv_append`, `arr_*`), ZAMM (`zm_*`), alokator (`Raw.alloc/free`).
+- **Prawdziwość wartości (`if`, `while`, `for`, `!`, `&&`, `||`, `?:`)** w trybie `z`: makro `zi_truthy` (`zs_native.h`) — null/bool/int inline, reszta (float, napisy, tablice, obiekty) w `zs_ops_truthy` (Z#). W programach testowych ~420 wywołań `zv_truthy` z C zastąpionych; pomiar (fib + pętle + tablica): 0,33 s → 0,25 s.
+  Uwaga implementacyjna: nazwa funkcji jest wstawiana w miejscach emisji (`$this->tf`), a NIE przez zamianę tekstu w gotowym C — taka zamiana zmieniała też literały napisów w kompilowanych programach (zepsuło to `emit_llvm` w `zsc`).
+
+## Sesja 6: konstruktory, wyjątki, bateria pamięci
+
+- **Konstruktory wartości jako makra inline** (`zs_native.h`: `zv_int/zv_float/zv_null/zv_bool` → `zi_mk_*`) w kodzie wygenerowanym; `zs_rt.c` definiuje `ZS_RT_IMPL` i zachowuje wersje zewnętrzne (używa ich backend LLVM). Pomiar: 0,25 s → 0,15 s.
+- **Konstruktor wyjątku w Z#** (`zs_ops_exc_new` w `ops.zsharp`; `emit_c.excNew`): w trybie `z` `new Error/Exception` alokuje `ZExc` przez `Raw.gcAlloc(32)` (układ: `kind:int32`, `msg` = tag + słowo danych od +8, `line` od +24); linię ustawia `zs_raise`.
+  W C zostaje `zv_exc_new` (używane przez `zs_die` i zadania). `setjmp`/`longjmp` (`zs_raise`, `zs_reraise`) nadal w C.
+- **Bateria pamięci**: `tests/rt_stress` (duże tablice, copy-on-write, zagnieżdżenie, klucze mieszane, napisy, obiekty, domknięcia, wyjątki w pętli, rekurencja, sortowanie; wynik identyczny w `c` i `z`).
+  Cała seria (`rt_*`, `basics`, `runtime_test`, `conformance`) przechodzi pod **ASan + UBSan** w trybie domyślnym:
+  `zzc -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer test.zsharp -o t && ASAN_OPTIONS=detect_leaks=0 ./t`.
+- **Błąd znaleziony przez UBSan i naprawiony:** `arr_put` przepełniał `int64_t` (`k.u.i + 1`) przy kluczu `INT64_MAX` (UB); teraz saturuje (`a->next`).
+- **Nie przeniesione do Z#** (po ocenie): tablice (`zv_index/set/append/arr_*` — gorące ścieżki, spięte z areną), ZAMM (`zm_*`), alokator `Raw.alloc/free` (wskaźniki z `calloc` krążą też poza Z# — własny alokator nie odróżniłby cudzych wskaźników przy `free`).
+
+## Sesja 7: weryfikacja na LLVM 21, `emit_llvm`, `zst`
+
+- **LLVM 21.1.8** (conda-forge) + nowy `scripts/build-zsllvm.sh` (opisany w `docs/LLVM_API.md`, brakował w archiwum) → `runtime/llvm/build/libzsllvm.so`. Zbudowane i przetestowane: backend LLVM-C API, `zsc jit`, ścieżka narzędziowa. Błąd w `zsllvm.c` naprawiony:
+  `LLVMOrcThreadSafeContextGetContext` nie istnieje w LLVM-C 21 (niejawna deklaracja ucinała wskaźnik) — kontekst tworzony jest teraz przez `LLVMContextCreate` + `LLVMOrcCreateNewThreadSafeContextFromLLVMContext`.
+- **`emit_llvm`: analiza „pożyczania” argumentów** (jak w `emit_c`; `argRegsFor`, `borrowOf/Safe/Writes`): bez niej tryb Z# pod LLVM kopiował tablice przy każdym zapisie (test `regex`: 3,6 GB → 368 MB, jak GCC).
+- **Wyniki (LLVM 21, tryb domyślny):** rdzeń 27/27, konformancja `zsc` 26 ok / 0 błędów, `zzc` 26 ok / 0 błędów, zestaw `zsc` bez FAIL.
+- **`zst`: cel `c` usunięty** (natywne C robią `zzc` i `zsc`); zostają `js`, `php`, `rust`, `cpp`, `php-src`. `zst` linkuje w trybie `ZS_RT=c` (transpilator nie tłumaczy kodu runtime'u opartego na `Raw.*`). Zestaw `zst` zielony (pomijane: `php`, `rustc` — brak w środowisku).
+- **Testy:** `tests/run_conformance.sh` zastąpiony przez `tests/run_conformance.zsharp` (testy `zst`/`zsc` wołają teraz `zsi tests/run_conformance.zsharp ...`); `tests/std/toml.out` odświeżony (nieaktualny już w oryginale).
+- **Nie zrobione:** szybsza konkatenacja (rezerwa pojemności), inline akcesorów `foreach`, `echo`/wypisywanie wyjątku/`zs_init` w Z#, więcej szybkich ścieżek w `emit_llvm`.
+
+## Sesja 8: wydajność trybu Z#, wypisywanie wyjątków, `Raw.find`, `emit_llvm`
+
+- **`foreach`/indeksowanie inline** (`zs_native.h`: `struct ZArr` przeniesiony do nagłówka; `zi_array_len`, `zi_get_raw`, `zi_key_at`, `zi_index` — int-klucz w zakresie inline, reszta w `zv_index`). Makra aktywne poza `zs_rt.c` (`ZS_RT_IMPL`).
+- **`Raw.divs/mods`** (nowe intrinsiki: dzielenie i reszta z obcięciem; C `m_Raw_divs/mods`, inline `zi_divs/zi_mods`, tabela arności, `interp_rt`, `PORT.md`, `SPEC.md`) → `zs_ops_itoa` w Z# bez wolnych wywołań `zv_*`.
+- **Wnętrze `zs_ops_*`** używa teraz szybkich ścieżek inline z wolną ścieżką w **C** (w zwykłym kodzie wolna ścieżka jest w Z#); `zi_truthy_c` analogicznie.
+- **`napis . napis`**: szybka ścieżka w C (`zv_concat`), Z# (`zs_ops_concat`) dla pozostałych typów — wynik funkcji Z# był przy powrocie kopiowany jeszcze raz (promocja ramki). Stress test: 1,10 s → 0,87 s (C: ok. 0,7 s). Dopisywanie do napisu nadal O(n²) jak w C (napisy są niemutowalne i bez liczników odwołań, więc rezerwa pojemności nie jest bezpieczna).
+- **Nieobsłużony wyjątek w Z#**: `zs_ops_uncaught` (`text.zsharp`) formatuje komunikat i zapisuje go na stderr przez `Raw.syscall`; `zs_reraise` woła go przez `zs_uncaught_hook`, rejestrowany w `main` (`emit_c`, tryb z). Obiekty-wyjątki użytkownika wypisuje nadal C. `emit_llvm` hooka nie rejestruje. Test: `tests/rt_uncaught.sh` (stdout, stderr, kod wyjścia — c = z).
+- **`Raw.find` w Z#** (`zs_raw_find`, `rawz.zsharp`): skan liniowy do 8 elementów lub gdy indeks jeszcze nie istnieje, dalej sondowanie `ZArr.idx`. Test: `tests/rt_find_parity` (pozycje z indeksem zbudowanym przez C zgadzają się).
+  **Poprawka:** `zs_ops_hash_key` używał standardowej bazy FNV-1a (`0xcbf29ce484222325`), a `hash_key` w C ma bazę `1469598103934665603` — Z# dopasowane do C (wartości w `rt_ops_parity` przeliczone).
+- **`emit_llvm`**: ścieżki liczbowe inline dla `+ - * / % & | ^ << >> == != < > <= >=` (int z kontrolą przepełnienia, float i mieszane jako `double`, NaN jak w C), `truthy` (bool/int inline), `-`/`~`; wolne ścieżki, konstruktor wyjątku i `truthy` w Z# (poza `zs_ops_*`), funkcje `zs_*` bez `zs_line` (błędy niosą linię wołającego). Benchmark LLVM: 0,38 s → 0,345 s; `tests/rt_ops_lines.sh` i `tests/rt_uncaught.sh` przechodzą też z `ZZC=zsc`.
+- **Nie przeniesione:** `echo` (to cienka warstwa nad buforem stdio — cała logika konwersji jest już w Z#; własny bufor w Z# rozjechałby kolejność z innymi zapisami C), `zs_init`/`argv` (arena ZAMM musi istnieć przed pierwszym kodem Z#; `ZS_ARG0` ustawia launcher).
+- **Wyniki:** rdzeń 28/28 (z, LLVM 21), pod ASan/UBSan czysto, konformancja `zzc` i `zsc` po 26/0, zestawy `zst` i `zsi` bez FAIL.
