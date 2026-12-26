@@ -1,0 +1,353 @@
+func zs_ops_truthy($v) {
+    $t = Raw.tag($v);
+    if ($t === 0) { return false; }
+    if ($t === 1 || $t === 2) { return Raw.payload($v) !== 0; }
+    if ($t === 3) { return zs_ops_f($v) !== 0.0; }
+    if ($t === 4) {
+        $p = Raw.payload($v);
+        $n = Raw.load64($p);
+        return !($n === 0 || ($n === 1 && Raw.load8($p + 8) === 48));
+    }
+    if ($t === 5) { return Raw.load64(Raw.payload($v) + 8) > 0; }
+    return true;
+}
+
+func zs_ops_f($v) {
+    $m = Raw.alloc(8);
+    Raw.store64($m, Raw.payload($v));
+    $x = Raw.loadf($m);
+    Raw.free($m);
+    return $x;
+}
+
+# liczba (int/float) jako double
+func zs_ops_num($v) {
+    if (Raw.tag($v) === 2) { return Raw.payload($v) + 0.0; }
+    return zs_ops_f($v);
+}
+
+func zs_ops_isnum($v) { $t = Raw.tag($v); return $t === 2 || $t === 3; }
+
+# równość bajtowa dwóch napisów (obie wartości muszą być napisami)
+func zs_ops_str_eq($a, $b) {
+    $p = Raw.payload($a);
+    $q = Raw.payload($b);
+    $n = Raw.load64($p);
+    if ($n !== Raw.load64($q)) { return false; }
+    for ($i = 0; $i < $n; $i++) {
+        if (Raw.load8($p + 8 + $i) !== Raw.load8($q + 8 + $i)) { return false; }
+    }
+    return true;
+}
+
+# memcmp + długość: -1, 0, 1
+func zs_ops_str_cmp($a, $b) {
+    $p = Raw.payload($a);
+    $q = Raw.payload($b);
+    $la = Raw.load64($p);
+    $lb = Raw.load64($q);
+    $n = $la < $lb ? $la : $lb;
+    for ($i = 0; $i < $n; $i++) {
+        $x = Raw.load8($p + 8 + $i);
+        $y = Raw.load8($q + 8 + $i);
+        if ($x !== $y) { return $x < $y ? -1 : 1; }
+    }
+    if ($la === $lb) { return 0; }
+    return $la < $lb ? -1 : 1;
+}
+
+# klucze tablic: int albo napis; ten sam tag i ta sama zawartość
+func zs_ops_key_eq($a, $b) {
+    $t = Raw.tag($a);
+    if ($t !== Raw.tag($b)) { return false; }
+    if ($t === 2) { return Raw.payload($a) === Raw.payload($b); }
+    return zs_ops_str_eq($a, $b);
+}
+
+# element i-ty z bloku V (keys albo vals)
+func zs_ops_at($base, $i) {
+    $a = $base + $i * 16;
+    return Raw.val(Raw.load64($a), Raw.load64($a + 8));
+}
+
+# zv_ident (===): ten sam typ i identyczna zawartość; tablice porównywane element po elemencie (klucze i wartości), obiekty po egzemplarzu kanonicznym
+func zs_ops_ident($a, $b) {
+    $t = Raw.tag($a);
+    if ($t !== Raw.tag($b)) { return false; }
+    if ($t === 0) { return true; }
+    if ($t === 1 || $t === 2) { return Raw.payload($a) === Raw.payload($b); }
+    if ($t === 3) { return zs_ops_f($a) === zs_ops_f($b); }
+    if ($t === 4) { return zs_ops_str_eq($a, $b); }
+    if ($t === 5) {
+        $p = Raw.payload($a);
+        $q = Raw.payload($b);
+        if ($p === $q) { return true; }
+        $n = Raw.load64($p + 8);
+        if ($n !== Raw.load64($q + 8)) { return false; }
+        $ka = Raw.load64($p + 32);
+        $va = Raw.load64($p + 40);
+        $kb = Raw.load64($q + 32);
+        $vb = Raw.load64($q + 40);
+        for ($i = 0; $i < $n; $i++) {
+            if (!zs_ops_key_eq(zs_ops_at($ka, $i), zs_ops_at($kb, $i))) { return false; }
+            if (!zs_ops_ident(zs_ops_at($va, $i), zs_ops_at($vb, $i))) { return false; }
+        }
+        return true;
+    }
+    if ($t === 6) { return zs_canon(Raw.payload($a)) === zs_canon(Raw.payload($b)); }
+    return Raw.payload($a) === Raw.payload($b);
+}
+
+# zv_eq (==): liczby różnych typów porównywane jako double, reszta jak ===
+func zs_ops_eq($a, $b) {
+    if (zs_ops_isnum($a) && zs_ops_isnum($b) && Raw.tag($a) !== Raw.tag($b)) { return zs_ops_num($a) === zs_ops_num($b); }
+    return zs_ops_ident($a, $b);
+}
+
+# zv_cmp: -1, 0, 1; NaN daje 0 (jak w C: ani < ani >); typy nieporównywalne to Error
+func zs_ops_cmp($a, $b) {
+    $ta = Raw.tag($a);
+    $tb = Raw.tag($b);
+    if ($ta === 2 && $tb === 2) {
+        $x = Raw.payload($a);
+        $y = Raw.payload($b);
+        return $x < $y ? -1 : ($x > $y ? 1 : 0);
+    }
+    if (zs_ops_isnum($a) && zs_ops_isnum($b)) {
+        $x = zs_ops_num($a);
+        $y = zs_ops_num($b);
+        return $x < $y ? -1 : ($x > $y ? 1 : 0);
+    }
+    if ($ta === 4 && $tb === 4) { return zs_ops_str_cmp($a, $b); }
+    if ($ta === 1 && $tb === 1) {
+        $x = Raw.payload($a);
+        $y = Raw.payload($b);
+        return $x < $y ? -1 : ($x > $y ? 1 : 0);
+    }
+    throw new Error("nie można porównać " . zs_tn($a) . " z " . zs_tn($b));
+}
+
+# norm_key: bool -> int, float całkowity i skończony -> int, napis w kanonicznym zapisie dziesiętnym int64 -> int; reszta bez zmian
+# (kanoniczny: opcjonalny `-`, bez wiodących zer, bez `-0`, do 20 znaków, mieści się w int64). Inne typy to Error.
+func zs_ops_norm_key($k) {
+    $t = Raw.tag($k);
+    if ($t === 2) { return $k; }
+    if ($t === 1) { return Raw.payload($k); }
+    if ($t === 3) {
+        $f = zs_ops_f($k);
+        if ($f === zs_ops_floor($f) && $f > -9223372036854775808.0 && $f < 9223372036854775808.0) { return intval($f); }
+        return $k;
+    }
+    if ($t === 4) {
+        $p = Raw.payload($k);
+        $n = Raw.load64($p);
+        if ($n < 1 || $n > 20) { return $k; }
+        $i = 0;
+        $neg = false;
+        if (Raw.load8($p + 8) === 45) { $neg = true; $i = 1; }
+        if ($i >= $n) { return $k; }
+        $first = Raw.load8($p + 8 + $i);
+        if ($first === 48 && $n !== $i + 1) { return $k; }
+        if ($i === 1 && $first === 48) { return $k; }
+        for ($j = $i; $j < $n; $j++) {
+            $c = Raw.load8($p + 8 + $j);
+            if ($c < 48 || $c > 57) { return $k; }
+        }
+        $digits = $n - $i;
+        if ($digits > 19) { return $k; }
+        if ($digits === 19) {
+            $lim = $neg ? "9223372036854775808" : "9223372036854775807";
+            $cmp = 0;
+            for ($j = 0; $j < 19; $j++) {
+                $c = Raw.load8($p + 8 + $i + $j);
+                $d = ord(substr($lim, $j, 1));
+                if ($c !== $d) { $cmp = $c < $d ? -1 : 1; break; }
+            }
+            if ($cmp > 0) { return $k; }
+        }
+        # akumulacja w dziedzinie ujemnej: INT64_MIN mieści się, a wynik nigdy nie przepełnia (zakres sprawdzony wyżej)
+        $x = 0;
+        for ($j = $i; $j < $n; $j++) { $x = $x * 10 - (Raw.load8($p + 8 + $j) - 48); }
+        return $neg ? $x : -$x;
+    }
+    throw new Error("niepoprawny klucz tablicy typu " . zs_tn($k));
+}
+
+# podłoga double bez libm: dla |x| >= 2^52 wartość jest już całkowita
+func zs_ops_floor($x) {
+    if ($x >= 4503599627370496.0 || $x <= -4503599627370496.0) { return $x; }
+    $i = intval($x);
+    $r = $i + 0.0;
+    if ($r > $x) { $r = $r - 1.0; }
+    return $r;
+}
+
+# ───────── haszowanie kluczy (hash_key z C): FNV-1a 64 (baza 1469598103934665603 jak w C) dla napisów, miksowanie (murmur3 fmix64, część) dla liczb; wynik to uint64 zapisany jako int64 ─────────
+func zs_ops_hash_key($k) {
+    if (Raw.tag($k) === 2) {
+        $x = Raw.payload($k);
+        $x = $x ^ Raw.shru($x, 33);
+        $x = Raw.mulw($x, -49064778989728563);
+        return $x ^ Raw.shru($x, 33);
+    }
+    $p = Raw.payload($k);
+    $n = Raw.load64($p);
+    $h = 1469598103934665603;   # tak jak hash_key w zs_rt.c (to NIE jest standardowa baza FNV-1a 64)
+    for ($i = 0; $i < $n; $i++) {
+        $h = $h ^ Raw.load8($p + 8 + $i);
+        $h = Raw.mulw($h, 1099511628211);
+    }
+    return $h;
+}
+
+# ───────── arytmetyka (zv_add, zv_sub, ...) ─────────
+func zs_ops_bad($op, $a, $b) { throw new Error("operacja " . $op . " niedostępna dla " . zs_tn($a) . " i " . zs_tn($b)); }
+
+func zs_ops_ovf() { throw new Error("przepełnienie liczby całkowitej"); }
+
+func zs_ops_add($a, $b) {
+    $ta = Raw.tag($a);
+    $tb = Raw.tag($b);
+    if ($ta === 2 && $tb === 2) {
+        $x = Raw.payload($a);
+        $y = Raw.payload($b);
+        $r = Raw.addw($x, $y);
+        if ((($x ^ $r) & ($y ^ $r)) < 0) { zs_ops_ovf(); }
+        return $r;
+    }
+    if (zs_ops_isnum($a) && zs_ops_isnum($b)) { return zs_ops_num($a) + zs_ops_num($b); }
+    if ($ta === 5 && $tb === 5) {
+        $r = $a;
+        foreach ($b as $k => $v) { if (!has_key($r, $k)) { $r[$k] = $v; } }
+        return $r;
+    }
+    zs_ops_bad("Add", $a, $b);
+}
+
+func zs_ops_sub($a, $b) {
+    $ta = Raw.tag($a);
+    $tb = Raw.tag($b);
+    if ($ta === 2 && $tb === 2) {
+        $x = Raw.payload($a);
+        $y = Raw.payload($b);
+        $r = Raw.subw($x, $y);
+        if ((($x ^ $y) & ($x ^ $r)) < 0) { zs_ops_ovf(); }
+        return $r;
+    }
+    if (zs_ops_isnum($a) && zs_ops_isnum($b)) { return zs_ops_num($a) - zs_ops_num($b); }
+    zs_ops_bad("Sub", $a, $b);
+}
+
+func zs_ops_imin() { return -9223372036854775807 - 1; }
+
+func zs_ops_mul($a, $b) {
+    $ta = Raw.tag($a);
+    $tb = Raw.tag($b);
+    if ($ta === 2 && $tb === 2) {
+        $x = Raw.payload($a);
+        $y = Raw.payload($b);
+        if ($x === 0 || $y === 0) { return 0; }
+        $r = Raw.mulw($x, $y);
+        if ($y === -1) { if ($x === zs_ops_imin()) { zs_ops_ovf(); } return $r; }
+        if ($r / $y !== $x) { zs_ops_ovf(); }
+        return $r;
+    }
+    if (zs_ops_isnum($a) && zs_ops_isnum($b)) { return zs_ops_num($a) * zs_ops_num($b); }
+    zs_ops_bad("Mul", $a, $b);
+}
+
+func zs_ops_div($a, $b) {
+    if (!(zs_ops_isnum($a) && zs_ops_isnum($b))) { zs_ops_bad("Div", $a, $b); }
+    if (zs_ops_num($b) === 0.0) { throw new Error("dzielenie przez zero"); }
+    if (Raw.tag($a) === 2 && Raw.tag($b) === 2) {
+        $x = Raw.payload($a);
+        $y = Raw.payload($b);
+        if ($y === -1) { return zs_ops_neg($a); }
+        if ($x % $y === 0) { return $x / $y; }
+    }
+    return zs_ops_num($a) / zs_ops_num($b);
+}
+
+func zs_ops_mod($a, $b) {
+    if (Raw.tag($a) === 2 && Raw.tag($b) === 2) {
+        $y = Raw.payload($b);
+        if ($y === 0) { throw new Error("modulo przez zero"); }
+        if ($y === -1) { return 0; }
+        return Raw.payload($a) % $y;
+    }
+    zs_ops_bad("Mod", $a, $b);
+}
+
+func zs_ops_pow2($n) { $r = 1; for ($i = 0; $i < $n; $i++) { $r = Raw.addw($r, $r); } return $r; }
+
+func zs_ops_bitop($op, $a, $b) {
+    if (Raw.tag($a) !== 2 || Raw.tag($b) !== 2) { zs_ops_bad($op, $a, $b); }
+    $x = Raw.payload($a);
+    $y = Raw.payload($b);
+    if ($op === "BitAnd") { return $x & $y; }
+    if ($op === "BitOr") { return $x | $y; }
+    if ($op === "BitXor") { return $x ^ $y; }
+    $n = $y & 63;
+    if ($op === "Shl") { return Raw.mulw($x, zs_ops_pow2($n)); }
+    if ($x >= 0) { return Raw.shru($x, $n); }
+    return Raw.subw(-1, Raw.shru(Raw.subw(-1, $x), $n));
+}
+
+func zs_ops_bitnot($a) {
+    if (Raw.tag($a) === 2) { return Raw.subw(-1, Raw.payload($a)); }
+    throw new Error("operator jednoargumentowy BitNot niedostępny dla " . zs_tn($a));
+}
+
+func zs_ops_neg($a) {
+    $t = Raw.tag($a);
+    if ($t === 2) {
+        $x = Raw.payload($a);
+        if ($x === zs_ops_imin()) { zs_ops_ovf(); }
+        return Raw.subw(0, $x);
+    }
+    if ($t === 3) { return Raw.fromBits(Raw.payload($a) ^ zs_ops_imin()); }
+    throw new Error("operator jednoargumentowy Neg niedostępny dla " . zs_tn($a));
+}
+
+# potęga: int ** int (wykładnik >= 0) szybkim potęgowaniem; przy przepełnieniu float przez Math.pow; reszta jako float
+func zs_ops_pow($a, $b) {
+    if (Raw.tag($a) === 2 && Raw.tag($b) === 2 && Raw.payload($b) >= 0) {
+        $r = 1;
+        $base = Raw.payload($a);
+        $e = Raw.payload($b);
+        $ovf = false;
+        while ($e > 0) {
+            if (($e & 1) === 1) {
+                try { $r = zs_ops_mul($r, $base); } catch (Error $x) { $ovf = true; break; }
+            }
+            $e = $e >> 1;
+            if ($e > 0) {
+                try { $base = zs_ops_mul($base, $base); } catch (Error $x) { $ovf = true; break; }
+            }
+        }
+        if (!$ovf) { return $r; }
+        return Math.pow(Raw.payload($a) + 0.0, Raw.payload($b) + 0.0);
+    }
+    if (zs_ops_isnum($a) && zs_ops_isnum($b)) { return Math.pow(zs_ops_num($a), zs_ops_num($b)); }
+    zs_ops_bad("Pow", $a, $b);
+}
+
+# ───────── nazwy wołane z kodu emitowanego przez emit_c w trybie z (wolna ścieżka operatorów) ─────────
+func zs_ops_band($a, $b) { return zs_ops_bitop("BitAnd", $a, $b); }
+func zs_ops_bor($a, $b) { return zs_ops_bitop("BitOr", $a, $b); }
+func zs_ops_bxor($a, $b) { return zs_ops_bitop("BitXor", $a, $b); }
+func zs_ops_shl($a, $b) { return zs_ops_bitop("Shl", $a, $b); }
+func zs_ops_shr($a, $b) { return zs_ops_bitop("Shr", $a, $b); }
+func zs_ops_lt($a, $b) { return zs_ops_cmp($a, $b) < 0; }
+func zs_ops_gt($a, $b) { return zs_ops_cmp($a, $b) > 0; }
+func zs_ops_le($a, $b) { return zs_ops_cmp($a, $b) <= 0; }
+func zs_ops_ge($a, $b) { return zs_ops_cmp($a, $b) >= 0; }
+
+# konstruktor wyjątku (zv_exc_new z C): struct ZExc = [kind:int32][pad][msg: tag, słowo danych][line:int64], 32 bajty; line ustawia zs_raise
+func zs_ops_exc_new($kind, $msg) {
+    $h = Raw.gcAlloc(32);
+    Raw.store32($h, $kind);
+    Raw.store64($h + 8, Raw.tag($msg));
+    Raw.store64($h + 16, Raw.payload($msg));
+    return Raw.val(7, $h);
+}
