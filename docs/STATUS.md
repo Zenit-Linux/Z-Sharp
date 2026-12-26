@@ -84,7 +84,7 @@ Natywny `zsc` (C, bez interpretera w kompilatorze) kompiluje sam siebie do punkt
 Dalej: własny TLS dla `Std.Net`, VM/JIT (M6), domknięcia w zst js, pełne tablice Unicode.
 
 ## Aktualizacja: extern i składnia w narzędziach natywnych
-- `extern "lib" { func f(int $a, string $s): int; }` — **zzc, zsc, zsi** (C i LLVM) oraz **zst** (cele c, cpp, rust). Typy: `int/bool` → `int64_t`, `float` → `double`, `string` → `const char *` (`null` ↔ `NULL`), wynik także `void`; `...$x` = variadic. `extern "m";` dodaje `-lm`. Cele **js/php** nie mają dostępu do libc — `extern` daje tam jawny błąd `E0101`.
+- `extern "lib" { func f(int $a, string $s): int; }` — **zzc, zsc, zsi** (C i LLVM) oraz **zst** (cele cpp, rust). Typy: `int/bool` → `int64_t`, `float` → `double`, `string` → `const char *` (`null` ↔ `NULL`), wynik także `void`; `...$x` = variadic. `extern "m";` dodaje `-lm`. Cele **js/php** nie mają dostępu do libc — `extern` daje tam jawny błąd `E0101`.
 - `using R as $v { }` (wywołuje `close()` jeśli klasa je ma), `await $x` (synchronicznie, jak stage0) i zagnieżdżone `func` działają we wszystkich backendach (`lib/syntaxlit.zsharp`).
 - Test różnicowy (interpreter stage0 vs zzc, zsc, zst c/cpp/rust/js) szerokiego programu: klasy, interfejsy, abstract, static, const, instanceof, domknięcia, match, switch, wyjątki, operatory, variadic, argumenty nazwane — identyczne wyjścia.
 - Nadal poza zakresem (propozycje API w SPEC, nie składnia): `Task`, współbieżność, `File.open`, `Process.start`, `HttpServer`, `Desktop`.
