@@ -1,5 +1,6 @@
 namespace emit_llvm;
 
+import Workspace.parser;
 import Workspace.ir;
 import Workspace.regions;
 
@@ -12,6 +13,8 @@ import Workspace.regions;
 ##
 class LlEmitter {
     public $ir;
+    public $borrowOn;   # jak w emit_c: argumenty tylko do odczytu bez zv_dup (tryb z albo ZS_BORROW=1)
+    public $borrowCache;
     public $code;       # linie bieżącej funkcji (ciało)
     public $allocas;    # linie alloca (blok entry)
     public $globals;    # definicje globalne
@@ -29,6 +32,9 @@ class LlEmitter {
     public $tries;
     public $hid;
     public $curFunc;
+    public $zmode = false;   # ZS_RT != c: wolne ścieżki operatorów, konstruktor wyjątku i truthy w Z# (zs_ops_*)
+    public $zops = false;    # false wewnątrz zs_ops_* (tam wolna ścieżka = C, inaczej rekurencja)
+    public $noLine = false;  # funkcje zs_*: bez ustawiania zs_line (błędy niosą linię wołającego)
     public $term;       # czy bieżący blok jest zakończony
     public $vol;        # "volatile " w funkcjach z try
     public $known;      # zmienne zadeklarowane w bieżącej funkcji (odczyt innej = błąd w czasie wykonania)
@@ -36,6 +42,8 @@ class LlEmitter {
 
     public func __construct($ir) {
         $this->ir = $ir;
+        $this->borrowOn = System.env("ZS_RT") !== "c" || System.env("ZS_BORROW") === "1";
+        $this->borrowCache = [];
         $this->code = [];
         $this->allocas = [];
         $this->globals = [];
@@ -53,6 +61,8 @@ class LlEmitter {
         $this->fnCounts = [];
         $this->hid = 0;
         $this->curFunc = "";
+        $this->zmode = System.env("ZS_RT") !== "c";
+        $this->zops = $this->zmode;
         $this->term = false;
         $this->vol = "";
         $this->slotN = 0;
@@ -152,10 +162,47 @@ class LlEmitter {
     func nullv() { return $this->mkv(0, "0"); }
 
     func truthy($v) {
-        $c = $this->rt("zv_truthy", "i32", [["V", $v]]);
+        # bool/int inline (tag 1/2), reszta (null, float, napisy, tablice, obiekty): Z# (zs_ops_truthy) albo C wewnątrz zs_ops_*
+        $t = $this->fTag($v);
+        $x = $this->r();
+        $this->line($x . " = sub i64 " . $t . ", 1");
+        $fast = $this->r();
+        $this->line($fast . " = icmp ule i64 " . $x . ", 1");
+        $lf = $this->newLabel("tf");
+        $ls = $this->newLabel("ts");
+        $lj = $this->newLabel("tj");
+        $this->terminate("br i1 " . $fast . ", label %" . $lf . ", label %" . $ls);
+        $this->label($lf);
+        $r1 = $this->r();
+        $this->line($r1 . " = icmp ne i64 " . $this->fBits($v) . ", 0");
+        $this->terminate("br label %" . $lj);
+        $this->label($ls);
+        $r2 = $this->r();
+        if ($this->zops) {
+            $sv = $this->vcall("f_zs_ops_truthy", [$v]);
+            $this->line($r2 . " = icmp ne i64 " . $this->fBits($sv) . ", 0");
+        } else {
+            $c = $this->rt("zv_truthy", "i32", [["V", $v]]);
+            $this->line($r2 . " = icmp ne i32 " . $c . ", 0");
+        }
+        $this->terminate("br label %" . $lj);
+        $this->label($lj);
         $b = $this->r();
-        $this->line($b . " = icmp ne i32 " . $c . ", 0");
+        $this->line($b . " = phi i1 [ " . $r1 . ", %" . $lf . " ], [ " . $r2 . ", %" . $ls . " ]");
         return $b;
+    }
+
+    func excNew($kind, $msg) {
+        if ($this->zmode) { return $this->vcall("f_zs_ops_exc_new", [$this->mkv(2, $kind), $msg]); }
+        return $this->rt("zv_exc_new", "V", [["i32", $kind], ["V", $msg]]);
+    }
+
+    # nazwa wolnej ścieżki operatora: Z# (f_zs_ops_*) w zwykłym kodzie, C (zv_*) wewnątrz zs_ops_*
+    func slowFn($c) {
+        if (!$this->zops) { return $c; }
+        $m = ["zv_add" => "add", "zv_sub" => "sub", "zv_mul" => "mul", "zv_div" => "div", "zv_mod" => "mod", "zv_pow" => "pow", "zv_bitand" => "band", "zv_bitor" => "bor",
+              "zv_bitxor" => "bxor", "zv_shl" => "shl", "zv_shr" => "shr", "zv_neg" => "neg", "zv_bitnot" => "bitnot"];
+        return has_key($m, $c) ? "f_zs_ops_" . $m[$c] : $c;
     }
 
     func boolOf($i1) {
@@ -192,9 +239,311 @@ class LlEmitter {
         return $this->isLval($e) ? $this->vcall("zv_dup", [$x]) : $x;
     }
 
+
+    # ── szybkie ścieżki inline (odpowiednik zi_* z emit_c): gdy nie obejmują przypadku, wołana jest wersja z runtime (komunikaty błędów bez zmian) ──
+    func fTag($v) { $x = $this->r(); $this->line($x . " = extractvalue { i64, i64 } " . $v . ", 0"); return $x; }
+    func fBits($v) { $x = $this->r(); $this->line($x . " = extractvalue { i64, i64 } " . $v . ", 1"); return $x; }
+    func fIs($v, $t) { $x = $this->fTag($v); $c = $this->r(); $this->line($c . " = icmp eq i64 " . $x . ", " . $t); return $c; }
+    func fAnd($a, $b) { $c = $this->r(); $this->line($c . " = and i1 " . $a . ", " . $b); return $c; }
+    func fMk($tag, $bits) { return $this->mkv($tag, $bits); }
+    func fPtrOk($v) {
+        $p = $this->fBits($v);
+        $c = $this->r();
+        $this->line($c . " = icmp uge i64 " . $p . ", 4096");
+        return $this->fAnd($this->fIs($v, 2), $c);
+    }
+
+    # cond ? <szybka ścieżka: emituje wołający między fastBegin a fastEnd> : slow
+    func fastBegin($cond) {
+        $f = ["sl" => $this->slot(), "lf" => $this->newLabel("fp"), "ls" => $this->newLabel("sp"), "lj" => $this->newLabel("jn")];
+        $this->terminate("br i1 " . $cond . ", label %" . $f["lf"] . ", label %" . $f["ls"]);
+        $this->label($f["lf"]);
+        return $f;
+    }
+
+    func fastEnd($f, $res, $slowFn, $slowArgs) {
+        $this->storeTo($f["sl"], $res);
+        $this->terminate("br label %" . $f["lj"]);
+        $this->label($f["ls"]);
+        $s = $this->vcall($slowFn, $slowArgs);
+        $this->storeTo($f["sl"], $s);
+        $this->terminate("br label %" . $f["lj"]);
+        $this->label($f["lj"]);
+        return $this->loadFrom($f["sl"]);
+    }
+
+    # liczby (tag 2 albo 3): double z int (sitofp) lub z bitów float (bitcast)
+    func fNum($v) {
+        $t = $this->fTag($v);
+        $x = $this->r();
+        $this->line($x . " = sub i64 " . $t . ", 2");
+        $c = $this->r();
+        $this->line($c . " = icmp ule i64 " . $x . ", 1");
+        return $c;
+    }
+
+    func fDouble($v) {
+        $t = $this->fTag($v);
+        $b = $this->fBits($v);
+        $isf = $this->r();
+        $this->line($isf . " = icmp eq i64 " . $t . ", 3");
+        $bc = $this->r();
+        $this->line($bc . " = bitcast i64 " . $b . " to double");
+        $sp = $this->r();
+        $this->line($sp . " = sitofp i64 " . $b . " to double");
+        $d = $this->r();
+        $this->line($d . " = select i1 " . $isf . ", double " . $bc . ", double " . $sp);
+        return $d;
+    }
+
+    func fFloatV($d) {
+        $b = $this->r();
+        $this->line($b . " = bitcast double " . $d . " to i64");
+        return $this->fMk(3, $b);
+    }
+
+    # + - * na liczbach: int/int z kontrolą przepełnienia, w pozostałych kombinacjach liczbowych double; reszta: wolna ścieżka
+    func numArith($intr, $fop, $fn, $a, $b) {
+        $f = $this->fastBegin($this->fAnd($this->fNum($a), $this->fNum($b)));
+        $bi = $this->fAnd($this->fIs($a, 2), $this->fIs($b, 2));
+        $li = $this->newLabel("ni");
+        $lfl = $this->newLabel("nf");
+        $this->terminate("br i1 " . $bi . ", label %" . $li . ", label %" . $lfl);
+        $this->label($li);
+        $p = $this->r();
+        $this->line($p . " = call { i64, i1 } @llvm." . $intr . ".with.overflow.i64(i64 " . $this->fBits($a) . ", i64 " . $this->fBits($b) . ")");
+        $v = $this->r();
+        $o = $this->r();
+        $this->line($v . " = extractvalue { i64, i1 } " . $p . ", 0");
+        $this->line($o . " = extractvalue { i64, i1 } " . $p . ", 1");
+        $lo = $this->newLabel("no");
+        $this->terminate("br i1 " . $o . ", label %" . $f["ls"] . ", label %" . $lo);
+        $this->label($lo);
+        $this->storeTo($f["sl"], $this->fMk(2, $v));
+        $this->terminate("br label %" . $f["lj"]);
+        $this->label($lfl);
+        $r = $this->r();
+        $this->line($r . " = " . $fop . " double " . $this->fDouble($a) . ", " . $this->fDouble($b));
+        $this->storeTo($f["sl"], $this->fFloatV($r));
+        $this->terminate("br label %" . $f["lj"]);
+        $this->label($f["ls"]);
+        $sv = $this->vcall($this->slowFn($fn), [$a, $b]);
+        $this->storeTo($f["sl"], $sv);
+        $this->terminate("br label %" . $f["lj"]);
+        $this->label($f["lj"]);
+        return $this->loadFrom($f["sl"]);
+    }
+
+    # dzielenie: float/mieszane przy dzielniku != 0.0; int/int osobno (intDivMod) — reszta w wolnej ścieżce
+    func numDiv($a, $b) {
+        $nb = $this->r();
+        $this->line($nb . " = fcmp one double " . $this->fDouble($b) . ", 0.0");
+        $bi = $this->fAnd($this->fIs($a, 2), $this->fIs($b, 2));
+        $nbi = $this->r();
+        $this->line($nbi . " = xor i1 " . $bi . ", true");
+        $cond = $this->fAnd($this->fAnd($this->fNum($a), $this->fNum($b)), $this->fAnd($nb, $nbi));
+        $f = $this->fastBegin($cond);
+        $r = $this->r();
+        $this->line($r . " = fdiv double " . $this->fDouble($a) . ", " . $this->fDouble($b));
+        $this->storeTo($f["sl"], $this->fFloatV($r));
+        $this->terminate("br label %" . $f["lj"]);
+        $this->label($f["ls"]);
+        $sv = $this->intDivMod(true, $a, $b);
+        $this->storeTo($f["sl"], $sv);
+        $this->terminate("br label %" . $f["lj"]);
+        $this->label($f["lj"]);
+        return $this->loadFrom($f["sl"]);
+    }
+
+    # porównania liczb (int/float/mieszane): int/int icmp, w pozostałych double (NaN jak w C: cmp = 0)
+    func numCmp($ipred, $fpred, $slowOp, $a, $b) {
+        $f = $this->fastBegin($this->fAnd($this->fNum($a), $this->fNum($b)));
+        $bi = $this->fAnd($this->fIs($a, 2), $this->fIs($b, 2));
+        $ci = $this->r();
+        $this->line($ci . " = icmp " . $ipred . " i64 " . $this->fBits($a) . ", " . $this->fBits($b));
+        $cf = $this->r();
+        $this->line($cf . " = fcmp " . $fpred . " double " . $this->fDouble($a) . ", " . $this->fDouble($b));
+        $c = $this->r();
+        $this->line($c . " = select i1 " . $bi . ", i1 " . $ci . ", i1 " . $cf);
+        $this->storeTo($f["sl"], $this->boolOf($c));
+        $this->terminate("br label %" . $f["lj"]);
+        $this->label($f["ls"]);
+        $this->storeTo($f["sl"], $this->binopSlow($slowOp, $a, $b));
+        $this->terminate("br label %" . $f["lj"]);
+        $this->label($f["lj"]);
+        return $this->loadFrom($f["sl"]);
+    }
+
+    func intArith($intr, $fn, $a, $b) {
+        $f = $this->fastBegin($this->fAnd($this->fIs($a, 2), $this->fIs($b, 2)));
+        $x = $this->fBits($a);
+        $y = $this->fBits($b);
+        $p = $this->r();
+        $this->line($p . " = call { i64, i1 } @llvm." . $intr . ".with.overflow.i64(i64 " . $x . ", i64 " . $y . ")");
+        $v = $this->r();
+        $o = $this->r();
+        $this->line($v . " = extractvalue { i64, i1 } " . $p . ", 0");
+        $this->line($o . " = extractvalue { i64, i1 } " . $p . ", 1");
+        $lo = $this->newLabel("fo");
+        $this->terminate("br i1 " . $o . ", label %" . $f["ls"] . ", label %" . $lo);
+        $this->label($lo);
+        return $this->fastEnd($f, $this->fMk(2, $v), $this->slowFn($fn), [$a, $b]);
+    }
+
+    func unaryFast($kind, $x) {
+        $cond = $this->fIs($x, 2);
+        if ($kind === "neg") {
+            $bits0 = $this->fBits($x);
+            $nm = $this->r();
+            $this->line($nm . " = icmp ne i64 " . $bits0 . ", -9223372036854775808");
+            $cond = $this->fAnd($cond, $nm);
+        }
+        $g = $this->fastBegin($cond);
+        $b = $this->fBits($x);
+        $r = $this->r();
+        $this->line($r . " = " . ($kind === "neg" ? "sub i64 0, " . $b : "xor i64 " . $b . ", -1"));
+        return $this->fastEnd($g, $this->fMk(2, $r), $this->slowFn($kind === "neg" ? "zv_neg" : "zv_bitnot"), [$x]);
+    }
+
+    # Div/Mod: int/int przy dzielniku różnym od 0 i -1 (Div: tylko dzielenie bez reszty, reszta przypadków w wolnej ścieżce)
+    func intDivMod($isDiv, $a, $b) {
+        $y = $this->fBits($b);
+        $n0 = $this->r();
+        $n1 = $this->r();
+        $this->line($n0 . " = icmp ne i64 " . $y . ", 0");
+        $this->line($n1 . " = icmp ne i64 " . $y . ", -1");
+        $f = $this->fastBegin($this->fAnd($this->fAnd($this->fIs($a, 2), $this->fIs($b, 2)), $this->fAnd($n0, $n1)));
+        $x = $this->fBits($a);
+        $rem = $this->r();
+        $this->line($rem . " = srem i64 " . $x . ", " . $y);
+        if ($isDiv) {
+            $z = $this->r();
+            $this->line($z . " = icmp eq i64 " . $rem . ", 0");
+            $lo = $this->newLabel("dq");
+            $this->terminate("br i1 " . $z . ", label %" . $lo . ", label %" . $f["ls"]);
+            $this->label($lo);
+            $q = $this->r();
+            $this->line($q . " = sdiv i64 " . $x . ", " . $y);
+            return $this->fastEnd($f, $this->fMk(2, $q), $this->slowFn($isDiv ? "zv_div" : "zv_mod"), [$a, $b]);
+        }
+        return $this->fastEnd($f, $this->fMk(2, $rem), $this->slowFn("zv_mod"), [$a, $b]);
+    }
+
+    func intBit($op, $a, $b) {
+        $f = $this->fastBegin($this->fAnd($this->fIs($a, 2), $this->fIs($b, 2)));
+        $x = $this->fBits($a);
+        $y = $this->fBits($b);
+        $r = $this->r();
+        if ($op === "BitAnd") { $this->line($r . " = and i64 " . $x . ", " . $y); }
+        else if ($op === "BitOr") { $this->line($r . " = or i64 " . $x . ", " . $y); }
+        else if ($op === "BitXor") { $this->line($r . " = xor i64 " . $x . ", " . $y); }
+        else {
+            $m = $this->r();
+            $this->line($m . " = and i64 " . $y . ", 63");
+            $this->line($r . " = " . ($op === "Shl" ? "shl" : "ashr") . " i64 " . $x . ", " . $m);
+        }
+        $slow = ["BitAnd" => "zv_bitand", "BitOr" => "zv_bitor", "BitXor" => "zv_bitxor", "Shl" => "zv_shl", "Shr" => "zv_shr"][$op];
+        return $this->fastEnd($f, $this->fMk(2, $r), $this->slowFn($slow), [$a, $b]);
+    }
+
+    func intCmp($pred, $slowOp, $a, $b) {
+        $f = $this->fastBegin($this->fAnd($this->fIs($a, 2), $this->fIs($b, 2)));
+        $c = $this->r();
+        $this->line($c . " = icmp " . $pred . " i64 " . $this->fBits($a) . ", " . $this->fBits($b));
+        $res = $this->boolOf($c);
+        $this->storeTo($f["sl"], $res);
+        $this->terminate("br label %" . $f["lj"]);
+        $this->label($f["ls"]);
+        $s = $this->binopSlow($slowOp, $a, $b);
+        $this->storeTo($f["sl"], $s);
+        $this->terminate("br label %" . $f["lj"]);
+        $this->label($f["lj"]);
+        return $this->loadFrom($f["sl"]);
+    }
+
+    func rawFast($f, $a) {
+        $n = count($a);
+        if ($f === "tag" && $n === 1) { return $this->fMk(2, $this->fTag($a[0])); }
+        if ($f === "payload" && $n === 1) { return $this->fMk(2, $this->fBits($a[0])); }
+        $loads = ["load8" => ["i8", "zext"], "load16" => ["i16", "zext"], "load32" => ["i32", "zext"], "load32s" => ["i32", "sext"], "load64" => ["i64", ""], "loadf" => ["i64", ""]];
+        if (has_key($loads, $f) && $n === 1) {
+            $g = $this->fastBegin($this->fPtrOk($a[0]));
+            $ptr = $this->r();
+            $this->line($ptr . " = inttoptr i64 " . $this->fBits($a[0]) . " to ptr");
+            $ty = $loads[$f][0];
+            $v = $this->r();
+            $this->line($v . " = load " . $ty . ", ptr " . $ptr . ", align 1");
+            $w = $v;
+            if ($loads[$f][1] !== "") { $w = $this->r(); $this->line($w . " = " . $loads[$f][1] . " " . $ty . " " . $v . " to i64"); }
+            return $this->fastEnd($g, $this->fMk($f === "loadf" ? 3 : 2, $w), "m_Raw_" . $f, $a);
+        }
+        $stores = ["store8" => "i8", "store16" => "i16", "store32" => "i32", "store64" => "i64", "storef" => "i64"];
+        if (has_key($stores, $f) && $n === 2) {
+            $g = $this->fastBegin($this->fAnd($this->fPtrOk($a[0]), $this->fIs($a[1], $f === "storef" ? 3 : 2)));
+            $ptr = $this->r();
+            $this->line($ptr . " = inttoptr i64 " . $this->fBits($a[0]) . " to ptr");
+            $v = $this->fBits($a[1]);
+            $ty = $stores[$f];
+            if ($ty !== "i64") { $t = $this->r(); $this->line($t . " = trunc i64 " . $v . " to " . $ty); $v = $t; }
+            $this->line("store " . $ty . " " . $v . ", ptr " . $ptr . ", align 1");
+            return $this->fastEnd($g, $this->nullv(), "m_Raw_" . $f, $a);
+        }
+        if ($f === "bits" && $n === 1) { $g = $this->fastBegin($this->fIs($a[0], 3)); return $this->fastEnd($g, $this->fMk(2, $this->fBits($a[0])), "m_Raw_bits", $a); }
+        if ($f === "fromBits" && $n === 1) { $g = $this->fastBegin($this->fIs($a[0], 2)); return $this->fastEnd($g, $this->fMk(3, $this->fBits($a[0])), "m_Raw_fromBits", $a); }
+        $w = ["addw" => "add", "subw" => "sub", "mulw" => "mul", "shru" => "lshr"];
+        if (has_key($w, $f) && $n === 2) {
+            $g = $this->fastBegin($this->fAnd($this->fIs($a[0], 2), $this->fIs($a[1], 2)));
+            $y = $this->fBits($a[1]);
+            if ($f === "shru") { $m = $this->r(); $this->line($m . " = and i64 " . $y . ", 63"); $y = $m; }
+            $r = $this->r();
+            $this->line($r . " = " . $w[$f] . " i64 " . $this->fBits($a[0]) . ", " . $y);
+            return $this->fastEnd($g, $this->fMk(2, $r), "m_Raw_" . $f, $a);
+        }
+        if ($f === "val" && $n === 2) {
+            $t = $this->fBits($a[0]);
+            $ok = $this->r();
+            $this->line($ok . " = icmp ule i64 " . $t . ", 8");
+            $g = $this->fastBegin($this->fAnd($this->fAnd($this->fIs($a[0], 2), $this->fIs($a[1], 2)), $ok));
+            $r1 = $this->r();
+            $r2 = $this->r();
+            $this->line($r1 . " = insertvalue { i64, i64 } undef, i64 " . $this->fBits($a[0]) . ", 0");
+            $this->line($r2 . " = insertvalue { i64, i64 } " . $r1 . ", i64 " . $this->fBits($a[1]) . ", 1");
+            return $this->fastEnd($g, $r2, "m_Raw_val", $a);
+        }
+        return null;
+    }
+
     func binop($op, $a, $b) {
+        if ($op === "Add") { return $this->numArith("sadd", "fadd", "zv_add", $a, $b); }
+        if ($op === "Sub") { return $this->numArith("ssub", "fsub", "zv_sub", $a, $b); }
+        if ($op === "Mul") { return $this->numArith("smul", "fmul", "zv_mul", $a, $b); }
+        if ($op === "Lt") { return $this->numCmp("slt", "olt", "Lt", $a, $b); }
+        if ($op === "Gt") { return $this->numCmp("sgt", "ogt", "Gt", $a, $b); }
+        if ($op === "Le") { return $this->numCmp("sle", "ule", "Le", $a, $b); }
+        if ($op === "Ge") { return $this->numCmp("sge", "uge", "Ge", $a, $b); }
+        if ($op === "Div") { return $this->numDiv($a, $b); }
+        if ($op === "Mod") { return $this->intDivMod(false, $a, $b); }
+        if ($op === "BitAnd" || $op === "BitOr" || $op === "BitXor" || $op === "Shl" || $op === "Shr") { return $this->intBit($op, $a, $b); }
+        if ($op === "Eq") { return $this->numCmp("eq", "oeq", "Eq", $a, $b); }
+        if ($op === "NotEq") { return $this->numCmp("ne", "une", "NotEq", $a, $b); }
+        if ($op === "Identical") { return $this->intCmp("eq", "Identical", $a, $b); }
+        if ($op === "NotIdentical") { return $this->intCmp("ne", "NotIdentical", $a, $b); }
+        return $this->binopSlow($op, $a, $b);
+    }
+
+    func binopSlow($op, $a, $b) {
         $m = ["Add" => "zv_add", "Sub" => "zv_sub", "Mul" => "zv_mul", "Div" => "zv_div", "Mod" => "zv_mod", "Pow" => "zv_pow", "Concat" => "zv_concat", "BitAnd" => "zv_bitand", "BitOr" => "zv_bitor", "BitXor" => "zv_bitxor", "Shl" => "zv_shl", "Shr" => "zv_shr"];
-        if (has_key($m, $op)) { return $this->vcall($m[$op], [$a, $b]); }
+        if (has_key($m, $op)) { return $this->vcall($this->slowFn($m[$op]), [$a, $b]); }
+        if ($this->zops && in_array($op, ["Eq", "NotEq", "Identical", "NotIdentical", "Lt", "Gt", "Le", "Ge"])) {
+            $z = ["Eq" => "eq", "NotEq" => "eq", "Identical" => "ident", "NotIdentical" => "ident", "Lt" => "lt", "Gt" => "gt", "Le" => "le", "Ge" => "ge"][$op];
+            $sv = $this->vcall("f_zs_ops_" . $z, [$a, $b]);
+            if ($op === "NotEq" || $op === "NotIdentical") {
+                $p = $this->r();
+                $this->line($p . " = icmp eq i64 " . $this->fBits($sv) . ", 0");
+                return $this->boolOf($p);
+            }
+            return $sv;
+        }
         if ($op === "Eq" || $op === "NotEq" || $op === "Identical" || $op === "NotIdentical") {
             $fn = ($op === "Eq" || $op === "NotEq") ? "zv_eq" : "zv_ident";
             $c = $this->rt($fn, "i32", [["V", $a], ["V", $b]]);
@@ -348,6 +697,113 @@ class LlEmitter {
         return $v;
     }
 
+    # ── „pożyczanie” argumentów (ZS_RT=z albo ZS_BORROW=1; domyślnie wyłączone) ──
+    # Wywołanie funkcji Z# dupuje argumenty-zmienne (rc++), a rc nigdy nie maleje, więc po wywołaniu `count($t)` każdy zapis do `$t` kopiuje
+    # tablicę (kwadratowe zużycie pamięci). Parametr, którego funkcja nigdy nie zapisuje i nie przekazuje dalej bez dupa, można oddać
+    # bez zv_dup: zachowuje się wtedy jak zmienna lokalna wołającego. Bezpieczne miejsca użycia: baza/klucz indeksu, argument wywołania
+    # (wywoływany sam dupuje albo jest wbudowaną), podmiot foreach, prawa strona przypisania i return (val dupuje), porównania i operatory logiczne.
+    # Niebezpieczne: zapis (`$p[..] =`, `$p[] =`, op=, ++/--) oraz każde przekazanie dalej BEZ dupa (?:, ??, element tablicy, new, throw).
+    # Funkcje zs_obj_set/zs_obj_put ręcznie kompensują rc przy założeniu dupa argumentu, więc nie pożyczają.
+    func borrowRoot($t) {
+        while ($t[0] === ":Index") { $t = $t[2]; }
+        return $t[0] === ":Var" ? $t[2] : null;
+    }
+
+    func borrowSlot($c, $p) {
+        if (is_array($c) && parser.isNode($c) && $c[0] === ":Var") { return true; }
+        return $this->borrowSafe($c, $p);
+    }
+
+    func borrowSafe($x, $p) {
+        if (!is_array($x)) { return true; }
+        if (!parser.isNode($x)) {
+            foreach ($x as $c) { if (!$this->borrowSafe($c, $p)) { return false; } }
+            return true;
+        }
+        $k = $x[0];
+        if ($k === ":Var") { return $x[2] !== $p; }
+        if ($k === ":Index") { return $this->borrowSlot($x[2], $p) && ($x[3] === null || $this->borrowSlot($x[3], $p)); }
+        if ($k === ":Call") {
+            if (!$this->borrowSafe($x[2], $p)) { return false; }
+            foreach ($x[3] as $a) {
+                if (!is_array($a)) { continue; }
+                if (!($a[4] ?? false) ? !$this->borrowSlot($a[3], $p) : !$this->borrowSafe($a[3], $p)) { return false; }
+            }
+            return true;
+        }
+        if ($k === ":Assign") {
+            $t = $x[2];
+            if ($t[0] === ":Var") { return $this->borrowSlot($x[3], $p); }
+            if ($this->borrowRoot($t) === $p) { return false; }
+            return $this->borrowSafe($t, $p) && $this->borrowSlot($x[3], $p);
+        }
+        if ($k === ":AssignOp") { return $this->borrowRoot($x[3]) !== $p && $this->borrowSafe($x[3], $p) && $this->borrowSafe($x[4], $p); }
+        if ($k === ":IncDec") { return $this->borrowRoot($x[2]) !== $p && $this->borrowSafe($x[2], $p); }
+        if ($k === ":Return") { return $x[2] === null || $this->borrowSlot($x[2], $p); }
+        if ($k === ":Foreach") {
+            if (!$this->borrowSlot($x[2], $p)) { return false; }
+            for ($i = 3; $i < count($x); $i++) { if (!$this->borrowSafe($x[$i], $p)) { return false; } }
+            return true;
+        }
+        if ($k === ":Binary") {
+            if (in_array($x[2], ["And", "Or", "Eq", "NotEq", "Identical", "NotIdentical", "Lt", "Gt", "Le", "Ge"])) { return $this->borrowSlot($x[3], $p) && $this->borrowSlot($x[4], $p); }
+            return $this->borrowSafe($x[3], $p) && $this->borrowSafe($x[4], $p);
+        }
+        if ($k === ":Unary") { return in_array($x[2], ["Not", "Neg"]) ? $this->borrowSlot($x[3], $p) : $this->borrowSafe($x[3], $p); }
+        if ($k === ":Echo") {
+            foreach ($x[2] as $e) { if (!$this->borrowSlot($e, $p)) { return false; } }
+            return true;
+        }
+        if ($k === ":If") {
+            if (!$this->borrowSlot($x[2], $p)) { return false; }
+            return $this->borrowSafe($x[3], $p) && ($x[4] === null || $this->borrowSafe($x[4], $p));
+        }
+        if ($k === ":Expr") { return $this->borrowSlot($x[2], $p); }
+        for ($i = 2; $i < count($x); $i++) { if (!$this->borrowSafe($x[$i], $p)) { return false; } }
+        return true;
+    }
+
+    # które parametry funkcji $name wolno pożyczać (lista bool); dla trybu domyślnego (c) zawsze same false
+    func borrowOf($name) {
+        if (has_key($this->borrowCache, $name)) { return $this->borrowCache[$name]; }
+        $r = [];
+        if ($this->borrowOn && has_key($this->ir["funcs"], $name) && !in_array($name, ["zs_obj_set", "zs_obj_put"])) {
+            $f = $this->ir["funcs"][$name];
+            foreach ($f["params"] as $i => $p) { $r[$i] = $this->borrowSafe($f["body"], $p[2]); }
+        }
+        if (System.env("ZS_BORROW_DEBUG") === "1") { $d = []; foreach ($r as $b) { $d[] = $b ? "1" : "0"; } eecho("borrow " . $name . " " . join($d, "")); }
+        $this->borrowCache[$name] = $r;
+        return $r;
+    }
+
+    # czy wyrażenie zapisuje (w miejscu) do zmiennej $p — wtedy argument-zmiennej $p obok niego nie może być pożyczony
+    func borrowWrites($x, $p) {
+        if (!is_array($x)) { return false; }
+        if (parser.isNode($x)) {
+            $k = $x[0];
+            if ($k === ":Assign" && $x[2][0] !== ":Var" && $this->borrowRoot($x[2]) === $p) { return true; }
+            if ($k === ":AssignOp" && $this->borrowRoot($x[3]) === $p) { return true; }
+            if ($k === ":IncDec" && $this->borrowRoot($x[2]) === $p) { return true; }
+        }
+        foreach ($x as $c) { if ($this->borrowWrites($c, $p)) { return true; } }
+        return false;
+    }
+
+    # argumenty wywołania funkcji użytkownika $name: zmienna na pożyczanej pozycji bez dupa, reszta jak w argRegs($list, true)
+    func argRegsFor($name, $list) {
+        $b = $this->borrowOf($name);
+        $out = [];
+        foreach ($list as $i => $a) {
+            $e = $a[3];
+            $borrow = ($b[$i] ?? false) && $e[0] === ":Var" && !($a[4] ?? false);
+            if ($borrow) {
+                foreach ($list as $j => $o) { if ($j !== $i && $this->borrowWrites($o[3], $e[2])) { $borrow = false; break; } }
+            }
+            $out[] = $borrow ? $this->expr($e) : $this->val($e);
+        }
+        return $out;
+    }
+
     func argRegs($list, $dup) {
         $out = [];
         foreach ($list as $a) { $out[] = $dup ? $this->val($a[3]) : $this->expr($a[3]); }
@@ -363,7 +819,7 @@ class LlEmitter {
             $name = $callee[2];
             if (has_key($this->ir["funcs"], $name)) {
                 $f = $this->ir["funcs"][$name];
-                $a = $this->argRegs($list, true);
+                $a = $this->argRegsFor($name, $list);
                 for ($i = $n; $i < count($f["params"]); $i++) { $a[] = $this->expr($f["params"][$i][4]); }
                 return $this->vcall("f_" . $name, $a);
             }
@@ -375,6 +831,7 @@ class LlEmitter {
         $a = $this->argRegs($list, false);
         if ($m === "System" && $f === "exit") { return $this->doExit($a); }
         if ((($m === "Process") || ($m === "Task" && $f === "spawn")) && count($a) === 1) { $a[] = $this->nullv(); }
+        if ($m === "Raw") { $r = $this->rawFast($f, $a); if ($r !== null) { return $r; } }
         return $this->vcall("m_" . $m . "_" . $f, $a);
     }
 
@@ -493,7 +950,7 @@ class LlEmitter {
         }
         if ($k === ":New") {
             $msg = count($e[3]) > 0 ? $this->expr($e[3][0][3]) : $this->emptyStr();
-            return $this->rt("zv_exc_new", "V", [["i32", $e[2] === "Error" ? "1" : "0"], ["V", $msg]]);
+            return $this->excNew($e[2] === "Error" ? "1" : "0", $msg);
         }
         if ($k === ":Array") {
             $arr = $this->rt("zv_arr_new", "V", [["i64", "" . count($e[2])]]);
@@ -520,8 +977,8 @@ class LlEmitter {
                 $this->line($n . " = xor i1 " . $t . ", true");
                 return $this->boolOf($n);
             }
-            if ($e[2] === "Neg") { return $this->vcall("zv_neg", [$x]); }
-            if ($e[2] === "BitNot") { return $this->vcall("zv_bitnot", [$x]); }
+            if ($e[2] === "Neg") { return $this->unaryFast("neg", $x); }
+            if ($e[2] === "BitNot") { return $this->unaryFast("bitnot", $x); }
             return $x;
         }
         if ($k === ":Binary") {
@@ -584,7 +1041,7 @@ class LlEmitter {
     }
 
     # ── instrukcje ──
-    func setLine($n) { $this->line("store i64 " . $n . ", ptr @zs_line, align 8"); }
+    func setLine($n) { if ($this->noLine) { return null; } $this->line("store i64 " . $n . ", ptr @zs_line, align 8"); }
 
     func block($list) { foreach ($list as $s) { $this->stmt($s); } }
 
@@ -983,7 +1440,7 @@ class LlEmitter {
             $this->setLine($line);
             if ($x[0] === ":New") {
                 $msg = count($x[3]) > 0 ? $this->expr($x[3][0][3]) : $this->emptyStr();
-                $ex = $this->rt("zv_exc_new", "V", [["i32", $x[2] === "Error" ? "1" : "0"], ["V", $msg]]);
+                $ex = $this->excNew($x[2] === "Error" ? "1" : "0", $msg);
                 $this->rt("zs_raise", "void", [["V", $ex]]);
             } else { $tv = $this->expr($x); $this->setLine($line); $this->vcall("b_throw_v", [$tv]); }
             $this->terminate("unreachable");
@@ -1037,6 +1494,8 @@ class LlEmitter {
     func funcDef($name) {
         $f = $this->ir["funcs"][$name];
         $this->curFunc = $name;
+        $this->zops = $this->zmode && substr($name, 0, 7) !== "zs_ops_";
+        $this->noLine = $this->zmode && substr($name, 0, 3) === "zs_";
         $this->fnCounts = regions.var_counts($f["body"], []);
         $this->beginFunc($f["has_try"]);
         $pn = [];
@@ -1084,6 +1543,8 @@ class LlEmitter {
         $funcs = [];
         foreach ($ir["order"] as $name) { foreach ($this->funcDef($name) as $l) { $funcs[] = $l; } }
         $this->curFunc = "";
+        $this->zops = $this->zmode;
+        $this->noLine = false;
         $this->fnCounts = regions.var_counts($ir["top"], []);
         $this->beginFunc($ir["top_has_try"]);
         $this->initLocals($ir["toplocals"], []);
@@ -1162,6 +1623,9 @@ class LlEmitter {
         $d[] = "declare { i64, i64 } @zv_strn(ptr, i64)";
         $d[] = "declare { i64, i64 } @zl_float_lit(ptr)";
         $d[] = "declare void @zl_try_enter(ptr)";
+        $d[] = "declare { i64, i1 } @llvm.sadd.with.overflow.i64(i64, i64)";
+        $d[] = "declare { i64, i1 } @llvm.ssub.with.overflow.i64(i64, i64)";
+        $d[] = "declare { i64, i1 } @llvm.smul.with.overflow.i64(i64, i64)";
         $d[] = "declare void @zl_try_leave(ptr)";
         $d[] = "declare { i64, i64 } @zl_cur_exc()";
         $d[] = "declare void @zl_foreach_die(" . $v . ")";
