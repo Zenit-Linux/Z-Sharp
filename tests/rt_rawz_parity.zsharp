@@ -1,0 +1,57 @@
+func chk($name, $got, $want) {
+    if ($got !== $want) { echo "FAIL", $name, strval($got), strval($want); return 1; }
+    return 0;
+}
+$f = 0;
+$m = Raw.alloc(256);
+$n = Raw.alloc(256);
+$pat = [0, 1, 127, 128, 255, 256, 65535, 65536, 2147483647, 2147483648, 4294967295, 4294967296, -1, -2147483648, 81985529216486895];
+foreach ($pat as $v) {
+    Raw.store64($m, $v);
+    Raw.store64($m + 8, $v);
+    $f = $f + chk("load16", zs_raw_load16($m + 1), Raw.load16($m + 1));
+    $f = $f + chk("load32", zs_raw_load32($m + 3), Raw.load32($m + 3));
+    $f = $f + chk("load32s", zs_raw_load32s($m + 2), Raw.load32s($m + 2));
+    $f = $f + chk("load32s0", zs_raw_load32s($m), Raw.load32s($m));
+    Raw.store16($n, $v); zs_raw_store16($n + 8, $v);
+    $f = $f + chk("store16", Raw.load64($n), Raw.load64($n + 8));
+    Raw.store64($n, 0); Raw.store64($n + 8, 0);
+    Raw.store32($n, $v); zs_raw_store32($n + 8, $v);
+    $f = $f + chk("store32", Raw.load64($n), Raw.load64($n + 8));
+}
+# copy: rozłączne i nakładające się w obie strony
+foreach ([[0, 100, 40], [100, 0, 40], [0, 10, 50], [10, 0, 50], [5, 5, 30], [0, 1, 1], [0, 0, 0], [200, 0, 56]] as $c) {
+    for ($i = 0; $i < 256; $i++) { Raw.store8($m + $i, ($i * 7 + 3) & 255); Raw.store8($n + $i, ($i * 7 + 3) & 255); }
+    Raw.copy($m + $c[0], $m + $c[1], $c[2]);
+    zs_raw_copy($n + $c[0], $n + $c[1], $c[2]);
+    $f = $f + chk("copy", Raw.getStr($m, 256) === Raw.getStr($n, 256), true);
+    for ($i = 0; $i < 256; $i++) { $f = $f + chk("copy-b", Raw.load8($m + $i), Raw.load8($n + $i)); }
+}
+# fill
+foreach ([[0, 0, 10], [3, 65, 17], [10, 300, 5], [20, -1, 8], [0, 7, 0]] as $c) {
+    Raw.fill($m, 1, 64); Raw.fill($n, 1, 64);
+    Raw.fill($m + $c[0], $c[1], $c[2]);
+    zs_raw_fill($n + $c[0], $c[1], $c[2]);
+    for ($i = 0; $i < 64; $i++) { $f = $f + chk("fill", Raw.load8($m + $i), Raw.load8($n + $i)); }
+}
+# putStr / getStr
+foreach (["", "a", "zażółć gęślą jaźń", "x\ty\n"] as $s) {
+    $r1 = Raw.putStr($m, $s);
+    $r2 = zs_raw_putStr($n, $s);
+    $f = $f + chk("putStr-len", $r2, $r1);
+    for ($i = 0; $i <= $r1; $i++) { $f = $f + chk("putStr-b", Raw.load8($n + $i), Raw.load8($m + $i)); }
+    $f = $f + chk("getStr", zs_raw_getStr($m, $r1), Raw.getStr($m, $r1));
+    $f = $f + chk("getStr-nul", zs_raw_getStr($m, -1), Raw.getStr($m, -1));
+    $f = $f + chk("getStr-rt", zs_raw_getStr($n, -1), $s);
+}
+# błędy
+foreach ([["copy"], ["fill"]] as $e) {
+    $a = "x"; $b = "y";
+    try { Raw.copy($m, $m, -1); $a = "none"; } catch (Error $x) { $a = $x->getMessage(); }
+    try { zs_raw_copy($m, $m, -1); $b = "none"; } catch (Error $x) { $b = $x->getMessage(); }
+    $f = $f + chk("err-copy", $b, $a);
+    try { Raw.fill($m, 0, -1); $a = "none"; } catch (Error $x) { $a = $x->getMessage(); }
+    try { zs_raw_fill($m, 0, -1); $b = "none"; } catch (Error $x) { $b = $x->getMessage(); }
+    $f = $f + chk("err-fill", $b, $a);
+}
+echo $f === 0 ? "ok" : "FAIL " . $f;
