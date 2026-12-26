@@ -45,7 +45,7 @@ class IrTables {
         # surowa pamięć i wywołania systemowe (fundament runtime'u w Z#, docs/RUNTIME.md faza 2); adresy to liczby całkowite; tylko backendy natywne
         "Raw" => ["alloc" => 1, "free" => 1, "load8" => 1, "load16" => 1, "load32" => 1, "load32s" => 1, "load64" => 1, "loadf" => 1,
                   "store8" => 2, "store16" => 2, "store32" => 2, "store64" => 2, "storef" => 2, "bits" => 1, "fromBits" => 1, "tag" => 1, "payload" => 1, "val" => 2, "gcAlloc" => 1, "raise" => 1, "pin" => 1, "find" => 2, "coNew" => 2, "coResume" => 1, "coYield" => 0, "coCur" => 0, "coResult" => 1, "coExc" => 1, "coFree" => 1, "dlopen" => 1, "dlsym" => 2, "call" => 7, "gget" => 1, "gset" => 2, "stat" => 1,
-                  "copy" => 3, "fill" => 3, "putStr" => 2, "getStr" => 2, "syscall" => 7]
+                  "divs" => 2, "mods" => 2, "addw" => 2, "subw" => 2, "mulw" => 2, "shru" => 2, "copy" => 3, "fill" => 3, "putStr" => 2, "getStr" => 2, "syscall" => 7]
     ];
     const SIMPLE_TYPES = ["int", "float", "string", "bool", "array"];
 }
