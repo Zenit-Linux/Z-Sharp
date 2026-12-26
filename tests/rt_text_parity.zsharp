@@ -1,0 +1,17 @@
+class Pt { public $x = 1; }
+func hello() { return 1; }
+$MIN = -9223372036854775807 - 1;
+$vals = [null, true, false, 0, 1, -1, 7, 10, 99, 100, -100, 123456789, 9223372036854775807, $MIN, 0.0, -0.0, 1.0, 0.1, 0.5, -2.5, 3.14159, 1e15, 1e16, 1.5e300, 1e-7, 123456.789, 2.0, 1e300 * 1e300, -1e300 * 1e300, "", "a", "zażółć", "x\ty\n\"q\"\\", [], [1, 2, 3], ["a" => 1, "b" => [true, null]], [5 => "x", 6 => "y"], [[1, [2, [3]]], "s\n"], new Pt(), "\x01\x1f\x7f", 0.1 + 0.2];
+foreach ($vals as $v) {
+    echo $v;
+    echo "[" . $v . "]";
+    echo "<" . strval($v) . ">";
+    echo "{$v}|" . $v . $v;
+    dump($v);
+    echo "";
+}
+echo 1, 2.5, "x", [1], null, true;
+$s = "";
+foreach ($vals as $v) { $s .= $v; $s = $s . "|"; }
+echo strlen($s), " ", md5_len($s);
+func md5_len($s) { $h = 0; for ($i = 0; $i < strlen($s); $i++) { $h = ($h * 31 + ord(substr($s, $i, 1))) % 1000003; } return $h; }
