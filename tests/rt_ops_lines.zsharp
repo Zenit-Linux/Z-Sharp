@@ -1,0 +1,25 @@
+#!/bin/sh
+# Numery linii i komunikaty NIEOBSŁUŻONYCH wyjątków z operatorów: tryb c (natywny C) kontra z (Z#) muszą dać identyczny wynik.
+# Użycie: ZZC=/ścieżka/do/zzc sh tests/rt_ops_lines.sh   (ZS_HOME ustawione na katalog repozytorium)
+ZZC=${ZZC:-zzc}
+T=$(mktemp -d); fail=0; i=0
+while IFS= read -r stmt; do
+    i=$((i+1))
+    printf '$a = 9223372036854775807;\n$z = 0; $s = "x"; $arr = [1];\necho "start";\n\nfunc f($q) {\n    return %s;\n}\n$r = f(1);\necho "end";\n' "$stmt" > "$T/c$i.zsharp"
+    c=$(ZS_RT=c $ZZC run "$T/c$i.zsharp" 2>&1); z=$(ZS_RT=z $ZZC run "$T/c$i.zsharp" 2>&1)
+    if [ "$c" != "$z" ]; then echo "RÓŻNICA: $stmt"; echo " c: $c"; echo " z: $z"; fail=1; fi
+done <<'EOF'
+$q + 9223372036854775807
+$q * 9223372036854775807 * 3
+5 / ($q - 1)
+5 % ($q - 1)
+$q + "x"
+$q < "x"
+-"x"
+2 ** "x"
+[1] - $q
+1 << [2]
+~1.5
+$q & 2.5
+EOF
+rm -rf "$T"; [ $fail = 0 ] && echo ok; exit $fail
