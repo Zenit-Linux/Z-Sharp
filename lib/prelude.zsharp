@@ -9,12 +9,12 @@ import Workspace.embedded;
 ##
 
 ##
- * Tryb runtime'u: "c" (domyślny) — wbudowane z runtime/native/zs_rt.c; "z" (ZS_RT=z) — funkcje z ported() są doklejane jako kod Z#
+ * Tryb runtime'u: "z" (domyślny, także ZS_RT=z) — funkcje z ported() są doklejane jako kod Z#
  * i przesłaniają wersje C (funkcje użytkownika mają w emiterach pierwszeństwo przed wbudowanymi). Zob. docs/RUNTIME.md.
 ##
 func mode() {
     $m = System.env("ZS_RT");
-    return $m === "z" ? "z" : "c";
+    return $m === "c" ? "c" : "z";
 }
 
 ##
@@ -57,7 +57,7 @@ func portedModules() {
 func lateNames() {
     return ["typeof", "is_int", "is_float", "is_string", "is_bool", "is_array", "is_null", "is_callable", "count", "strlen", "substr",
             "zs_obj_class", "zs_obj_peek", "zs_obj_get", "zs_obj_new", "zs_obj_set", "zs_obj_put", "zs_obj_take", "zs_no_method", "zs_no_class",
-            "zs_mkfn", "zs_fn_id", "zs_fn_cap", "zs_getmessage", "zs_throw_v", "zs_sget", "zs_sset"];
+            "zs_mkfn", "zs_fn_id", "zs_fn_cap", "zs_getmessage", "zs_throw_v", "zs_sget", "zs_sset", "zs_ops_concat", "zs_ops_text"];
 }
 
 # "File.read" -> "zsm_File_read"
@@ -78,6 +78,23 @@ func extSource() {
     return has_key($emb, "runtime/z/ext.zsharp") ? $emb["runtime/z/ext.zsharp"] : "";
 }
 
+##
+ * Wewnętrzne funkcje Z# z runtime/ops.zsharp i runtime/rawz.zsharp (operatory wartości, haszowanie, prymitywy Raw wyrażone w Z#) widoczne dla programów w trybie ZS_RT=z.
+ * Służą testom parytetu (tests/rt_ops_parity, tests/rt_rawz_parity); emitery ich jeszcze nie wołają zamiast zv_*/m_Raw_*.
+##
+func internalNames() {
+    return ["zs_ops_truthy", "zs_ops_f", "zs_ops_num", "zs_ops_isnum", "zs_ops_str_eq", "zs_ops_str_cmp", "zs_ops_key_eq", "zs_ops_at", "zs_ops_ident", "zs_ops_eq", "zs_ops_cmp", "zs_ops_norm_key", "zs_ops_floor", "zs_ops_hash_key", "zs_ops_bad", "zs_ops_ovf", "zs_ops_add", "zs_ops_sub", "zs_ops_imin", "zs_ops_mul", "zs_ops_div", "zs_ops_mod", "zs_ops_pow2", "zs_ops_bitop", "zs_ops_bitnot", "zs_ops_neg", "zs_ops_pow", "zs_ops_band", "zs_ops_bor", "zs_ops_bxor", "zs_ops_shl", "zs_ops_shr", "zs_ops_lt", "zs_ops_gt", "zs_ops_le", "zs_ops_ge", "zs_ops_exc_new", "zs_raw_load16", "zs_raw_load32", "zs_raw_load32s", "zs_raw_store16", "zs_raw_store32", "zs_raw_copy", "zs_raw_fill", "zs_raw_putStr", "zs_raw_getStr", "zs_raw_find", "zs_ops_cat2", "zs_ops_catn", "zs_ops_slice", "zs_ops_bytes", "zs_ops_itoa", "zs_ops_hexdig", "zs_ops_dump_str", "zs_ops_text", "zs_ops_concat", "zs_ops_uncaught"];
+}
+
+##
+ * Funkcje Z# wołane przez kod, który emituje emit_c w trybie z (operatory arytmetyczne, bitowe, porównania, `-`, `~`) — doklejane zawsze,
+ * bo w AST nie ma ich wywołań. Treść: runtime/ops.zsharp.
+##
+func opsNames() {
+    return ["zs_ops_add", "zs_ops_sub", "zs_ops_mul", "zs_ops_div", "zs_ops_mod", "zs_ops_pow", "zs_ops_band", "zs_ops_bor", "zs_ops_bxor", "zs_ops_shl", "zs_ops_shr",
+            "zs_ops_lt", "zs_ops_gt", "zs_ops_le", "zs_ops_ge", "zs_ops_eq", "zs_ops_ident", "zs_ops_neg", "zs_ops_bitnot", "zs_ops_truthy", "zs_ops_exc_new", "zs_ops_uncaught"];
+}
+
 func names() {
     $n = ["map", "filter", "reduce", "each", "find", "any", "all", "usort", "sum",
           "first", "last", "take", "drop", "clamp", "unique", "flatten", "zip", "chunk", "group_by", "partition", "min_of", "max_of"];
@@ -85,6 +102,7 @@ func names() {
     if (mode() === "z") {
         foreach (ported() as $p) { $n[] = $p; }
         foreach (portedModules() as $q) { $n[] = moduleFnName($q); }
+        foreach (internalNames() as $i) { $n[] = $i; }
     }
     return $n;
 }
@@ -93,7 +111,7 @@ func names() {
  * Pliki Z# runtime'u (runtime/z/*.zsharp): wkompilowane w lib/embedded.zsharp (rt_files()); zmienna ZS_RT_Z=KATALOG
  * wczytuje je z dysku zamiast tego (praca nad runtime'em bez regeneracji embedded.zsharp).
 ##
-func zFiles() { return ["errno.zsharp", "builtins.zsharp", "sys.zsharp", "proc.zsharp", "net.zsharp", "tz.zsharp", "resolve.zsharp", "pow.zsharp", "ucd.zsharp", "ucd_data.zsharp", "num.zsharp", "value.zsharp", "task.zsharp"]; }
+func zFiles() { return ["errno.zsharp", "builtins.zsharp", "sys.zsharp", "proc.zsharp", "net.zsharp", "tz.zsharp", "resolve.zsharp", "pow.zsharp", "ucd.zsharp", "ucd_data.zsharp", "num.zsharp", "value.zsharp", "task.zsharp", "ops.zsharp", "rawz.zsharp", "text.zsharp"]; }
 
 func zSource() {
     $dir = System.env("ZS_RT_Z");
