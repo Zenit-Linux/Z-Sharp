@@ -1,0 +1,52 @@
+class Node { public $v; public $next; function __construct($v, $next) { $this->v = $v; $this->next = $next; } }
+func chain($n) { $h = null; for ($i = 0; $i < $n; $i++) { $h = new Node($i, $h); } return $h; }
+func sumChain($h) { $s = 0; while ($h !== null) { $s = $s + $h->v; $h = $h->next; } return $s; }
+func deep($n) { if ($n === 0) { return 0; } return 1 + deep($n - 1); }
+func mk($k) { return fn($x) => $x * $k + 1; }
+func fail($i) { if ($i % 3 === 0) { throw new Error("e" . $i); } return $i; }
+
+$sum = 0;
+# 1) duże tablice, dopisywanie, nadpisywanie, usuwanie
+$a = [];
+for ($i = 0; $i < 200000; $i++) { $a[] = $i * 3; }
+$b = [];
+for ($i = 1; $i < 200000; $i += 2) { $b[$i] = $a[$i]; }
+$a = $b;
+foreach ($a as $k => $v) { $sum = $sum + $k + $v; }
+echo count($a), " ", $sum;
+# 2) kopiowanie przy zapisie i zagnieżdżenie
+$m = [];
+for ($i = 0; $i < 300; $i++) { $row = []; for ($j = 0; $j < 300; $j++) { $row[] = $i ^ $j; } $m[] = $row; }
+$c = $m; $c[5][7] = -1; $c[299][299] = -2;
+echo $m[5][7], " ", $c[5][7], " ", $m[299][299], " ", $c[299][299];
+$t = 0; foreach ($m as $row) { foreach ($row as $x) { $t = $t + $x; } }
+echo $t;
+# 3) tablice asocjacyjne i klucze mieszane
+$h = [];
+for ($i = 0; $i < 50000; $i++) { $h["k" . $i] = $i; $h[$i] = "v" . $i; }
+$n = 0; foreach ($h as $k => $v) { $n = $n + strlen("" . $k) + strlen("" . $v); }
+echo count($h), " ", $n, " ", $h["k4242"], " ", $h[4242];
+# 4) napisy: konkatenacja i podciągi
+$s = "";
+for ($i = 0; $i < 20000; $i++) { $s .= "ab" . $i; }
+echo strlen($s), " ", substr($s, 100, 12), " ", strlen(upper($s)), " ", md5_len($s);
+func md5_len($s) { $h = 7; $n = strlen($s); for ($i = 0; $i < $n; $i += 7) { $h = ($h * 33 + ord(substr($s, $i, 1))) % 1000003; } return $h; }
+# 5) obiekty i łańcuchy
+$sc = 0; for ($r = 0; $r < 20; $r++) { $sc = $sc + sumChain(chain(5000)); }
+echo $sc;
+# 6) domknięcia
+$fs = []; for ($i = 1; $i <= 1000; $i++) { $fs[] = mk($i); }
+$q = 0; foreach ($fs as $f) { $q = $q + $f(2); }
+echo $q;
+# 7) wyjątki w pętli
+$ok = 0; $bad = 0; $msg = "";
+for ($i = 0; $i < 30000; $i++) { try { $ok = $ok + fail($i); } catch (Error $e) { $bad++; $msg = $e->getMessage(); } finally { $sum = $sum + 1; } }
+echo $ok, " ", $bad, " ", $msg, " ", $sum;
+# 8) rekurencja
+echo deep(5000);
+# 9) sortowanie i funkcje tablicowe
+$r = []; $x = 12345; for ($i = 0; $i < 20000; $i++) { $x = ($x * 1103515245 + 12345) % 2147483648; $r[] = $x % 1000; }
+sort($r); echo $r[0], " ", $r[10000], " ", $r[19999];
+$u = 0; $prev = -1; foreach ($r as $v) { if ($v !== $prev) { $u++; } $prev = $v; }
+echo $u;
+$tot = 0; $dbl = fn($v) => $v * 2; foreach ($r as $v) { $tot = $tot + $dbl($v); } echo $tot;
