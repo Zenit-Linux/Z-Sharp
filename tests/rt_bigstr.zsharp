@@ -1,0 +1,10 @@
+$s = "abcdefghij";
+for ($i = 0; $i < 18; $i++) { $s = $s . $s; }
+echo strlen($s);
+$t = "";
+for ($i = 0; $i < 3000; $i++) { $t .= $s; if ($i > 4) { break; } }
+echo strlen($t);
+$u = "[" . $s . "]";
+echo strlen($u), " ", substr($u, 0, 3), " ", substr($u, strlen($u) - 3, 3);
+$a = [$s, 1];
+echo strlen(strval($a[0]) . "x");
