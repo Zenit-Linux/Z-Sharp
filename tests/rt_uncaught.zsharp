@@ -1,0 +1,21 @@
+#!/bin/sh
+# Nieobsłużone wyjątki: stdout, stderr i kod wyjścia muszą być identyczne w trybie c (C) i z (Z#: zs_ops_uncaught).
+# Użycie: ZZC=/ścieżka/do/zzc sh tests/rt_uncaught.sh   (ZS_HOME ustawione na katalog repozytorium)
+ZZC=${ZZC:-zzc}
+T=$(mktemp -d); fail=0; i=0
+while IFS= read -r body; do
+    i=$((i+1))
+    printf 'func f($n) {\n    %s\n}\necho "przed";\nf(5);\necho "po";\n' "$body" > "$T/u$i.zsharp"
+    c=$(ZS_RT=c $ZZC run "$T/u$i.zsharp" 2>&1; echo "rc=$?"); z=$(ZS_RT=z $ZZC run "$T/u$i.zsharp" 2>&1; echo "rc=$?")
+    if [ "$c" != "$z" ]; then echo "RÓŻNICA: $body"; echo " c: $c"; echo " z: $z"; fail=1; fi
+done <<'EOF'
+throw new Error("błąd " . $n);
+throw new Exception("wyjątek");
+throw new Error("");
+throw new Error("ż\tó\nłć");
+return 1 / ($n - 5);
+return $n + "x";
+return [1][$n];
+return 9223372036854775807 + $n;
+EOF
+rm -rf "$T"; [ $fail = 0 ] && echo ok; exit $fail
