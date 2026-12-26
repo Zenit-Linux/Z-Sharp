@@ -1,5 +1,17 @@
 # Zmiany (wersja Z# 0.3.0)
 
+## Nieopublikowane (bez zmiany wersji)
+- **Wydajność i Z#**: `foreach`/`zv_index` inline, `Raw.divs/mods`, szybkie ścieżki w `zs_ops_*`, szybka ścieżka `napis . napis`, nieobsłużony wyjątek w Z# (`zs_ops_uncaught`), `Raw.find` w Z# (`zs_raw_find`), `emit_llvm`: ścieżki liczbowe/truthy/konstruktor wyjątku/linie błędów. Poprawka bazy FNV w `zs_ops_hash_key` (zgodność z C).
+- **`zst`: usunięty cel `c`**; `emit_llvm`: analiza pożyczania argumentów (pamięć w trybie Z# pod LLVM jak w GCC); `scripts/build-zsllvm.sh`, naprawa JIT w `zsllvm.c` (LLVM-C 21); poprawione wywołania konformancji w testach `zst`/`zsc`; odświeżony `tests/std/toml.out`.
+- **Konstruktory wartości inline, konstruktor wyjątku w Z#, `tests/rt_stress`, seria pod ASan/UBSan; naprawa UB w `arr_put` (klucz `INT64_MAX`).**
+- **Tablice Unicode w C wyłączone w trybie domyślnym** (`-DZS_NO_UCD` dodawane przez `zzc`; tryb `c` bez zmian).
+- **Operatory w trybie Z#**: szybka ścieżka inline (`zi_f_*`) + wolna ścieżka `zs_ops_*` (komunikaty z linią wołającego); `emit_llvm`: intrinsiki `Raw` i szybkie ścieżki int; `Raw.gcAlloc` do 4 GiB (naprawa konkatenacji dużych napisów); `zsi`/`zst` linkują w trybie `c`; `extern` zastępuje wbudowaną funkcję prelude. Testy: `rt_ops_line_parity`, `rt_ops_lines.sh`, `rt_bigstr`.
+- **Intrinsiki `Raw` w `emit_c`**: 20 prymitywów jako `zi_*` inline w `zs_native.h`; test `tests/rt_raw_intrinsics`.
+- **Tryb domyślny runtime'u to Z#** (`ZS_RT=c` = natywny C). Nowy `runtime/text.zsharp` (zamiana na tekst, `.`, `.=`, `echo` w Z#), przebieg `value_rw` podmienia je w trybie `z`; test `tests/rt_text_parity`. Samohostowanie `zzc` w trybie Z# daje identyczny C.
+- **Runtime w Z#**: nowe intrinsiki `Raw.addw/subw/mulw/shru`; `runtime/ops.zsharp` (operatory wartości, `hash_key`, `norm_key`: 20 funkcji wewnętrznych C w Z#), `runtime/rawz.zsharp` (9 prymitywów `Raw` w Z#),
+  `lib/prelude.zsharp` (`zFiles()`, `internalNames()`), `lib/ir.zsharp` (arność), `runtime/include/zs_native.h`, `runtime/PORT.md` (+4 `c`, 9 × `c` → `both`), regeneracja `lib/embedded.zsharp`.
+  Testy: `tests/rt_ops_parity`, `tests/rt_rawz_parity` (`ZS_RT=z`). Weryfikacja kompilatorem `zzc` zbudowanym ze źródeł; pełna seria `rt_*_parity` i `conformance` bez regresji w trybach `c` i `z`. Szczegóły: `docs/RUNTIME.md`.
+
 ## Z# 0.3.0 — runtime 100% w Z#, kolekcje w preludium, naprawy (wersje: Z# 0.3.0; zsi, zzc 0.2.0; zsc, zst 0.1.0; Z# Tools 0.0.1)
 - **Przepisywanie runtime'u: 112 → 157 funkcji `both`, czyli 157 / 157 = 100% logiki** (miara „bez prymitywów `Raw`”; cel `goal_percent = 100` w `runtime/PORT.md`,
   sprawdzany przez `runtime_status.zsharp --goal`). Z prymitywami `Raw` w mianowniku: 157 / 197 = 79% — 40 prymitywów `Raw` to intrinsiki kompilatora/rdzeń
