@@ -1,0 +1,4 @@
+Raw.load8: adres 5 jest poza zakresem (wskaźnik zerowy)
+Raw.store8: argument #2 powinien być liczbą całkowitą, jest string
+Raw.val: nieznany tag 99
+Raw.bits: argument #1 powinien być liczbą, jest string
