@@ -1,0 +1,85 @@
+func zs_raw_load16($a) { return Raw.load8($a) | (Raw.load8($a + 1) << 8); }
+
+func zs_raw_load32($a) {
+    return Raw.load8($a) | (Raw.load8($a + 1) << 8) | (Raw.load8($a + 2) << 16) | (Raw.load8($a + 3) << 24);
+}
+
+func zs_raw_load32s($a) {
+    $v = zs_raw_load32($a);
+    return $v >= 2147483648 ? $v - 4294967296 : $v;
+}
+
+func zs_raw_store16($a, $v) { Raw.store8($a, $v & 255); Raw.store8($a + 1, ($v >> 8) & 255); return null; }
+
+func zs_raw_store32($a, $v) {
+    Raw.store8($a, $v & 255);
+    Raw.store8($a + 1, ($v >> 8) & 255);
+    Raw.store8($a + 2, ($v >> 16) & 255);
+    Raw.store8($a + 3, ($v >> 24) & 255);
+    return null;
+}
+
+# memmove: przy nakładaniu się obszarów kierunek kopiowania wybierany jak w memmove
+func zs_raw_copy($dst, $src, $n) {
+    if ($n < 0) { throw new Error("Raw.copy: ujemna długość"); }
+    if ($n === 0) { return null; }
+    if ($dst <= $src) {
+        for ($i = 0; $i < $n; $i++) { Raw.store8($dst + $i, Raw.load8($src + $i)); }
+    } else {
+        for ($i = $n - 1; $i >= 0; $i--) { Raw.store8($dst + $i, Raw.load8($src + $i)); }
+    }
+    return null;
+}
+
+func zs_raw_fill($a, $b, $n) {
+    if ($n < 0) { throw new Error("Raw.fill: ujemna długość"); }
+    $c = $b & 255;
+    for ($i = 0; $i < $n; $i++) { Raw.store8($a + $i, $c); }
+    return null;
+}
+
+# bajty napisu + NUL pod adres; zwraca długość w bajtach (bez NUL)
+func zs_raw_putStr($a, $s) {
+    if (Raw.tag($s) !== 4) { throw new Error("Raw.putStr: argument #2 powinien być tekstem, jest " . zs_tn($s)); }
+    $p = Raw.payload($s);
+    $n = Raw.load64($p);
+    for ($i = 0; $i < $n; $i++) { Raw.store8($a + $i, Raw.load8($p + 8 + $i)); }
+    Raw.store8($a + $n, 0);
+    return $n;
+}
+
+# napis z $n bajtów spod adresu; $n < 0 = do pierwszego NUL
+func zs_raw_getStr($a, $n) {
+    if ($n < 0) {
+        $n = 0;
+        while (Raw.load8($a + $n) !== 0) { $n++; }
+    }
+    $h = Raw.gcAlloc($n + 9);
+    Raw.store64($h, $n);
+    for ($i = 0; $i < $n; $i++) { Raw.store8($h + 8 + $i, Raw.load8($a + $i)); }
+    return Raw.val(4, $h);
+}
+
+# Raw.find: pozycja klucza (po normalizacji) albo -1. Do 8 elementów — skan liniowy; dalej tablica haszująca ZArr.idx (int32: pozycja + 1, sondowanie liniowe);
+# gdy indeksu jeszcze nie zbudowano (idx == NULL) — skan liniowy (ten sam wynik; C buduje indeks przy pierwszym wyszukiwaniu)
+func zs_raw_find($a, $k) {
+    if (Raw.tag($a) !== 5) { throw new Error("Raw.find: argument #1 powinien być tablicą, jest " . zs_tn($a)); }
+    $nk = zs_ops_norm_key($k);
+    $p = Raw.payload($a);
+    $n = Raw.load64($p + 8);
+    $keys = Raw.load64($p + 32);
+    $idx = Raw.load64($p + 48);
+    if ($n <= 8 || $idx === 0) {
+        for ($i = 0; $i < $n; $i++) { if (zs_ops_key_eq(zs_ops_at($keys, $i), $nk)) { return $i; } }
+        return -1;
+    }
+    $m = Raw.load64($p + 56) - 1;
+    $h = zs_ops_hash_key($nk) & $m;
+    $e = Raw.load32($idx + $h * 4);
+    while ($e !== 0) {
+        if (zs_ops_key_eq(zs_ops_at($keys, $e - 1), $nk)) { return $e - 1; }
+        $h = ($h + 1) & $m;
+        $e = Raw.load32($idx + $h * 4);
+    }
+    return -1;
+}
