@@ -1,0 +1,4881 @@
+add: przepełnienie liczby całkowitej
+sub: przepełnienie liczby całkowitej
+mul: przepełnienie liczby całkowitej
+div0: dzielenie przez zero
+mod0: modulo przez zero
+add-str: operacja Add niedostępna dla string i int
+sub-arr: operacja Sub niedostępna dla array i int
+mul-null: operacja Mul niedostępna dla null i int
+lt: nie można porównać string z int
+ge: nie można porównać array z string
+neg: operator jednoargumentowy Neg niedostępny dla string
+bitnot: operator jednoargumentowy BitNot niedostępny dla float
+band: operacja BitAnd niedostępna dla float i int
+shl: operacja Shl niedostępna dla string i int
+negmin: przepełnienie liczby całkowitej
+mulmin: przepełnienie liczby całkowitej
+inc: przepełnienie liczby całkowitej
+dec: przepełnienie liczby całkowitej
+pow: operacja Pow niedostępna dla int i string
+0 == ok T
+1 != ok F
+2 === ok T
+3 !== ok F
+4 < ok F
+5 > ok F
+6 <= ok T
+7 >= ok T
+8 + ok 0
+9 - ok 0
+10 * ok 0
+11 / E dzielenie przez zero
+12 % E modulo przez zero
+13 & ok 0
+14 | ok 0
+15 ^ ok 0
+16 << ok 0
+17 >> ok 0
+18 ** ok 1
+19 == ok F
+20 != ok T
+21 === ok F
+22 !== ok T
+23 < ok T
+24 > ok F
+25 <= ok T
+26 >= ok F
+27 + ok 1
+28 - ok -1
+29 * ok 0
+30 / ok 0
+31 % ok 0
+32 & ok 0
+33 | ok 1
+34 ^ ok 1
+35 << ok 0
+36 >> ok 0
+37 ** ok 0
+38 == ok F
+39 != ok T
+40 === ok F
+41 !== ok T
+42 < ok F
+43 > ok T
+44 <= ok F
+45 >= ok T
+46 + ok -1
+47 - ok 1
+48 * ok 0
+49 / ok 0
+50 % ok 0
+51 & ok 0
+52 | ok -1
+53 ^ ok -1
+54 << ok 0
+55 >> ok 0
+56 ** ok fInfinity
+57 == ok F
+58 != ok T
+59 === ok F
+60 !== ok T
+61 < ok T
+62 > ok F
+63 <= ok T
+64 >= ok F
+65 + ok 7
+66 - ok -7
+67 * ok 0
+68 / ok 0
+69 % ok 0
+70 & ok 0
+71 | ok 7
+72 ^ ok 7
+73 << ok 0
+74 >> ok 0
+75 ** ok 0
+76 == ok F
+77 != ok T
+78 === ok F
+79 !== ok T
+80 < ok T
+81 > ok F
+82 <= ok T
+83 >= ok F
+84 + ok f2.5
+85 - ok f-2.5
+86 * ok f0.0
+87 / ok f0.0
+88 % E operacja Mod niedostępna dla int i float
+89 & E operacja BitAnd niedostępna dla int i float
+90 | E operacja BitOr niedostępna dla int i float
+91 ^ E operacja BitXor niedostępna dla int i float
+92 << E operacja Shl niedostępna dla int i float
+93 >> E operacja Shr niedostępna dla int i float
+94 ** ok f0.0
+95 == ok T
+96 != ok F
+97 === ok F
+98 !== ok T
+99 < ok F
+100 > ok F
+101 <= ok T
+102 >= ok T
+103 + ok f0.0
+104 - ok f0.0
+105 * ok f-0.0
+106 / E dzielenie przez zero
+107 % E operacja Mod niedostępna dla int i float
+108 & E operacja BitAnd niedostępna dla int i float
+109 | E operacja BitOr niedostępna dla int i float
+110 ^ E operacja BitXor niedostępna dla int i float
+111 << E operacja Shl niedostępna dla int i float
+112 >> E operacja Shr niedostępna dla int i float
+113 ** ok f1.0
+114 == ok F
+115 != ok T
+116 === ok F
+117 !== ok T
+118 < ok T
+119 > ok F
+120 <= ok T
+121 >= ok F
+122 + ok 9223372036854775807
+123 - ok -9223372036854775807
+124 * ok 0
+125 / ok 0
+126 % ok 0
+127 & ok 0
+128 | ok 9223372036854775807
+129 ^ ok 9223372036854775807
+130 << ok 0
+131 >> ok 0
+132 ** ok 0
+133 == ok F
+134 != ok T
+135 === ok F
+136 !== ok T
+137 < ok F
+138 > ok T
+139 <= ok F
+140 >= ok T
+141 + ok -9223372036854775808
+142 - E przepełnienie liczby całkowitej
+143 * ok 0
+144 / ok 0
+145 % ok 0
+146 & ok 0
+147 | ok -9223372036854775808
+148 ^ ok -9223372036854775808
+149 << ok 0
+150 >> ok 0
+151 ** ok fInfinity
+152 == ok F
+153 != ok T
+154 === ok F
+155 !== ok T
+156 < E nie można porównać int z bool
+157 > E nie można porównać int z bool
+158 <= E nie można porównać int z bool
+159 >= E nie można porównać int z bool
+160 + E operacja Add niedostępna dla int i bool
+161 - E operacja Sub niedostępna dla int i bool
+162 * E operacja Mul niedostępna dla int i bool
+163 / E operacja Div niedostępna dla int i bool
+164 % E operacja Mod niedostępna dla int i bool
+165 & E operacja BitAnd niedostępna dla int i bool
+166 | E operacja BitOr niedostępna dla int i bool
+167 ^ E operacja BitXor niedostępna dla int i bool
+168 << E operacja Shl niedostępna dla int i bool
+169 >> E operacja Shr niedostępna dla int i bool
+170 ** E operacja Pow niedostępna dla int i bool
+171 == ok F
+172 != ok T
+173 === ok F
+174 !== ok T
+175 < E nie można porównać int z bool
+176 > E nie można porównać int z bool
+177 <= E nie można porównać int z bool
+178 >= E nie można porównać int z bool
+179 + E operacja Add niedostępna dla int i bool
+180 - E operacja Sub niedostępna dla int i bool
+181 * E operacja Mul niedostępna dla int i bool
+182 / E operacja Div niedostępna dla int i bool
+183 % E operacja Mod niedostępna dla int i bool
+184 & E operacja BitAnd niedostępna dla int i bool
+185 | E operacja BitOr niedostępna dla int i bool
+186 ^ E operacja BitXor niedostępna dla int i bool
+187 << E operacja Shl niedostępna dla int i bool
+188 >> E operacja Shr niedostępna dla int i bool
+189 ** E operacja Pow niedostępna dla int i bool
+190 == ok F
+191 != ok T
+192 === ok F
+193 !== ok T
+194 < E nie można porównać int z null
+195 > E nie można porównać int z null
+196 <= E nie można porównać int z null
+197 >= E nie można porównać int z null
+198 + E operacja Add niedostępna dla int i null
+199 - E operacja Sub niedostępna dla int i null
+200 * E operacja Mul niedostępna dla int i null
+201 / E operacja Div niedostępna dla int i null
+202 % E operacja Mod niedostępna dla int i null
+203 & E operacja BitAnd niedostępna dla int i null
+204 | E operacja BitOr niedostępna dla int i null
+205 ^ E operacja BitXor niedostępna dla int i null
+206 << E operacja Shl niedostępna dla int i null
+207 >> E operacja Shr niedostępna dla int i null
+208 ** E operacja Pow niedostępna dla int i null
+209 == ok F
+210 != ok T
+211 === ok F
+212 !== ok T
+213 < E nie można porównać int z string
+214 > E nie można porównać int z string
+215 <= E nie można porównać int z string
+216 >= E nie można porównać int z string
+217 + E operacja Add niedostępna dla int i string
+218 - E operacja Sub niedostępna dla int i string
+219 * E operacja Mul niedostępna dla int i string
+220 / E operacja Div niedostępna dla int i string
+221 % E operacja Mod niedostępna dla int i string
+222 & E operacja BitAnd niedostępna dla int i string
+223 | E operacja BitOr niedostępna dla int i string
+224 ^ E operacja BitXor niedostępna dla int i string
+225 << E operacja Shl niedostępna dla int i string
+226 >> E operacja Shr niedostępna dla int i string
+227 ** E operacja Pow niedostępna dla int i string
+228 == ok F
+229 != ok T
+230 === ok F
+231 !== ok T
+232 < E nie można porównać int z string
+233 > E nie można porównać int z string
+234 <= E nie można porównać int z string
+235 >= E nie można porównać int z string
+236 + E operacja Add niedostępna dla int i string
+237 - E operacja Sub niedostępna dla int i string
+238 * E operacja Mul niedostępna dla int i string
+239 / E operacja Div niedostępna dla int i string
+240 % E operacja Mod niedostępna dla int i string
+241 & E operacja BitAnd niedostępna dla int i string
+242 | E operacja BitOr niedostępna dla int i string
+243 ^ E operacja BitXor niedostępna dla int i string
+244 << E operacja Shl niedostępna dla int i string
+245 >> E operacja Shr niedostępna dla int i string
+246 ** E operacja Pow niedostępna dla int i string
+247 == ok F
+248 != ok T
+249 === ok F
+250 !== ok T
+251 < E nie można porównać int z string
+252 > E nie można porównać int z string
+253 <= E nie można porównać int z string
+254 >= E nie można porównać int z string
+255 + E operacja Add niedostępna dla int i string
+256 - E operacja Sub niedostępna dla int i string
+257 * E operacja Mul niedostępna dla int i string
+258 / E operacja Div niedostępna dla int i string
+259 % E operacja Mod niedostępna dla int i string
+260 & E operacja BitAnd niedostępna dla int i string
+261 | E operacja BitOr niedostępna dla int i string
+262 ^ E operacja BitXor niedostępna dla int i string
+263 << E operacja Shl niedostępna dla int i string
+264 >> E operacja Shr niedostępna dla int i string
+265 ** E operacja Pow niedostępna dla int i string
+266 == ok F
+267 != ok T
+268 === ok F
+269 !== ok T
+270 < E nie można porównać int z array
+271 > E nie można porównać int z array
+272 <= E nie można porównać int z array
+273 >= E nie można porównać int z array
+274 + E operacja Add niedostępna dla int i array
+275 - E operacja Sub niedostępna dla int i array
+276 * E operacja Mul niedostępna dla int i array
+277 / E operacja Div niedostępna dla int i array
+278 % E operacja Mod niedostępna dla int i array
+279 & E operacja BitAnd niedostępna dla int i array
+280 | E operacja BitOr niedostępna dla int i array
+281 ^ E operacja BitXor niedostępna dla int i array
+282 << E operacja Shl niedostępna dla int i array
+283 >> E operacja Shr niedostępna dla int i array
+284 ** E operacja Pow niedostępna dla int i array
+285 == ok F
+286 != ok T
+287 === ok F
+288 !== ok T
+289 < E nie można porównać int z array
+290 > E nie można porównać int z array
+291 <= E nie można porównać int z array
+292 >= E nie można porównać int z array
+293 + E operacja Add niedostępna dla int i array
+294 - E operacja Sub niedostępna dla int i array
+295 * E operacja Mul niedostępna dla int i array
+296 / E operacja Div niedostępna dla int i array
+297 % E operacja Mod niedostępna dla int i array
+298 & E operacja BitAnd niedostępna dla int i array
+299 | E operacja BitOr niedostępna dla int i array
+300 ^ E operacja BitXor niedostępna dla int i array
+301 << E operacja Shl niedostępna dla int i array
+302 >> E operacja Shr niedostępna dla int i array
+303 ** E operacja Pow niedostępna dla int i array
+304 == ok F
+305 != ok T
+306 === ok F
+307 !== ok T
+308 < ok F
+309 > ok T
+310 <= ok F
+311 >= ok T
+312 + ok 1
+313 - ok 1
+314 * ok 0
+315 / E dzielenie przez zero
+316 % E modulo przez zero
+317 & ok 0
+318 | ok 1
+319 ^ ok 1
+320 << ok 1
+321 >> ok 1
+322 ** ok 1
+323 == ok T
+324 != ok F
+325 === ok T
+326 !== ok F
+327 < ok F
+328 > ok F
+329 <= ok T
+330 >= ok T
+331 + ok 2
+332 - ok 0
+333 * ok 1
+334 / ok 1
+335 % ok 0
+336 & ok 1
+337 | ok 1
+338 ^ ok 0
+339 << ok 2
+340 >> ok 0
+341 ** ok 1
+342 == ok F
+343 != ok T
+344 === ok F
+345 !== ok T
+346 < ok F
+347 > ok T
+348 <= ok F
+349 >= ok T
+350 + ok 0
+351 - ok 2
+352 * ok -1
+353 / ok -1
+354 % ok 0
+355 & ok 1
+356 | ok -1
+357 ^ ok -2
+358 << ok -9223372036854775808
+359 >> ok 0
+360 ** ok f1.0
+361 == ok F
+362 != ok T
+363 === ok F
+364 !== ok T
+365 < ok T
+366 > ok F
+367 <= ok T
+368 >= ok F
+369 + ok 8
+370 - ok -6
+371 * ok 7
+372 / ok f0.14285714285714285
+373 % ok 1
+374 & ok 1
+375 | ok 7
+376 ^ ok 6
+377 << ok 128
+378 >> ok 0
+379 ** ok 1
+380 == ok F
+381 != ok T
+382 === ok F
+383 !== ok T
+384 < ok T
+385 > ok F
+386 <= ok T
+387 >= ok F
+388 + ok f3.5
+389 - ok f-1.5
+390 * ok f2.5
+391 / ok f0.4
+392 % E operacja Mod niedostępna dla int i float
+393 & E operacja BitAnd niedostępna dla int i float
+394 | E operacja BitOr niedostępna dla int i float
+395 ^ E operacja BitXor niedostępna dla int i float
+396 << E operacja Shl niedostępna dla int i float
+397 >> E operacja Shr niedostępna dla int i float
+398 ** ok f1.0
+399 == ok F
+400 != ok T
+401 === ok F
+402 !== ok T
+403 < ok F
+404 > ok T
+405 <= ok F
+406 >= ok T
+407 + ok f1.0
+408 - ok f1.0
+409 * ok f-0.0
+410 / E dzielenie przez zero
+411 % E operacja Mod niedostępna dla int i float
+412 & E operacja BitAnd niedostępna dla int i float
+413 | E operacja BitOr niedostępna dla int i float
+414 ^ E operacja BitXor niedostępna dla int i float
+415 << E operacja Shl niedostępna dla int i float
+416 >> E operacja Shr niedostępna dla int i float
+417 ** ok f1.0
+418 == ok F
+419 != ok T
+420 === ok F
+421 !== ok T
+422 < ok T
+423 > ok F
+424 <= ok T
+425 >= ok F
+426 + E przepełnienie liczby całkowitej
+427 - ok -9223372036854775806
+428 * ok 9223372036854775807
+429 / ok f0.00000000000000000010842021724855044
+430 % ok 1
+431 & ok 1
+432 | ok 9223372036854775807
+433 ^ ok 9223372036854775806
+434 << ok -9223372036854775808
+435 >> ok 0
+436 ** ok 1
+437 == ok F
+438 != ok T
+439 === ok F
+440 !== ok T
+441 < ok F
+442 > ok T
+443 <= ok F
+444 >= ok T
+445 + ok -9223372036854775807
+446 - E przepełnienie liczby całkowitej
+447 * ok -9223372036854775808
+448 / ok f-0.00000000000000000010842021724855044
+449 % ok 1
+450 & ok 0
+451 | ok -9223372036854775807
+452 ^ ok -9223372036854775807
+453 << ok 1
+454 >> ok 1
+455 ** ok f1.0
+456 == ok F
+457 != ok T
+458 === ok F
+459 !== ok T
+460 < E nie można porównać int z bool
+461 > E nie można porównać int z bool
+462 <= E nie można porównać int z bool
+463 >= E nie można porównać int z bool
+464 + E operacja Add niedostępna dla int i bool
+465 - E operacja Sub niedostępna dla int i bool
+466 * E operacja Mul niedostępna dla int i bool
+467 / E operacja Div niedostępna dla int i bool
+468 % E operacja Mod niedostępna dla int i bool
+469 & E operacja BitAnd niedostępna dla int i bool
+470 | E operacja BitOr niedostępna dla int i bool
+471 ^ E operacja BitXor niedostępna dla int i bool
+472 << E operacja Shl niedostępna dla int i bool
+473 >> E operacja Shr niedostępna dla int i bool
+474 ** E operacja Pow niedostępna dla int i bool
+475 == ok F
+476 != ok T
+477 === ok F
+478 !== ok T
+479 < E nie można porównać int z bool
+480 > E nie można porównać int z bool
+481 <= E nie można porównać int z bool
+482 >= E nie można porównać int z bool
+483 + E operacja Add niedostępna dla int i bool
+484 - E operacja Sub niedostępna dla int i bool
+485 * E operacja Mul niedostępna dla int i bool
+486 / E operacja Div niedostępna dla int i bool
+487 % E operacja Mod niedostępna dla int i bool
+488 & E operacja BitAnd niedostępna dla int i bool
+489 | E operacja BitOr niedostępna dla int i bool
+490 ^ E operacja BitXor niedostępna dla int i bool
+491 << E operacja Shl niedostępna dla int i bool
+492 >> E operacja Shr niedostępna dla int i bool
+493 ** E operacja Pow niedostępna dla int i bool
+494 == ok F
+495 != ok T
+496 === ok F
+497 !== ok T
+498 < E nie można porównać int z null
+499 > E nie można porównać int z null
+500 <= E nie można porównać int z null
+501 >= E nie można porównać int z null
+502 + E operacja Add niedostępna dla int i null
+503 - E operacja Sub niedostępna dla int i null
+504 * E operacja Mul niedostępna dla int i null
+505 / E operacja Div niedostępna dla int i null
+506 % E operacja Mod niedostępna dla int i null
+507 & E operacja BitAnd niedostępna dla int i null
+508 | E operacja BitOr niedostępna dla int i null
+509 ^ E operacja BitXor niedostępna dla int i null
+510 << E operacja Shl niedostępna dla int i null
+511 >> E operacja Shr niedostępna dla int i null
+512 ** E operacja Pow niedostępna dla int i null
+513 == ok F
+514 != ok T
+515 === ok F
+516 !== ok T
+517 < E nie można porównać int z string
+518 > E nie można porównać int z string
+519 <= E nie można porównać int z string
+520 >= E nie można porównać int z string
+521 + E operacja Add niedostępna dla int i string
+522 - E operacja Sub niedostępna dla int i string
+523 * E operacja Mul niedostępna dla int i string
+524 / E operacja Div niedostępna dla int i string
+525 % E operacja Mod niedostępna dla int i string
+526 & E operacja BitAnd niedostępna dla int i string
+527 | E operacja BitOr niedostępna dla int i string
+528 ^ E operacja BitXor niedostępna dla int i string
+529 << E operacja Shl niedostępna dla int i string
+530 >> E operacja Shr niedostępna dla int i string
+531 ** E operacja Pow niedostępna dla int i string
+532 == ok F
+533 != ok T
+534 === ok F
+535 !== ok T
+536 < E nie można porównać int z string
+537 > E nie można porównać int z string
+538 <= E nie można porównać int z string
+539 >= E nie można porównać int z string
+540 + E operacja Add niedostępna dla int i string
+541 - E operacja Sub niedostępna dla int i string
+542 * E operacja Mul niedostępna dla int i string
+543 / E operacja Div niedostępna dla int i string
+544 % E operacja Mod niedostępna dla int i string
+545 & E operacja BitAnd niedostępna dla int i string
+546 | E operacja BitOr niedostępna dla int i string
+547 ^ E operacja BitXor niedostępna dla int i string
+548 << E operacja Shl niedostępna dla int i string
+549 >> E operacja Shr niedostępna dla int i string
+550 ** E operacja Pow niedostępna dla int i string
+551 == ok F
+552 != ok T
+553 === ok F
+554 !== ok T
+555 < E nie można porównać int z string
+556 > E nie można porównać int z string
+557 <= E nie można porównać int z string
+558 >= E nie można porównać int z string
+559 + E operacja Add niedostępna dla int i string
+560 - E operacja Sub niedostępna dla int i string
+561 * E operacja Mul niedostępna dla int i string
+562 / E operacja Div niedostępna dla int i string
+563 % E operacja Mod niedostępna dla int i string
+564 & E operacja BitAnd niedostępna dla int i string
+565 | E operacja BitOr niedostępna dla int i string
+566 ^ E operacja BitXor niedostępna dla int i string
+567 << E operacja Shl niedostępna dla int i string
+568 >> E operacja Shr niedostępna dla int i string
+569 ** E operacja Pow niedostępna dla int i string
+570 == ok F
+571 != ok T
+572 === ok F
+573 !== ok T
+574 < E nie można porównać int z array
+575 > E nie można porównać int z array
+576 <= E nie można porównać int z array
+577 >= E nie można porównać int z array
+578 + E operacja Add niedostępna dla int i array
+579 - E operacja Sub niedostępna dla int i array
+580 * E operacja Mul niedostępna dla int i array
+581 / E operacja Div niedostępna dla int i array
+582 % E operacja Mod niedostępna dla int i array
+583 & E operacja BitAnd niedostępna dla int i array
+584 | E operacja BitOr niedostępna dla int i array
+585 ^ E operacja BitXor niedostępna dla int i array
+586 << E operacja Shl niedostępna dla int i array
+587 >> E operacja Shr niedostępna dla int i array
+588 ** E operacja Pow niedostępna dla int i array
+589 == ok F
+590 != ok T
+591 === ok F
+592 !== ok T
+593 < E nie można porównać int z array
+594 > E nie można porównać int z array
+595 <= E nie można porównać int z array
+596 >= E nie można porównać int z array
+597 + E operacja Add niedostępna dla int i array
+598 - E operacja Sub niedostępna dla int i array
+599 * E operacja Mul niedostępna dla int i array
+600 / E operacja Div niedostępna dla int i array
+601 % E operacja Mod niedostępna dla int i array
+602 & E operacja BitAnd niedostępna dla int i array
+603 | E operacja BitOr niedostępna dla int i array
+604 ^ E operacja BitXor niedostępna dla int i array
+605 << E operacja Shl niedostępna dla int i array
+606 >> E operacja Shr niedostępna dla int i array
+607 ** E operacja Pow niedostępna dla int i array
+608 == ok F
+609 != ok T
+610 === ok F
+611 !== ok T
+612 < ok T
+613 > ok F
+614 <= ok T
+615 >= ok F
+616 + ok -1
+617 - ok -1
+618 * ok 0
+619 / E dzielenie przez zero
+620 % E modulo przez zero
+621 & ok 0
+622 | ok -1
+623 ^ ok -1
+624 << ok -1
+625 >> ok -1
+626 ** ok 1
+627 == ok F
+628 != ok T
+629 === ok F
+630 !== ok T
+631 < ok T
+632 > ok F
+633 <= ok T
+634 >= ok F
+635 + ok 0
+636 - ok -2
+637 * ok -1
+638 / ok -1
+639 % ok 0
+640 & ok 1
+641 | ok -1
+642 ^ ok -2
+643 << ok -2
+644 >> ok -1
+645 ** ok -1
+646 == ok T
+647 != ok F
+648 === ok T
+649 !== ok F
+650 < ok F
+651 > ok F
+652 <= ok T
+653 >= ok T
+654 + ok -2
+655 - ok 0
+656 * ok 1
+657 / ok 1
+658 % ok 0
+659 & ok -1
+660 | ok -1
+661 ^ ok 0
+662 << ok -9223372036854775808
+663 >> ok -1
+664 ** ok f-1.0
+665 == ok F
+666 != ok T
+667 === ok F
+668 !== ok T
+669 < ok T
+670 > ok F
+671 <= ok T
+672 >= ok F
+673 + ok 6
+674 - ok -8
+675 * ok -7
+676 / ok f-0.14285714285714285
+677 % ok -1
+678 & ok 7
+679 | ok -1
+680 ^ ok -8
+681 << ok -128
+682 >> ok -1
+683 ** ok -1
+684 == ok F
+685 != ok T
+686 === ok F
+687 !== ok T
+688 < ok T
+689 > ok F
+690 <= ok T
+691 >= ok F
+692 + ok f1.5
+693 - ok f-3.5
+694 * ok f-2.5
+695 / ok f-0.4
+696 % E operacja Mod niedostępna dla int i float
+697 & E operacja BitAnd niedostępna dla int i float
+698 | E operacja BitOr niedostępna dla int i float
+699 ^ E operacja BitXor niedostępna dla int i float
+700 << E operacja Shl niedostępna dla int i float
+701 >> E operacja Shr niedostępna dla int i float
+702 ** ok fNaN
+703 == ok F
+704 != ok T
+705 === ok F
+706 !== ok T
+707 < ok T
+708 > ok F
+709 <= ok T
+710 >= ok F
+711 + ok f-1.0
+712 - ok f-1.0
+713 * ok f0.0
+714 / E dzielenie przez zero
+715 % E operacja Mod niedostępna dla int i float
+716 & E operacja BitAnd niedostępna dla int i float
+717 | E operacja BitOr niedostępna dla int i float
+718 ^ E operacja BitXor niedostępna dla int i float
+719 << E operacja Shl niedostępna dla int i float
+720 >> E operacja Shr niedostępna dla int i float
+721 ** ok f1.0
+722 == ok F
+723 != ok T
+724 === ok F
+725 !== ok T
+726 < ok T
+727 > ok F
+728 <= ok T
+729 >= ok F
+730 + ok 9223372036854775806
+731 - ok -9223372036854775808
+732 * ok -9223372036854775807
+733 / ok f-0.00000000000000000010842021724855044
+734 % ok -1
+735 & ok 9223372036854775807
+736 | ok -1
+737 ^ ok -9223372036854775808
+738 << ok -9223372036854775808
+739 >> ok -1
+740 ** ok -1
+741 == ok F
+742 != ok T
+743 === ok F
+744 !== ok T
+745 < ok F
+746 > ok T
+747 <= ok F
+748 >= ok T
+749 + E przepełnienie liczby całkowitej
+750 - ok 9223372036854775807
+751 * E przepełnienie liczby całkowitej
+752 / ok f0.00000000000000000010842021724855044
+753 % ok -1
+754 & ok -9223372036854775808
+755 | ok -1
+756 ^ ok 9223372036854775807
+757 << ok -1
+758 >> ok -1
+759 ** ok f1.0
+760 == ok F
+761 != ok T
+762 === ok F
+763 !== ok T
+764 < E nie można porównać int z bool
+765 > E nie można porównać int z bool
+766 <= E nie można porównać int z bool
+767 >= E nie można porównać int z bool
+768 + E operacja Add niedostępna dla int i bool
+769 - E operacja Sub niedostępna dla int i bool
+770 * E operacja Mul niedostępna dla int i bool
+771 / E operacja Div niedostępna dla int i bool
+772 % E operacja Mod niedostępna dla int i bool
+773 & E operacja BitAnd niedostępna dla int i bool
+774 | E operacja BitOr niedostępna dla int i bool
+775 ^ E operacja BitXor niedostępna dla int i bool
+776 << E operacja Shl niedostępna dla int i bool
+777 >> E operacja Shr niedostępna dla int i bool
+778 ** E operacja Pow niedostępna dla int i bool
+779 == ok F
+780 != ok T
+781 === ok F
+782 !== ok T
+783 < E nie można porównać int z bool
+784 > E nie można porównać int z bool
+785 <= E nie można porównać int z bool
+786 >= E nie można porównać int z bool
+787 + E operacja Add niedostępna dla int i bool
+788 - E operacja Sub niedostępna dla int i bool
+789 * E operacja Mul niedostępna dla int i bool
+790 / E operacja Div niedostępna dla int i bool
+791 % E operacja Mod niedostępna dla int i bool
+792 & E operacja BitAnd niedostępna dla int i bool
+793 | E operacja BitOr niedostępna dla int i bool
+794 ^ E operacja BitXor niedostępna dla int i bool
+795 << E operacja Shl niedostępna dla int i bool
+796 >> E operacja Shr niedostępna dla int i bool
+797 ** E operacja Pow niedostępna dla int i bool
+798 == ok F
+799 != ok T
+800 === ok F
+801 !== ok T
+802 < E nie można porównać int z null
+803 > E nie można porównać int z null
+804 <= E nie można porównać int z null
+805 >= E nie można porównać int z null
+806 + E operacja Add niedostępna dla int i null
+807 - E operacja Sub niedostępna dla int i null
+808 * E operacja Mul niedostępna dla int i null
+809 / E operacja Div niedostępna dla int i null
+810 % E operacja Mod niedostępna dla int i null
+811 & E operacja BitAnd niedostępna dla int i null
+812 | E operacja BitOr niedostępna dla int i null
+813 ^ E operacja BitXor niedostępna dla int i null
+814 << E operacja Shl niedostępna dla int i null
+815 >> E operacja Shr niedostępna dla int i null
+816 ** E operacja Pow niedostępna dla int i null
+817 == ok F
+818 != ok T
+819 === ok F
+820 !== ok T
+821 < E nie można porównać int z string
+822 > E nie można porównać int z string
+823 <= E nie można porównać int z string
+824 >= E nie można porównać int z string
+825 + E operacja Add niedostępna dla int i string
+826 - E operacja Sub niedostępna dla int i string
+827 * E operacja Mul niedostępna dla int i string
+828 / E operacja Div niedostępna dla int i string
+829 % E operacja Mod niedostępna dla int i string
+830 & E operacja BitAnd niedostępna dla int i string
+831 | E operacja BitOr niedostępna dla int i string
+832 ^ E operacja BitXor niedostępna dla int i string
+833 << E operacja Shl niedostępna dla int i string
+834 >> E operacja Shr niedostępna dla int i string
+835 ** E operacja Pow niedostępna dla int i string
+836 == ok F
+837 != ok T
+838 === ok F
+839 !== ok T
+840 < E nie można porównać int z string
+841 > E nie można porównać int z string
+842 <= E nie można porównać int z string
+843 >= E nie można porównać int z string
+844 + E operacja Add niedostępna dla int i string
+845 - E operacja Sub niedostępna dla int i string
+846 * E operacja Mul niedostępna dla int i string
+847 / E operacja Div niedostępna dla int i string
+848 % E operacja Mod niedostępna dla int i string
+849 & E operacja BitAnd niedostępna dla int i string
+850 | E operacja BitOr niedostępna dla int i string
+851 ^ E operacja BitXor niedostępna dla int i string
+852 << E operacja Shl niedostępna dla int i string
+853 >> E operacja Shr niedostępna dla int i string
+854 ** E operacja Pow niedostępna dla int i string
+855 == ok F
+856 != ok T
+857 === ok F
+858 !== ok T
+859 < E nie można porównać int z string
+860 > E nie można porównać int z string
+861 <= E nie można porównać int z string
+862 >= E nie można porównać int z string
+863 + E operacja Add niedostępna dla int i string
+864 - E operacja Sub niedostępna dla int i string
+865 * E operacja Mul niedostępna dla int i string
+866 / E operacja Div niedostępna dla int i string
+867 % E operacja Mod niedostępna dla int i string
+868 & E operacja BitAnd niedostępna dla int i string
+869 | E operacja BitOr niedostępna dla int i string
+870 ^ E operacja BitXor niedostępna dla int i string
+871 << E operacja Shl niedostępna dla int i string
+872 >> E operacja Shr niedostępna dla int i string
+873 ** E operacja Pow niedostępna dla int i string
+874 == ok F
+875 != ok T
+876 === ok F
+877 !== ok T
+878 < E nie można porównać int z array
+879 > E nie można porównać int z array
+880 <= E nie można porównać int z array
+881 >= E nie można porównać int z array
+882 + E operacja Add niedostępna dla int i array
+883 - E operacja Sub niedostępna dla int i array
+884 * E operacja Mul niedostępna dla int i array
+885 / E operacja Div niedostępna dla int i array
+886 % E operacja Mod niedostępna dla int i array
+887 & E operacja BitAnd niedostępna dla int i array
+888 | E operacja BitOr niedostępna dla int i array
+889 ^ E operacja BitXor niedostępna dla int i array
+890 << E operacja Shl niedostępna dla int i array
+891 >> E operacja Shr niedostępna dla int i array
+892 ** E operacja Pow niedostępna dla int i array
+893 == ok F
+894 != ok T
+895 === ok F
+896 !== ok T
+897 < E nie można porównać int z array
+898 > E nie można porównać int z array
+899 <= E nie można porównać int z array
+900 >= E nie można porównać int z array
+901 + E operacja Add niedostępna dla int i array
+902 - E operacja Sub niedostępna dla int i array
+903 * E operacja Mul niedostępna dla int i array
+904 / E operacja Div niedostępna dla int i array
+905 % E operacja Mod niedostępna dla int i array
+906 & E operacja BitAnd niedostępna dla int i array
+907 | E operacja BitOr niedostępna dla int i array
+908 ^ E operacja BitXor niedostępna dla int i array
+909 << E operacja Shl niedostępna dla int i array
+910 >> E operacja Shr niedostępna dla int i array
+911 ** E operacja Pow niedostępna dla int i array
+912 == ok F
+913 != ok T
+914 === ok F
+915 !== ok T
+916 < ok F
+917 > ok T
+918 <= ok F
+919 >= ok T
+920 + ok 7
+921 - ok 7
+922 * ok 0
+923 / E dzielenie przez zero
+924 % E modulo przez zero
+925 & ok 0
+926 | ok 7
+927 ^ ok 7
+928 << ok 7
+929 >> ok 7
+930 ** ok 1
+931 == ok F
+932 != ok T
+933 === ok F
+934 !== ok T
+935 < ok F
+936 > ok T
+937 <= ok F
+938 >= ok T
+939 + ok 8
+940 - ok 6
+941 * ok 7
+942 / ok 7
+943 % ok 0
+944 & ok 1
+945 | ok 7
+946 ^ ok 6
+947 << ok 14
+948 >> ok 3
+949 ** ok 7
+950 == ok F
+951 != ok T
+952 === ok F
+953 !== ok T
+954 < ok F
+955 > ok T
+956 <= ok F
+957 >= ok T
+958 + ok 6
+959 - ok 8
+960 * ok -7
+961 / ok -7
+962 % ok 0
+963 & ok 7
+964 | ok -1
+965 ^ ok -8
+966 << ok -9223372036854775808
+967 >> ok 0
+968 ** ok f0.14285714285714285
+969 == ok T
+970 != ok F
+971 === ok T
+972 !== ok F
+973 < ok F
+974 > ok F
+975 <= ok T
+976 >= ok T
+977 + ok 14
+978 - ok 0
+979 * ok 49
+980 / ok 1
+981 % ok 0
+982 & ok 7
+983 | ok 7
+984 ^ ok 0
+985 << ok 896
+986 >> ok 0
+987 ** ok 823543
+988 == ok F
+989 != ok T
+990 === ok F
+991 !== ok T
+992 < ok F
+993 > ok T
+994 <= ok F
+995 >= ok T
+996 + ok f9.5
+997 - ok f4.5
+998 * ok f17.5
+999 / ok f2.8
+1000 % E operacja Mod niedostępna dla int i float
+1001 & E operacja BitAnd niedostępna dla int i float
+1002 | E operacja BitOr niedostępna dla int i float
+1003 ^ E operacja BitXor niedostępna dla int i float
+1004 << E operacja Shl niedostępna dla int i float
+1005 >> E operacja Shr niedostępna dla int i float
+1006 ** ok f129.64181424216494
+1007 == ok F
+1008 != ok T
+1009 === ok F
+1010 !== ok T
+1011 < ok F
+1012 > ok T
+1013 <= ok F
+1014 >= ok T
+1015 + ok f7.0
+1016 - ok f7.0
+1017 * ok f-0.0
+1018 / E dzielenie przez zero
+1019 % E operacja Mod niedostępna dla int i float
+1020 & E operacja BitAnd niedostępna dla int i float
+1021 | E operacja BitOr niedostępna dla int i float
+1022 ^ E operacja BitXor niedostępna dla int i float
+1023 << E operacja Shl niedostępna dla int i float
+1024 >> E operacja Shr niedostępna dla int i float
+1025 ** ok f1.0
+1026 == ok F
+1027 != ok T
+1028 === ok F
+1029 !== ok T
+1030 < ok T
+1031 > ok F
+1032 <= ok T
+1033 >= ok F
+1034 + E przepełnienie liczby całkowitej
+1035 - ok -9223372036854775800
+1036 * E przepełnienie liczby całkowitej
+1037 / ok f0.0000000000000000007589415207398531
+1038 % ok 7
+1039 & ok 7
+1040 | ok 9223372036854775807
+1041 ^ ok 9223372036854775800
+1042 << ok -9223372036854775808
+1043 >> ok 0
+1044 ** ok fInfinity
+1045 == ok F
+1046 != ok T
+1047 === ok F
+1048 !== ok T
+1049 < ok F
+1050 > ok T
+1051 <= ok F
+1052 >= ok T
+1053 + ok -9223372036854775801
+1054 - E przepełnienie liczby całkowitej
+1055 * E przepełnienie liczby całkowitej
+1056 / ok f-0.0000000000000000007589415207398531
+1057 % ok 7
+1058 & ok 0
+1059 | ok -9223372036854775801
+1060 ^ ok -9223372036854775801
+1061 << ok 7
+1062 >> ok 7
+1063 ** ok f0.0
+1064 == ok F
+1065 != ok T
+1066 === ok F
+1067 !== ok T
+1068 < E nie można porównać int z bool
+1069 > E nie można porównać int z bool
+1070 <= E nie można porównać int z bool
+1071 >= E nie można porównać int z bool
+1072 + E operacja Add niedostępna dla int i bool
+1073 - E operacja Sub niedostępna dla int i bool
+1074 * E operacja Mul niedostępna dla int i bool
+1075 / E operacja Div niedostępna dla int i bool
+1076 % E operacja Mod niedostępna dla int i bool
+1077 & E operacja BitAnd niedostępna dla int i bool
+1078 | E operacja BitOr niedostępna dla int i bool
+1079 ^ E operacja BitXor niedostępna dla int i bool
+1080 << E operacja Shl niedostępna dla int i bool
+1081 >> E operacja Shr niedostępna dla int i bool
+1082 ** E operacja Pow niedostępna dla int i bool
+1083 == ok F
+1084 != ok T
+1085 === ok F
+1086 !== ok T
+1087 < E nie można porównać int z bool
+1088 > E nie można porównać int z bool
+1089 <= E nie można porównać int z bool
+1090 >= E nie można porównać int z bool
+1091 + E operacja Add niedostępna dla int i bool
+1092 - E operacja Sub niedostępna dla int i bool
+1093 * E operacja Mul niedostępna dla int i bool
+1094 / E operacja Div niedostępna dla int i bool
+1095 % E operacja Mod niedostępna dla int i bool
+1096 & E operacja BitAnd niedostępna dla int i bool
+1097 | E operacja BitOr niedostępna dla int i bool
+1098 ^ E operacja BitXor niedostępna dla int i bool
+1099 << E operacja Shl niedostępna dla int i bool
+1100 >> E operacja Shr niedostępna dla int i bool
+1101 ** E operacja Pow niedostępna dla int i bool
+1102 == ok F
+1103 != ok T
+1104 === ok F
+1105 !== ok T
+1106 < E nie można porównać int z null
+1107 > E nie można porównać int z null
+1108 <= E nie można porównać int z null
+1109 >= E nie można porównać int z null
+1110 + E operacja Add niedostępna dla int i null
+1111 - E operacja Sub niedostępna dla int i null
+1112 * E operacja Mul niedostępna dla int i null
+1113 / E operacja Div niedostępna dla int i null
+1114 % E operacja Mod niedostępna dla int i null
+1115 & E operacja BitAnd niedostępna dla int i null
+1116 | E operacja BitOr niedostępna dla int i null
+1117 ^ E operacja BitXor niedostępna dla int i null
+1118 << E operacja Shl niedostępna dla int i null
+1119 >> E operacja Shr niedostępna dla int i null
+1120 ** E operacja Pow niedostępna dla int i null
+1121 == ok F
+1122 != ok T
+1123 === ok F
+1124 !== ok T
+1125 < E nie można porównać int z string
+1126 > E nie można porównać int z string
+1127 <= E nie można porównać int z string
+1128 >= E nie można porównać int z string
+1129 + E operacja Add niedostępna dla int i string
+1130 - E operacja Sub niedostępna dla int i string
+1131 * E operacja Mul niedostępna dla int i string
+1132 / E operacja Div niedostępna dla int i string
+1133 % E operacja Mod niedostępna dla int i string
+1134 & E operacja BitAnd niedostępna dla int i string
+1135 | E operacja BitOr niedostępna dla int i string
+1136 ^ E operacja BitXor niedostępna dla int i string
+1137 << E operacja Shl niedostępna dla int i string
+1138 >> E operacja Shr niedostępna dla int i string
+1139 ** E operacja Pow niedostępna dla int i string
+1140 == ok F
+1141 != ok T
+1142 === ok F
+1143 !== ok T
+1144 < E nie można porównać int z string
+1145 > E nie można porównać int z string
+1146 <= E nie można porównać int z string
+1147 >= E nie można porównać int z string
+1148 + E operacja Add niedostępna dla int i string
+1149 - E operacja Sub niedostępna dla int i string
+1150 * E operacja Mul niedostępna dla int i string
+1151 / E operacja Div niedostępna dla int i string
+1152 % E operacja Mod niedostępna dla int i string
+1153 & E operacja BitAnd niedostępna dla int i string
+1154 | E operacja BitOr niedostępna dla int i string
+1155 ^ E operacja BitXor niedostępna dla int i string
+1156 << E operacja Shl niedostępna dla int i string
+1157 >> E operacja Shr niedostępna dla int i string
+1158 ** E operacja Pow niedostępna dla int i string
+1159 == ok F
+1160 != ok T
+1161 === ok F
+1162 !== ok T
+1163 < E nie można porównać int z string
+1164 > E nie można porównać int z string
+1165 <= E nie można porównać int z string
+1166 >= E nie można porównać int z string
+1167 + E operacja Add niedostępna dla int i string
+1168 - E operacja Sub niedostępna dla int i string
+1169 * E operacja Mul niedostępna dla int i string
+1170 / E operacja Div niedostępna dla int i string
+1171 % E operacja Mod niedostępna dla int i string
+1172 & E operacja BitAnd niedostępna dla int i string
+1173 | E operacja BitOr niedostępna dla int i string
+1174 ^ E operacja BitXor niedostępna dla int i string
+1175 << E operacja Shl niedostępna dla int i string
+1176 >> E operacja Shr niedostępna dla int i string
+1177 ** E operacja Pow niedostępna dla int i string
+1178 == ok F
+1179 != ok T
+1180 === ok F
+1181 !== ok T
+1182 < E nie można porównać int z array
+1183 > E nie można porównać int z array
+1184 <= E nie można porównać int z array
+1185 >= E nie można porównać int z array
+1186 + E operacja Add niedostępna dla int i array
+1187 - E operacja Sub niedostępna dla int i array
+1188 * E operacja Mul niedostępna dla int i array
+1189 / E operacja Div niedostępna dla int i array
+1190 % E operacja Mod niedostępna dla int i array
+1191 & E operacja BitAnd niedostępna dla int i array
+1192 | E operacja BitOr niedostępna dla int i array
+1193 ^ E operacja BitXor niedostępna dla int i array
+1194 << E operacja Shl niedostępna dla int i array
+1195 >> E operacja Shr niedostępna dla int i array
+1196 ** E operacja Pow niedostępna dla int i array
+1197 == ok F
+1198 != ok T
+1199 === ok F
+1200 !== ok T
+1201 < E nie można porównać int z array
+1202 > E nie można porównać int z array
+1203 <= E nie można porównać int z array
+1204 >= E nie można porównać int z array
+1205 + E operacja Add niedostępna dla int i array
+1206 - E operacja Sub niedostępna dla int i array
+1207 * E operacja Mul niedostępna dla int i array
+1208 / E operacja Div niedostępna dla int i array
+1209 % E operacja Mod niedostępna dla int i array
+1210 & E operacja BitAnd niedostępna dla int i array
+1211 | E operacja BitOr niedostępna dla int i array
+1212 ^ E operacja BitXor niedostępna dla int i array
+1213 << E operacja Shl niedostępna dla int i array
+1214 >> E operacja Shr niedostępna dla int i array
+1215 ** E operacja Pow niedostępna dla int i array
+1216 == ok F
+1217 != ok T
+1218 === ok F
+1219 !== ok T
+1220 < ok F
+1221 > ok T
+1222 <= ok F
+1223 >= ok T
+1224 + ok f2.5
+1225 - ok f2.5
+1226 * ok f0.0
+1227 / E dzielenie przez zero
+1228 % E operacja Mod niedostępna dla float i int
+1229 & E operacja BitAnd niedostępna dla float i int
+1230 | E operacja BitOr niedostępna dla float i int
+1231 ^ E operacja BitXor niedostępna dla float i int
+1232 << E operacja Shl niedostępna dla float i int
+1233 >> E operacja Shr niedostępna dla float i int
+1234 ** ok f1.0
+1235 == ok F
+1236 != ok T
+1237 === ok F
+1238 !== ok T
+1239 < ok F
+1240 > ok T
+1241 <= ok F
+1242 >= ok T
+1243 + ok f3.5
+1244 - ok f1.5
+1245 * ok f2.5
+1246 / ok f2.5
+1247 % E operacja Mod niedostępna dla float i int
+1248 & E operacja BitAnd niedostępna dla float i int
+1249 | E operacja BitOr niedostępna dla float i int
+1250 ^ E operacja BitXor niedostępna dla float i int
+1251 << E operacja Shl niedostępna dla float i int
+1252 >> E operacja Shr niedostępna dla float i int
+1253 ** ok f2.5
+1254 == ok F
+1255 != ok T
+1256 === ok F
+1257 !== ok T
+1258 < ok F
+1259 > ok T
+1260 <= ok F
+1261 >= ok T
+1262 + ok f1.5
+1263 - ok f3.5
+1264 * ok f-2.5
+1265 / ok f-2.5
+1266 % E operacja Mod niedostępna dla float i int
+1267 & E operacja BitAnd niedostępna dla float i int
+1268 | E operacja BitOr niedostępna dla float i int
+1269 ^ E operacja BitXor niedostępna dla float i int
+1270 << E operacja Shl niedostępna dla float i int
+1271 >> E operacja Shr niedostępna dla float i int
+1272 ** ok f0.4
+1273 == ok F
+1274 != ok T
+1275 === ok F
+1276 !== ok T
+1277 < ok T
+1278 > ok F
+1279 <= ok T
+1280 >= ok F
+1281 + ok f9.5
+1282 - ok f-4.5
+1283 * ok f17.5
+1284 / ok f0.35714285714285715
+1285 % E operacja Mod niedostępna dla float i int
+1286 & E operacja BitAnd niedostępna dla float i int
+1287 | E operacja BitOr niedostępna dla float i int
+1288 ^ E operacja BitXor niedostępna dla float i int
+1289 << E operacja Shl niedostępna dla float i int
+1290 >> E operacja Shr niedostępna dla float i int
+1291 ** ok f610.3515625
+1292 == ok T
+1293 != ok F
+1294 === ok T
+1295 !== ok F
+1296 < ok F
+1297 > ok F
+1298 <= ok T
+1299 >= ok T
+1300 + ok f5.0
+1301 - ok f0.0
+1302 * ok f6.25
+1303 / ok f1.0
+1304 % E operacja Mod niedostępna dla float i float
+1305 & E operacja BitAnd niedostępna dla float i float
+1306 | E operacja BitOr niedostępna dla float i float
+1307 ^ E operacja BitXor niedostępna dla float i float
+1308 << E operacja Shl niedostępna dla float i float
+1309 >> E operacja Shr niedostępna dla float i float
+1310 ** ok f9.882117688026186
+1311 == ok F
+1312 != ok T
+1313 === ok F
+1314 !== ok T
+1315 < ok F
+1316 > ok T
+1317 <= ok F
+1318 >= ok T
+1319 + ok f2.5
+1320 - ok f2.5
+1321 * ok f-0.0
+1322 / E dzielenie przez zero
+1323 % E operacja Mod niedostępna dla float i float
+1324 & E operacja BitAnd niedostępna dla float i float
+1325 | E operacja BitOr niedostępna dla float i float
+1326 ^ E operacja BitXor niedostępna dla float i float
+1327 << E operacja Shl niedostępna dla float i float
+1328 >> E operacja Shr niedostępna dla float i float
+1329 ** ok f1.0
+1330 == ok F
+1331 != ok T
+1332 === ok F
+1333 !== ok T
+1334 < ok T
+1335 > ok F
+1336 <= ok T
+1337 >= ok F
+1338 + ok f9223372036854776000
+1339 - ok f-9223372036854776000
+1340 * ok f23058430092136940000
+1341 / ok f0.0000000000000000002710505431213761
+1342 % E operacja Mod niedostępna dla float i int
+1343 & E operacja BitAnd niedostępna dla float i int
+1344 | E operacja BitOr niedostępna dla float i int
+1345 ^ E operacja BitXor niedostępna dla float i int
+1346 << E operacja Shl niedostępna dla float i int
+1347 >> E operacja Shr niedostępna dla float i int
+1348 ** ok fInfinity
+1349 == ok F
+1350 != ok T
+1351 === ok F
+1352 !== ok T
+1353 < ok F
+1354 > ok T
+1355 <= ok F
+1356 >= ok T
+1357 + ok f-9223372036854776000
+1358 - ok f9223372036854776000
+1359 * ok f-23058430092136940000
+1360 / ok f-0.0000000000000000002710505431213761
+1361 % E operacja Mod niedostępna dla float i int
+1362 & E operacja BitAnd niedostępna dla float i int
+1363 | E operacja BitOr niedostępna dla float i int
+1364 ^ E operacja BitXor niedostępna dla float i int
+1365 << E operacja Shl niedostępna dla float i int
+1366 >> E operacja Shr niedostępna dla float i int
+1367 ** ok f0.0
+1368 == ok F
+1369 != ok T
+1370 === ok F
+1371 !== ok T
+1372 < E nie można porównać float z bool
+1373 > E nie można porównać float z bool
+1374 <= E nie można porównać float z bool
+1375 >= E nie można porównać float z bool
+1376 + E operacja Add niedostępna dla float i bool
+1377 - E operacja Sub niedostępna dla float i bool
+1378 * E operacja Mul niedostępna dla float i bool
+1379 / E operacja Div niedostępna dla float i bool
+1380 % E operacja Mod niedostępna dla float i bool
+1381 & E operacja BitAnd niedostępna dla float i bool
+1382 | E operacja BitOr niedostępna dla float i bool
+1383 ^ E operacja BitXor niedostępna dla float i bool
+1384 << E operacja Shl niedostępna dla float i bool
+1385 >> E operacja Shr niedostępna dla float i bool
+1386 ** E operacja Pow niedostępna dla float i bool
+1387 == ok F
+1388 != ok T
+1389 === ok F
+1390 !== ok T
+1391 < E nie można porównać float z bool
+1392 > E nie można porównać float z bool
+1393 <= E nie można porównać float z bool
+1394 >= E nie można porównać float z bool
+1395 + E operacja Add niedostępna dla float i bool
+1396 - E operacja Sub niedostępna dla float i bool
+1397 * E operacja Mul niedostępna dla float i bool
+1398 / E operacja Div niedostępna dla float i bool
+1399 % E operacja Mod niedostępna dla float i bool
+1400 & E operacja BitAnd niedostępna dla float i bool
+1401 | E operacja BitOr niedostępna dla float i bool
+1402 ^ E operacja BitXor niedostępna dla float i bool
+1403 << E operacja Shl niedostępna dla float i bool
+1404 >> E operacja Shr niedostępna dla float i bool
+1405 ** E operacja Pow niedostępna dla float i bool
+1406 == ok F
+1407 != ok T
+1408 === ok F
+1409 !== ok T
+1410 < E nie można porównać float z null
+1411 > E nie można porównać float z null
+1412 <= E nie można porównać float z null
+1413 >= E nie można porównać float z null
+1414 + E operacja Add niedostępna dla float i null
+1415 - E operacja Sub niedostępna dla float i null
+1416 * E operacja Mul niedostępna dla float i null
+1417 / E operacja Div niedostępna dla float i null
+1418 % E operacja Mod niedostępna dla float i null
+1419 & E operacja BitAnd niedostępna dla float i null
+1420 | E operacja BitOr niedostępna dla float i null
+1421 ^ E operacja BitXor niedostępna dla float i null
+1422 << E operacja Shl niedostępna dla float i null
+1423 >> E operacja Shr niedostępna dla float i null
+1424 ** E operacja Pow niedostępna dla float i null
+1425 == ok F
+1426 != ok T
+1427 === ok F
+1428 !== ok T
+1429 < E nie można porównać float z string
+1430 > E nie można porównać float z string
+1431 <= E nie można porównać float z string
+1432 >= E nie można porównać float z string
+1433 + E operacja Add niedostępna dla float i string
+1434 - E operacja Sub niedostępna dla float i string
+1435 * E operacja Mul niedostępna dla float i string
+1436 / E operacja Div niedostępna dla float i string
+1437 % E operacja Mod niedostępna dla float i string
+1438 & E operacja BitAnd niedostępna dla float i string
+1439 | E operacja BitOr niedostępna dla float i string
+1440 ^ E operacja BitXor niedostępna dla float i string
+1441 << E operacja Shl niedostępna dla float i string
+1442 >> E operacja Shr niedostępna dla float i string
+1443 ** E operacja Pow niedostępna dla float i string
+1444 == ok F
+1445 != ok T
+1446 === ok F
+1447 !== ok T
+1448 < E nie można porównać float z string
+1449 > E nie można porównać float z string
+1450 <= E nie można porównać float z string
+1451 >= E nie można porównać float z string
+1452 + E operacja Add niedostępna dla float i string
+1453 - E operacja Sub niedostępna dla float i string
+1454 * E operacja Mul niedostępna dla float i string
+1455 / E operacja Div niedostępna dla float i string
+1456 % E operacja Mod niedostępna dla float i string
+1457 & E operacja BitAnd niedostępna dla float i string
+1458 | E operacja BitOr niedostępna dla float i string
+1459 ^ E operacja BitXor niedostępna dla float i string
+1460 << E operacja Shl niedostępna dla float i string
+1461 >> E operacja Shr niedostępna dla float i string
+1462 ** E operacja Pow niedostępna dla float i string
+1463 == ok F
+1464 != ok T
+1465 === ok F
+1466 !== ok T
+1467 < E nie można porównać float z string
+1468 > E nie można porównać float z string
+1469 <= E nie można porównać float z string
+1470 >= E nie można porównać float z string
+1471 + E operacja Add niedostępna dla float i string
+1472 - E operacja Sub niedostępna dla float i string
+1473 * E operacja Mul niedostępna dla float i string
+1474 / E operacja Div niedostępna dla float i string
+1475 % E operacja Mod niedostępna dla float i string
+1476 & E operacja BitAnd niedostępna dla float i string
+1477 | E operacja BitOr niedostępna dla float i string
+1478 ^ E operacja BitXor niedostępna dla float i string
+1479 << E operacja Shl niedostępna dla float i string
+1480 >> E operacja Shr niedostępna dla float i string
+1481 ** E operacja Pow niedostępna dla float i string
+1482 == ok F
+1483 != ok T
+1484 === ok F
+1485 !== ok T
+1486 < E nie można porównać float z array
+1487 > E nie można porównać float z array
+1488 <= E nie można porównać float z array
+1489 >= E nie można porównać float z array
+1490 + E operacja Add niedostępna dla float i array
+1491 - E operacja Sub niedostępna dla float i array
+1492 * E operacja Mul niedostępna dla float i array
+1493 / E operacja Div niedostępna dla float i array
+1494 % E operacja Mod niedostępna dla float i array
+1495 & E operacja BitAnd niedostępna dla float i array
+1496 | E operacja BitOr niedostępna dla float i array
+1497 ^ E operacja BitXor niedostępna dla float i array
+1498 << E operacja Shl niedostępna dla float i array
+1499 >> E operacja Shr niedostępna dla float i array
+1500 ** E operacja Pow niedostępna dla float i array
+1501 == ok F
+1502 != ok T
+1503 === ok F
+1504 !== ok T
+1505 < E nie można porównać float z array
+1506 > E nie można porównać float z array
+1507 <= E nie można porównać float z array
+1508 >= E nie można porównać float z array
+1509 + E operacja Add niedostępna dla float i array
+1510 - E operacja Sub niedostępna dla float i array
+1511 * E operacja Mul niedostępna dla float i array
+1512 / E operacja Div niedostępna dla float i array
+1513 % E operacja Mod niedostępna dla float i array
+1514 & E operacja BitAnd niedostępna dla float i array
+1515 | E operacja BitOr niedostępna dla float i array
+1516 ^ E operacja BitXor niedostępna dla float i array
+1517 << E operacja Shl niedostępna dla float i array
+1518 >> E operacja Shr niedostępna dla float i array
+1519 ** E operacja Pow niedostępna dla float i array
+1520 == ok T
+1521 != ok F
+1522 === ok F
+1523 !== ok T
+1524 < ok F
+1525 > ok F
+1526 <= ok T
+1527 >= ok T
+1528 + ok f0.0
+1529 - ok f-0.0
+1530 * ok f-0.0
+1531 / E dzielenie przez zero
+1532 % E operacja Mod niedostępna dla float i int
+1533 & E operacja BitAnd niedostępna dla float i int
+1534 | E operacja BitOr niedostępna dla float i int
+1535 ^ E operacja BitXor niedostępna dla float i int
+1536 << E operacja Shl niedostępna dla float i int
+1537 >> E operacja Shr niedostępna dla float i int
+1538 ** ok f1.0
+1539 == ok F
+1540 != ok T
+1541 === ok F
+1542 !== ok T
+1543 < ok T
+1544 > ok F
+1545 <= ok T
+1546 >= ok F
+1547 + ok f1.0
+1548 - ok f-1.0
+1549 * ok f-0.0
+1550 / ok f-0.0
+1551 % E operacja Mod niedostępna dla float i int
+1552 & E operacja BitAnd niedostępna dla float i int
+1553 | E operacja BitOr niedostępna dla float i int
+1554 ^ E operacja BitXor niedostępna dla float i int
+1555 << E operacja Shl niedostępna dla float i int
+1556 >> E operacja Shr niedostępna dla float i int
+1557 ** ok f-0.0
+1558 == ok F
+1559 != ok T
+1560 === ok F
+1561 !== ok T
+1562 < ok F
+1563 > ok T
+1564 <= ok F
+1565 >= ok T
+1566 + ok f-1.0
+1567 - ok f1.0
+1568 * ok f0.0
+1569 / ok f0.0
+1570 % E operacja Mod niedostępna dla float i int
+1571 & E operacja BitAnd niedostępna dla float i int
+1572 | E operacja BitOr niedostępna dla float i int
+1573 ^ E operacja BitXor niedostępna dla float i int
+1574 << E operacja Shl niedostępna dla float i int
+1575 >> E operacja Shr niedostępna dla float i int
+1576 ** ok f-Infinity
+1577 == ok F
+1578 != ok T
+1579 === ok F
+1580 !== ok T
+1581 < ok T
+1582 > ok F
+1583 <= ok T
+1584 >= ok F
+1585 + ok f7.0
+1586 - ok f-7.0
+1587 * ok f-0.0
+1588 / ok f-0.0
+1589 % E operacja Mod niedostępna dla float i int
+1590 & E operacja BitAnd niedostępna dla float i int
+1591 | E operacja BitOr niedostępna dla float i int
+1592 ^ E operacja BitXor niedostępna dla float i int
+1593 << E operacja Shl niedostępna dla float i int
+1594 >> E operacja Shr niedostępna dla float i int
+1595 ** ok f-0.0
+1596 == ok F
+1597 != ok T
+1598 === ok F
+1599 !== ok T
+1600 < ok T
+1601 > ok F
+1602 <= ok T
+1603 >= ok F
+1604 + ok f2.5
+1605 - ok f-2.5
+1606 * ok f-0.0
+1607 / ok f-0.0
+1608 % E operacja Mod niedostępna dla float i float
+1609 & E operacja BitAnd niedostępna dla float i float
+1610 | E operacja BitOr niedostępna dla float i float
+1611 ^ E operacja BitXor niedostępna dla float i float
+1612 << E operacja Shl niedostępna dla float i float
+1613 >> E operacja Shr niedostępna dla float i float
+1614 ** ok f0.0
+1615 == ok T
+1616 != ok F
+1617 === ok T
+1618 !== ok F
+1619 < ok F
+1620 > ok F
+1621 <= ok T
+1622 >= ok T
+1623 + ok f-0.0
+1624 - ok f0.0
+1625 * ok f0.0
+1626 / E dzielenie przez zero
+1627 % E operacja Mod niedostępna dla float i float
+1628 & E operacja BitAnd niedostępna dla float i float
+1629 | E operacja BitOr niedostępna dla float i float
+1630 ^ E operacja BitXor niedostępna dla float i float
+1631 << E operacja Shl niedostępna dla float i float
+1632 >> E operacja Shr niedostępna dla float i float
+1633 ** ok f1.0
+1634 == ok F
+1635 != ok T
+1636 === ok F
+1637 !== ok T
+1638 < ok T
+1639 > ok F
+1640 <= ok T
+1641 >= ok F
+1642 + ok f9223372036854776000
+1643 - ok f-9223372036854776000
+1644 * ok f-0.0
+1645 / ok f-0.0
+1646 % E operacja Mod niedostępna dla float i int
+1647 & E operacja BitAnd niedostępna dla float i int
+1648 | E operacja BitOr niedostępna dla float i int
+1649 ^ E operacja BitXor niedostępna dla float i int
+1650 << E operacja Shl niedostępna dla float i int
+1651 >> E operacja Shr niedostępna dla float i int
+1652 ** ok f0.0
+1653 == ok F
+1654 != ok T
+1655 === ok F
+1656 !== ok T
+1657 < ok F
+1658 > ok T
+1659 <= ok F
+1660 >= ok T
+1661 + ok f-9223372036854776000
+1662 - ok f9223372036854776000
+1663 * ok f0.0
+1664 / ok f0.0
+1665 % E operacja Mod niedostępna dla float i int
+1666 & E operacja BitAnd niedostępna dla float i int
+1667 | E operacja BitOr niedostępna dla float i int
+1668 ^ E operacja BitXor niedostępna dla float i int
+1669 << E operacja Shl niedostępna dla float i int
+1670 >> E operacja Shr niedostępna dla float i int
+1671 ** ok fInfinity
+1672 == ok F
+1673 != ok T
+1674 === ok F
+1675 !== ok T
+1676 < E nie można porównać float z bool
+1677 > E nie można porównać float z bool
+1678 <= E nie można porównać float z bool
+1679 >= E nie można porównać float z bool
+1680 + E operacja Add niedostępna dla float i bool
+1681 - E operacja Sub niedostępna dla float i bool
+1682 * E operacja Mul niedostępna dla float i bool
+1683 / E operacja Div niedostępna dla float i bool
+1684 % E operacja Mod niedostępna dla float i bool
+1685 & E operacja BitAnd niedostępna dla float i bool
+1686 | E operacja BitOr niedostępna dla float i bool
+1687 ^ E operacja BitXor niedostępna dla float i bool
+1688 << E operacja Shl niedostępna dla float i bool
+1689 >> E operacja Shr niedostępna dla float i bool
+1690 ** E operacja Pow niedostępna dla float i bool
+1691 == ok F
+1692 != ok T
+1693 === ok F
+1694 !== ok T
+1695 < E nie można porównać float z bool
+1696 > E nie można porównać float z bool
+1697 <= E nie można porównać float z bool
+1698 >= E nie można porównać float z bool
+1699 + E operacja Add niedostępna dla float i bool
+1700 - E operacja Sub niedostępna dla float i bool
+1701 * E operacja Mul niedostępna dla float i bool
+1702 / E operacja Div niedostępna dla float i bool
+1703 % E operacja Mod niedostępna dla float i bool
+1704 & E operacja BitAnd niedostępna dla float i bool
+1705 | E operacja BitOr niedostępna dla float i bool
+1706 ^ E operacja BitXor niedostępna dla float i bool
+1707 << E operacja Shl niedostępna dla float i bool
+1708 >> E operacja Shr niedostępna dla float i bool
+1709 ** E operacja Pow niedostępna dla float i bool
+1710 == ok F
+1711 != ok T
+1712 === ok F
+1713 !== ok T
+1714 < E nie można porównać float z null
+1715 > E nie można porównać float z null
+1716 <= E nie można porównać float z null
+1717 >= E nie można porównać float z null
+1718 + E operacja Add niedostępna dla float i null
+1719 - E operacja Sub niedostępna dla float i null
+1720 * E operacja Mul niedostępna dla float i null
+1721 / E operacja Div niedostępna dla float i null
+1722 % E operacja Mod niedostępna dla float i null
+1723 & E operacja BitAnd niedostępna dla float i null
+1724 | E operacja BitOr niedostępna dla float i null
+1725 ^ E operacja BitXor niedostępna dla float i null
+1726 << E operacja Shl niedostępna dla float i null
+1727 >> E operacja Shr niedostępna dla float i null
+1728 ** E operacja Pow niedostępna dla float i null
+1729 == ok F
+1730 != ok T
+1731 === ok F
+1732 !== ok T
+1733 < E nie można porównać float z string
+1734 > E nie można porównać float z string
+1735 <= E nie można porównać float z string
+1736 >= E nie można porównać float z string
+1737 + E operacja Add niedostępna dla float i string
+1738 - E operacja Sub niedostępna dla float i string
+1739 * E operacja Mul niedostępna dla float i string
+1740 / E operacja Div niedostępna dla float i string
+1741 % E operacja Mod niedostępna dla float i string
+1742 & E operacja BitAnd niedostępna dla float i string
+1743 | E operacja BitOr niedostępna dla float i string
+1744 ^ E operacja BitXor niedostępna dla float i string
+1745 << E operacja Shl niedostępna dla float i string
+1746 >> E operacja Shr niedostępna dla float i string
+1747 ** E operacja Pow niedostępna dla float i string
+1748 == ok F
+1749 != ok T
+1750 === ok F
+1751 !== ok T
+1752 < E nie można porównać float z string
+1753 > E nie można porównać float z string
+1754 <= E nie można porównać float z string
+1755 >= E nie można porównać float z string
+1756 + E operacja Add niedostępna dla float i string
+1757 - E operacja Sub niedostępna dla float i string
+1758 * E operacja Mul niedostępna dla float i string
+1759 / E operacja Div niedostępna dla float i string
+1760 % E operacja Mod niedostępna dla float i string
+1761 & E operacja BitAnd niedostępna dla float i string
+1762 | E operacja BitOr niedostępna dla float i string
+1763 ^ E operacja BitXor niedostępna dla float i string
+1764 << E operacja Shl niedostępna dla float i string
+1765 >> E operacja Shr niedostępna dla float i string
+1766 ** E operacja Pow niedostępna dla float i string
+1767 == ok F
+1768 != ok T
+1769 === ok F
+1770 !== ok T
+1771 < E nie można porównać float z string
+1772 > E nie można porównać float z string
+1773 <= E nie można porównać float z string
+1774 >= E nie można porównać float z string
+1775 + E operacja Add niedostępna dla float i string
+1776 - E operacja Sub niedostępna dla float i string
+1777 * E operacja Mul niedostępna dla float i string
+1778 / E operacja Div niedostępna dla float i string
+1779 % E operacja Mod niedostępna dla float i string
+1780 & E operacja BitAnd niedostępna dla float i string
+1781 | E operacja BitOr niedostępna dla float i string
+1782 ^ E operacja BitXor niedostępna dla float i string
+1783 << E operacja Shl niedostępna dla float i string
+1784 >> E operacja Shr niedostępna dla float i string
+1785 ** E operacja Pow niedostępna dla float i string
+1786 == ok F
+1787 != ok T
+1788 === ok F
+1789 !== ok T
+1790 < E nie można porównać float z array
+1791 > E nie można porównać float z array
+1792 <= E nie można porównać float z array
+1793 >= E nie można porównać float z array
+1794 + E operacja Add niedostępna dla float i array
+1795 - E operacja Sub niedostępna dla float i array
+1796 * E operacja Mul niedostępna dla float i array
+1797 / E operacja Div niedostępna dla float i array
+1798 % E operacja Mod niedostępna dla float i array
+1799 & E operacja BitAnd niedostępna dla float i array
+1800 | E operacja BitOr niedostępna dla float i array
+1801 ^ E operacja BitXor niedostępna dla float i array
+1802 << E operacja Shl niedostępna dla float i array
+1803 >> E operacja Shr niedostępna dla float i array
+1804 ** E operacja Pow niedostępna dla float i array
+1805 == ok F
+1806 != ok T
+1807 === ok F
+1808 !== ok T
+1809 < E nie można porównać float z array
+1810 > E nie można porównać float z array
+1811 <= E nie można porównać float z array
+1812 >= E nie można porównać float z array
+1813 + E operacja Add niedostępna dla float i array
+1814 - E operacja Sub niedostępna dla float i array
+1815 * E operacja Mul niedostępna dla float i array
+1816 / E operacja Div niedostępna dla float i array
+1817 % E operacja Mod niedostępna dla float i array
+1818 & E operacja BitAnd niedostępna dla float i array
+1819 | E operacja BitOr niedostępna dla float i array
+1820 ^ E operacja BitXor niedostępna dla float i array
+1821 << E operacja Shl niedostępna dla float i array
+1822 >> E operacja Shr niedostępna dla float i array
+1823 ** E operacja Pow niedostępna dla float i array
+1824 == ok F
+1825 != ok T
+1826 === ok F
+1827 !== ok T
+1828 < ok F
+1829 > ok T
+1830 <= ok F
+1831 >= ok T
+1832 + ok 9223372036854775807
+1833 - ok 9223372036854775807
+1834 * ok 0
+1835 / E dzielenie przez zero
+1836 % E modulo przez zero
+1837 & ok 0
+1838 | ok 9223372036854775807
+1839 ^ ok 9223372036854775807
+1840 << ok 9223372036854775807
+1841 >> ok 9223372036854775807
+1842 ** ok 1
+1843 == ok F
+1844 != ok T
+1845 === ok F
+1846 !== ok T
+1847 < ok F
+1848 > ok T
+1849 <= ok F
+1850 >= ok T
+1851 + E przepełnienie liczby całkowitej
+1852 - ok 9223372036854775806
+1853 * ok 9223372036854775807
+1854 / ok 9223372036854775807
+1855 % ok 0
+1856 & ok 1
+1857 | ok 9223372036854775807
+1858 ^ ok 9223372036854775806
+1859 << ok -2
+1860 >> ok 4611686018427387903
+1861 ** ok 9223372036854775807
+1862 == ok F
+1863 != ok T
+1864 === ok F
+1865 !== ok T
+1866 < ok F
+1867 > ok T
+1868 <= ok F
+1869 >= ok T
+1870 + ok 9223372036854775806
+1871 - E przepełnienie liczby całkowitej
+1872 * ok -9223372036854775807
+1873 / ok -9223372036854775807
+1874 % ok 0
+1875 & ok 9223372036854775807
+1876 | ok -1
+1877 ^ ok -9223372036854775808
+1878 << ok -9223372036854775808
+1879 >> ok 0
+1880 ** ok f0.00000000000000000010842021724855044
+1881 == ok F
+1882 != ok T
+1883 === ok F
+1884 !== ok T
+1885 < ok F
+1886 > ok T
+1887 <= ok F
+1888 >= ok T
+1889 + E przepełnienie liczby całkowitej
+1890 - ok 9223372036854775800
+1891 * E przepełnienie liczby całkowitej
+1892 / ok 1317624576693539401
+1893 % ok 0
+1894 & ok 7
+1895 | ok 9223372036854775807
+1896 ^ ok 9223372036854775800
+1897 << ok -128
+1898 >> ok 72057594037927935
+1899 ** ok f5678427533559429000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+1900 == ok F
+1901 != ok T
+1902 === ok F
+1903 !== ok T
+1904 < ok F
+1905 > ok T
+1906 <= ok F
+1907 >= ok T
+1908 + ok f9223372036854776000
+1909 - ok f9223372036854776000
+1910 * ok f23058430092136940000
+1911 / ok f3689348814741910500
+1912 % E operacja Mod niedostępna dla int i float
+1913 & E operacja BitAnd niedostępna dla int i float
+1914 | E operacja BitOr niedostępna dla int i float
+1915 ^ E operacja BitXor niedostępna dla int i float
+1916 << E operacja Shl niedostępna dla int i float
+1917 >> E operacja Shr niedostępna dla int i float
+1918 ** ok f258359429617980940000000000000000000000000000000
+1919 == ok F
+1920 != ok T
+1921 === ok F
+1922 !== ok T
+1923 < ok F
+1924 > ok T
+1925 <= ok F
+1926 >= ok T
+1927 + ok f9223372036854776000
+1928 - ok f9223372036854776000
+1929 * ok f-0.0
+1930 / E dzielenie przez zero
+1931 % E operacja Mod niedostępna dla int i float
+1932 & E operacja BitAnd niedostępna dla int i float
+1933 | E operacja BitOr niedostępna dla int i float
+1934 ^ E operacja BitXor niedostępna dla int i float
+1935 << E operacja Shl niedostępna dla int i float
+1936 >> E operacja Shr niedostępna dla int i float
+1937 ** ok f1.0
+1938 == ok T
+1939 != ok F
+1940 === ok T
+1941 !== ok F
+1942 < ok F
+1943 > ok F
+1944 <= ok T
+1945 >= ok T
+1946 + E przepełnienie liczby całkowitej
+1947 - ok 0
+1948 * E przepełnienie liczby całkowitej
+1949 / ok 1
+1950 % ok 0
+1951 & ok 9223372036854775807
+1952 | ok 9223372036854775807
+1953 ^ ok 0
+1954 << ok -9223372036854775808
+1955 >> ok 0
+1956 ** ok fInfinity
+1957 == ok F
+1958 != ok T
+1959 === ok F
+1960 !== ok T
+1961 < ok F
+1962 > ok T
+1963 <= ok F
+1964 >= ok T
+1965 + ok -1
+1966 - E przepełnienie liczby całkowitej
+1967 * E przepełnienie liczby całkowitej
+1968 / ok f-1.0
+1969 % ok 9223372036854775807
+1970 & ok 0
+1971 | ok -1
+1972 ^ ok -1
+1973 << ok 9223372036854775807
+1974 >> ok 9223372036854775807
+1975 ** ok f0.0
+1976 == ok F
+1977 != ok T
+1978 === ok F
+1979 !== ok T
+1980 < E nie można porównać int z bool
+1981 > E nie można porównać int z bool
+1982 <= E nie można porównać int z bool
+1983 >= E nie można porównać int z bool
+1984 + E operacja Add niedostępna dla int i bool
+1985 - E operacja Sub niedostępna dla int i bool
+1986 * E operacja Mul niedostępna dla int i bool
+1987 / E operacja Div niedostępna dla int i bool
+1988 % E operacja Mod niedostępna dla int i bool
+1989 & E operacja BitAnd niedostępna dla int i bool
+1990 | E operacja BitOr niedostępna dla int i bool
+1991 ^ E operacja BitXor niedostępna dla int i bool
+1992 << E operacja Shl niedostępna dla int i bool
+1993 >> E operacja Shr niedostępna dla int i bool
+1994 ** E operacja Pow niedostępna dla int i bool
+1995 == ok F
+1996 != ok T
+1997 === ok F
+1998 !== ok T
+1999 < E nie można porównać int z bool
+2000 > E nie można porównać int z bool
+2001 <= E nie można porównać int z bool
+2002 >= E nie można porównać int z bool
+2003 + E operacja Add niedostępna dla int i bool
+2004 - E operacja Sub niedostępna dla int i bool
+2005 * E operacja Mul niedostępna dla int i bool
+2006 / E operacja Div niedostępna dla int i bool
+2007 % E operacja Mod niedostępna dla int i bool
+2008 & E operacja BitAnd niedostępna dla int i bool
+2009 | E operacja BitOr niedostępna dla int i bool
+2010 ^ E operacja BitXor niedostępna dla int i bool
+2011 << E operacja Shl niedostępna dla int i bool
+2012 >> E operacja Shr niedostępna dla int i bool
+2013 ** E operacja Pow niedostępna dla int i bool
+2014 == ok F
+2015 != ok T
+2016 === ok F
+2017 !== ok T
+2018 < E nie można porównać int z null
+2019 > E nie można porównać int z null
+2020 <= E nie można porównać int z null
+2021 >= E nie można porównać int z null
+2022 + E operacja Add niedostępna dla int i null
+2023 - E operacja Sub niedostępna dla int i null
+2024 * E operacja Mul niedostępna dla int i null
+2025 / E operacja Div niedostępna dla int i null
+2026 % E operacja Mod niedostępna dla int i null
+2027 & E operacja BitAnd niedostępna dla int i null
+2028 | E operacja BitOr niedostępna dla int i null
+2029 ^ E operacja BitXor niedostępna dla int i null
+2030 << E operacja Shl niedostępna dla int i null
+2031 >> E operacja Shr niedostępna dla int i null
+2032 ** E operacja Pow niedostępna dla int i null
+2033 == ok F
+2034 != ok T
+2035 === ok F
+2036 !== ok T
+2037 < E nie można porównać int z string
+2038 > E nie można porównać int z string
+2039 <= E nie można porównać int z string
+2040 >= E nie można porównać int z string
+2041 + E operacja Add niedostępna dla int i string
+2042 - E operacja Sub niedostępna dla int i string
+2043 * E operacja Mul niedostępna dla int i string
+2044 / E operacja Div niedostępna dla int i string
+2045 % E operacja Mod niedostępna dla int i string
+2046 & E operacja BitAnd niedostępna dla int i string
+2047 | E operacja BitOr niedostępna dla int i string
+2048 ^ E operacja BitXor niedostępna dla int i string
+2049 << E operacja Shl niedostępna dla int i string
+2050 >> E operacja Shr niedostępna dla int i string
+2051 ** E operacja Pow niedostępna dla int i string
+2052 == ok F
+2053 != ok T
+2054 === ok F
+2055 !== ok T
+2056 < E nie można porównać int z string
+2057 > E nie można porównać int z string
+2058 <= E nie można porównać int z string
+2059 >= E nie można porównać int z string
+2060 + E operacja Add niedostępna dla int i string
+2061 - E operacja Sub niedostępna dla int i string
+2062 * E operacja Mul niedostępna dla int i string
+2063 / E operacja Div niedostępna dla int i string
+2064 % E operacja Mod niedostępna dla int i string
+2065 & E operacja BitAnd niedostępna dla int i string
+2066 | E operacja BitOr niedostępna dla int i string
+2067 ^ E operacja BitXor niedostępna dla int i string
+2068 << E operacja Shl niedostępna dla int i string
+2069 >> E operacja Shr niedostępna dla int i string
+2070 ** E operacja Pow niedostępna dla int i string
+2071 == ok F
+2072 != ok T
+2073 === ok F
+2074 !== ok T
+2075 < E nie można porównać int z string
+2076 > E nie można porównać int z string
+2077 <= E nie można porównać int z string
+2078 >= E nie można porównać int z string
+2079 + E operacja Add niedostępna dla int i string
+2080 - E operacja Sub niedostępna dla int i string
+2081 * E operacja Mul niedostępna dla int i string
+2082 / E operacja Div niedostępna dla int i string
+2083 % E operacja Mod niedostępna dla int i string
+2084 & E operacja BitAnd niedostępna dla int i string
+2085 | E operacja BitOr niedostępna dla int i string
+2086 ^ E operacja BitXor niedostępna dla int i string
+2087 << E operacja Shl niedostępna dla int i string
+2088 >> E operacja Shr niedostępna dla int i string
+2089 ** E operacja Pow niedostępna dla int i string
+2090 == ok F
+2091 != ok T
+2092 === ok F
+2093 !== ok T
+2094 < E nie można porównać int z array
+2095 > E nie można porównać int z array
+2096 <= E nie można porównać int z array
+2097 >= E nie można porównać int z array
+2098 + E operacja Add niedostępna dla int i array
+2099 - E operacja Sub niedostępna dla int i array
+2100 * E operacja Mul niedostępna dla int i array
+2101 / E operacja Div niedostępna dla int i array
+2102 % E operacja Mod niedostępna dla int i array
+2103 & E operacja BitAnd niedostępna dla int i array
+2104 | E operacja BitOr niedostępna dla int i array
+2105 ^ E operacja BitXor niedostępna dla int i array
+2106 << E operacja Shl niedostępna dla int i array
+2107 >> E operacja Shr niedostępna dla int i array
+2108 ** E operacja Pow niedostępna dla int i array
+2109 == ok F
+2110 != ok T
+2111 === ok F
+2112 !== ok T
+2113 < E nie można porównać int z array
+2114 > E nie można porównać int z array
+2115 <= E nie można porównać int z array
+2116 >= E nie można porównać int z array
+2117 + E operacja Add niedostępna dla int i array
+2118 - E operacja Sub niedostępna dla int i array
+2119 * E operacja Mul niedostępna dla int i array
+2120 / E operacja Div niedostępna dla int i array
+2121 % E operacja Mod niedostępna dla int i array
+2122 & E operacja BitAnd niedostępna dla int i array
+2123 | E operacja BitOr niedostępna dla int i array
+2124 ^ E operacja BitXor niedostępna dla int i array
+2125 << E operacja Shl niedostępna dla int i array
+2126 >> E operacja Shr niedostępna dla int i array
+2127 ** E operacja Pow niedostępna dla int i array
+2128 == ok F
+2129 != ok T
+2130 === ok F
+2131 !== ok T
+2132 < ok T
+2133 > ok F
+2134 <= ok T
+2135 >= ok F
+2136 + ok -9223372036854775808
+2137 - ok -9223372036854775808
+2138 * ok 0
+2139 / E dzielenie przez zero
+2140 % E modulo przez zero
+2141 & ok 0
+2142 | ok -9223372036854775808
+2143 ^ ok -9223372036854775808
+2144 << ok -9223372036854775808
+2145 >> ok -9223372036854775808
+2146 ** ok 1
+2147 == ok F
+2148 != ok T
+2149 === ok F
+2150 !== ok T
+2151 < ok T
+2152 > ok F
+2153 <= ok T
+2154 >= ok F
+2155 + ok -9223372036854775807
+2156 - E przepełnienie liczby całkowitej
+2157 * ok -9223372036854775808
+2158 / ok -9223372036854775808
+2159 % ok 0
+2160 & ok 0
+2161 | ok -9223372036854775807
+2162 ^ ok -9223372036854775807
+2163 << ok 0
+2164 >> ok -4611686018427387904
+2165 ** ok -9223372036854775808
+2166 == ok F
+2167 != ok T
+2168 === ok F
+2169 !== ok T
+2170 < ok T
+2171 > ok F
+2172 <= ok T
+2173 >= ok F
+2174 + E przepełnienie liczby całkowitej
+2175 - ok -9223372036854775807
+2176 * E przepełnienie liczby całkowitej
+2179 & ok -9223372036854775808
+2180 | ok -1
+2181 ^ ok 9223372036854775807
+2182 << ok 0
+2183 >> ok -1
+2184 ** ok f-0.00000000000000000010842021724855044
+2185 == ok F
+2186 != ok T
+2187 === ok F
+2188 !== ok T
+2189 < ok T
+2190 > ok F
+2191 <= ok T
+2192 >= ok F
+2193 + ok -9223372036854775801
+2194 - E przepełnienie liczby całkowitej
+2195 * E przepełnienie liczby całkowitej
+2196 / ok f-1317624576693539300
+2197 % ok -1
+2198 & ok 0
+2199 | ok -9223372036854775801
+2200 ^ ok -9223372036854775801
+2201 << ok 0
+2202 >> ok -72057594037927936
+2203 ** ok f-5678427533559429000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+2204 == ok F
+2205 != ok T
+2206 === ok F
+2207 !== ok T
+2208 < ok T
+2209 > ok F
+2210 <= ok T
+2211 >= ok F
+2212 + ok f-9223372036854776000
+2213 - ok f-9223372036854776000
+2214 * ok f-23058430092136940000
+2215 / ok f-3689348814741910500
+2216 % E operacja Mod niedostępna dla int i float
+2217 & E operacja BitAnd niedostępna dla int i float
+2218 | E operacja BitOr niedostępna dla int i float
+2219 ^ E operacja BitXor niedostępna dla int i float
+2220 << E operacja Shl niedostępna dla int i float
+2221 >> E operacja Shr niedostępna dla int i float
+2222 ** ok fNaN
+2223 == ok F
+2224 != ok T
+2225 === ok F
+2226 !== ok T
+2227 < ok T
+2228 > ok F
+2229 <= ok T
+2230 >= ok F
+2231 + ok f-9223372036854776000
+2232 - ok f-9223372036854776000
+2233 * ok f0.0
+2234 / E dzielenie przez zero
+2235 % E operacja Mod niedostępna dla int i float
+2236 & E operacja BitAnd niedostępna dla int i float
+2237 | E operacja BitOr niedostępna dla int i float
+2238 ^ E operacja BitXor niedostępna dla int i float
+2239 << E operacja Shl niedostępna dla int i float
+2240 >> E operacja Shr niedostępna dla int i float
+2241 ** ok f1.0
+2242 == ok F
+2243 != ok T
+2244 === ok F
+2245 !== ok T
+2246 < ok T
+2247 > ok F
+2248 <= ok T
+2249 >= ok F
+2250 + ok -1
+2251 - E przepełnienie liczby całkowitej
+2252 * E przepełnienie liczby całkowitej
+2253 / ok f-1.0
+2254 % ok -1
+2255 & ok 0
+2256 | ok -1
+2257 ^ ok -1
+2258 << ok 0
+2259 >> ok -1
+2260 ** ok fInfinity
+2261 == ok T
+2262 != ok F
+2263 === ok T
+2264 !== ok F
+2265 < ok F
+2266 > ok F
+2267 <= ok T
+2268 >= ok T
+2269 + E przepełnienie liczby całkowitej
+2270 - ok 0
+2271 * E przepełnienie liczby całkowitej
+2272 / ok 1
+2273 % ok 0
+2274 & ok -9223372036854775808
+2275 | ok -9223372036854775808
+2276 ^ ok 0
+2277 << ok -9223372036854775808
+2278 >> ok -9223372036854775808
+2279 ** ok f0.0
+2280 == ok F
+2281 != ok T
+2282 === ok F
+2283 !== ok T
+2284 < E nie można porównać int z bool
+2285 > E nie można porównać int z bool
+2286 <= E nie można porównać int z bool
+2287 >= E nie można porównać int z bool
+2288 + E operacja Add niedostępna dla int i bool
+2289 - E operacja Sub niedostępna dla int i bool
+2290 * E operacja Mul niedostępna dla int i bool
+2291 / E operacja Div niedostępna dla int i bool
+2292 % E operacja Mod niedostępna dla int i bool
+2293 & E operacja BitAnd niedostępna dla int i bool
+2294 | E operacja BitOr niedostępna dla int i bool
+2295 ^ E operacja BitXor niedostępna dla int i bool
+2296 << E operacja Shl niedostępna dla int i bool
+2297 >> E operacja Shr niedostępna dla int i bool
+2298 ** E operacja Pow niedostępna dla int i bool
+2299 == ok F
+2300 != ok T
+2301 === ok F
+2302 !== ok T
+2303 < E nie można porównać int z bool
+2304 > E nie można porównać int z bool
+2305 <= E nie można porównać int z bool
+2306 >= E nie można porównać int z bool
+2307 + E operacja Add niedostępna dla int i bool
+2308 - E operacja Sub niedostępna dla int i bool
+2309 * E operacja Mul niedostępna dla int i bool
+2310 / E operacja Div niedostępna dla int i bool
+2311 % E operacja Mod niedostępna dla int i bool
+2312 & E operacja BitAnd niedostępna dla int i bool
+2313 | E operacja BitOr niedostępna dla int i bool
+2314 ^ E operacja BitXor niedostępna dla int i bool
+2315 << E operacja Shl niedostępna dla int i bool
+2316 >> E operacja Shr niedostępna dla int i bool
+2317 ** E operacja Pow niedostępna dla int i bool
+2318 == ok F
+2319 != ok T
+2320 === ok F
+2321 !== ok T
+2322 < E nie można porównać int z null
+2323 > E nie można porównać int z null
+2324 <= E nie można porównać int z null
+2325 >= E nie można porównać int z null
+2326 + E operacja Add niedostępna dla int i null
+2327 - E operacja Sub niedostępna dla int i null
+2328 * E operacja Mul niedostępna dla int i null
+2329 / E operacja Div niedostępna dla int i null
+2330 % E operacja Mod niedostępna dla int i null
+2331 & E operacja BitAnd niedostępna dla int i null
+2332 | E operacja BitOr niedostępna dla int i null
+2333 ^ E operacja BitXor niedostępna dla int i null
+2334 << E operacja Shl niedostępna dla int i null
+2335 >> E operacja Shr niedostępna dla int i null
+2336 ** E operacja Pow niedostępna dla int i null
+2337 == ok F
+2338 != ok T
+2339 === ok F
+2340 !== ok T
+2341 < E nie można porównać int z string
+2342 > E nie można porównać int z string
+2343 <= E nie można porównać int z string
+2344 >= E nie można porównać int z string
+2345 + E operacja Add niedostępna dla int i string
+2346 - E operacja Sub niedostępna dla int i string
+2347 * E operacja Mul niedostępna dla int i string
+2348 / E operacja Div niedostępna dla int i string
+2349 % E operacja Mod niedostępna dla int i string
+2350 & E operacja BitAnd niedostępna dla int i string
+2351 | E operacja BitOr niedostępna dla int i string
+2352 ^ E operacja BitXor niedostępna dla int i string
+2353 << E operacja Shl niedostępna dla int i string
+2354 >> E operacja Shr niedostępna dla int i string
+2355 ** E operacja Pow niedostępna dla int i string
+2356 == ok F
+2357 != ok T
+2358 === ok F
+2359 !== ok T
+2360 < E nie można porównać int z string
+2361 > E nie można porównać int z string
+2362 <= E nie można porównać int z string
+2363 >= E nie można porównać int z string
+2364 + E operacja Add niedostępna dla int i string
+2365 - E operacja Sub niedostępna dla int i string
+2366 * E operacja Mul niedostępna dla int i string
+2367 / E operacja Div niedostępna dla int i string
+2368 % E operacja Mod niedostępna dla int i string
+2369 & E operacja BitAnd niedostępna dla int i string
+2370 | E operacja BitOr niedostępna dla int i string
+2371 ^ E operacja BitXor niedostępna dla int i string
+2372 << E operacja Shl niedostępna dla int i string
+2373 >> E operacja Shr niedostępna dla int i string
+2374 ** E operacja Pow niedostępna dla int i string
+2375 == ok F
+2376 != ok T
+2377 === ok F
+2378 !== ok T
+2379 < E nie można porównać int z string
+2380 > E nie można porównać int z string
+2381 <= E nie można porównać int z string
+2382 >= E nie można porównać int z string
+2383 + E operacja Add niedostępna dla int i string
+2384 - E operacja Sub niedostępna dla int i string
+2385 * E operacja Mul niedostępna dla int i string
+2386 / E operacja Div niedostępna dla int i string
+2387 % E operacja Mod niedostępna dla int i string
+2388 & E operacja BitAnd niedostępna dla int i string
+2389 | E operacja BitOr niedostępna dla int i string
+2390 ^ E operacja BitXor niedostępna dla int i string
+2391 << E operacja Shl niedostępna dla int i string
+2392 >> E operacja Shr niedostępna dla int i string
+2393 ** E operacja Pow niedostępna dla int i string
+2394 == ok F
+2395 != ok T
+2396 === ok F
+2397 !== ok T
+2398 < E nie można porównać int z array
+2399 > E nie można porównać int z array
+2400 <= E nie można porównać int z array
+2401 >= E nie można porównać int z array
+2402 + E operacja Add niedostępna dla int i array
+2403 - E operacja Sub niedostępna dla int i array
+2404 * E operacja Mul niedostępna dla int i array
+2405 / E operacja Div niedostępna dla int i array
+2406 % E operacja Mod niedostępna dla int i array
+2407 & E operacja BitAnd niedostępna dla int i array
+2408 | E operacja BitOr niedostępna dla int i array
+2409 ^ E operacja BitXor niedostępna dla int i array
+2410 << E operacja Shl niedostępna dla int i array
+2411 >> E operacja Shr niedostępna dla int i array
+2412 ** E operacja Pow niedostępna dla int i array
+2413 == ok F
+2414 != ok T
+2415 === ok F
+2416 !== ok T
+2417 < E nie można porównać int z array
+2418 > E nie można porównać int z array
+2419 <= E nie można porównać int z array
+2420 >= E nie można porównać int z array
+2421 + E operacja Add niedostępna dla int i array
+2422 - E operacja Sub niedostępna dla int i array
+2423 * E operacja Mul niedostępna dla int i array
+2424 / E operacja Div niedostępna dla int i array
+2425 % E operacja Mod niedostępna dla int i array
+2426 & E operacja BitAnd niedostępna dla int i array
+2427 | E operacja BitOr niedostępna dla int i array
+2428 ^ E operacja BitXor niedostępna dla int i array
+2429 << E operacja Shl niedostępna dla int i array
+2430 >> E operacja Shr niedostępna dla int i array
+2431 ** E operacja Pow niedostępna dla int i array
+2432 == ok F
+2433 != ok T
+2434 === ok F
+2435 !== ok T
+2436 < E nie można porównać bool z int
+2437 > E nie można porównać bool z int
+2438 <= E nie można porównać bool z int
+2439 >= E nie można porównać bool z int
+2440 + E operacja Add niedostępna dla bool i int
+2441 - E operacja Sub niedostępna dla bool i int
+2442 * E operacja Mul niedostępna dla bool i int
+2443 / E operacja Div niedostępna dla bool i int
+2444 % E operacja Mod niedostępna dla bool i int
+2445 & E operacja BitAnd niedostępna dla bool i int
+2446 | E operacja BitOr niedostępna dla bool i int
+2447 ^ E operacja BitXor niedostępna dla bool i int
+2448 << E operacja Shl niedostępna dla bool i int
+2449 >> E operacja Shr niedostępna dla bool i int
+2450 ** E operacja Pow niedostępna dla bool i int
+2451 == ok F
+2452 != ok T
+2453 === ok F
+2454 !== ok T
+2455 < E nie można porównać bool z int
+2456 > E nie można porównać bool z int
+2457 <= E nie można porównać bool z int
+2458 >= E nie można porównać bool z int
+2459 + E operacja Add niedostępna dla bool i int
+2460 - E operacja Sub niedostępna dla bool i int
+2461 * E operacja Mul niedostępna dla bool i int
+2462 / E operacja Div niedostępna dla bool i int
+2463 % E operacja Mod niedostępna dla bool i int
+2464 & E operacja BitAnd niedostępna dla bool i int
+2465 | E operacja BitOr niedostępna dla bool i int
+2466 ^ E operacja BitXor niedostępna dla bool i int
+2467 << E operacja Shl niedostępna dla bool i int
+2468 >> E operacja Shr niedostępna dla bool i int
+2469 ** E operacja Pow niedostępna dla bool i int
+2470 == ok F
+2471 != ok T
+2472 === ok F
+2473 !== ok T
+2474 < E nie można porównać bool z int
+2475 > E nie można porównać bool z int
+2476 <= E nie można porównać bool z int
+2477 >= E nie można porównać bool z int
+2478 + E operacja Add niedostępna dla bool i int
+2479 - E operacja Sub niedostępna dla bool i int
+2480 * E operacja Mul niedostępna dla bool i int
+2481 / E operacja Div niedostępna dla bool i int
+2482 % E operacja Mod niedostępna dla bool i int
+2483 & E operacja BitAnd niedostępna dla bool i int
+2484 | E operacja BitOr niedostępna dla bool i int
+2485 ^ E operacja BitXor niedostępna dla bool i int
+2486 << E operacja Shl niedostępna dla bool i int
+2487 >> E operacja Shr niedostępna dla bool i int
+2488 ** E operacja Pow niedostępna dla bool i int
+2489 == ok F
+2490 != ok T
+2491 === ok F
+2492 !== ok T
+2493 < E nie można porównać bool z int
+2494 > E nie można porównać bool z int
+2495 <= E nie można porównać bool z int
+2496 >= E nie można porównać bool z int
+2497 + E operacja Add niedostępna dla bool i int
+2498 - E operacja Sub niedostępna dla bool i int
+2499 * E operacja Mul niedostępna dla bool i int
+2500 / E operacja Div niedostępna dla bool i int
+2501 % E operacja Mod niedostępna dla bool i int
+2502 & E operacja BitAnd niedostępna dla bool i int
+2503 | E operacja BitOr niedostępna dla bool i int
+2504 ^ E operacja BitXor niedostępna dla bool i int
+2505 << E operacja Shl niedostępna dla bool i int
+2506 >> E operacja Shr niedostępna dla bool i int
+2507 ** E operacja Pow niedostępna dla bool i int
+2508 == ok F
+2509 != ok T
+2510 === ok F
+2511 !== ok T
+2512 < E nie można porównać bool z float
+2513 > E nie można porównać bool z float
+2514 <= E nie można porównać bool z float
+2515 >= E nie można porównać bool z float
+2516 + E operacja Add niedostępna dla bool i float
+2517 - E operacja Sub niedostępna dla bool i float
+2518 * E operacja Mul niedostępna dla bool i float
+2519 / E operacja Div niedostępna dla bool i float
+2520 % E operacja Mod niedostępna dla bool i float
+2521 & E operacja BitAnd niedostępna dla bool i float
+2522 | E operacja BitOr niedostępna dla bool i float
+2523 ^ E operacja BitXor niedostępna dla bool i float
+2524 << E operacja Shl niedostępna dla bool i float
+2525 >> E operacja Shr niedostępna dla bool i float
+2526 ** E operacja Pow niedostępna dla bool i float
+2527 == ok F
+2528 != ok T
+2529 === ok F
+2530 !== ok T
+2531 < E nie można porównać bool z float
+2532 > E nie można porównać bool z float
+2533 <= E nie można porównać bool z float
+2534 >= E nie można porównać bool z float
+2535 + E operacja Add niedostępna dla bool i float
+2536 - E operacja Sub niedostępna dla bool i float
+2537 * E operacja Mul niedostępna dla bool i float
+2538 / E operacja Div niedostępna dla bool i float
+2539 % E operacja Mod niedostępna dla bool i float
+2540 & E operacja BitAnd niedostępna dla bool i float
+2541 | E operacja BitOr niedostępna dla bool i float
+2542 ^ E operacja BitXor niedostępna dla bool i float
+2543 << E operacja Shl niedostępna dla bool i float
+2544 >> E operacja Shr niedostępna dla bool i float
+2545 ** E operacja Pow niedostępna dla bool i float
+2546 == ok F
+2547 != ok T
+2548 === ok F
+2549 !== ok T
+2550 < E nie można porównać bool z int
+2551 > E nie można porównać bool z int
+2552 <= E nie można porównać bool z int
+2553 >= E nie można porównać bool z int
+2554 + E operacja Add niedostępna dla bool i int
+2555 - E operacja Sub niedostępna dla bool i int
+2556 * E operacja Mul niedostępna dla bool i int
+2557 / E operacja Div niedostępna dla bool i int
+2558 % E operacja Mod niedostępna dla bool i int
+2559 & E operacja BitAnd niedostępna dla bool i int
+2560 | E operacja BitOr niedostępna dla bool i int
+2561 ^ E operacja BitXor niedostępna dla bool i int
+2562 << E operacja Shl niedostępna dla bool i int
+2563 >> E operacja Shr niedostępna dla bool i int
+2564 ** E operacja Pow niedostępna dla bool i int
+2565 == ok F
+2566 != ok T
+2567 === ok F
+2568 !== ok T
+2569 < E nie można porównać bool z int
+2570 > E nie można porównać bool z int
+2571 <= E nie można porównać bool z int
+2572 >= E nie można porównać bool z int
+2573 + E operacja Add niedostępna dla bool i int
+2574 - E operacja Sub niedostępna dla bool i int
+2575 * E operacja Mul niedostępna dla bool i int
+2576 / E operacja Div niedostępna dla bool i int
+2577 % E operacja Mod niedostępna dla bool i int
+2578 & E operacja BitAnd niedostępna dla bool i int
+2579 | E operacja BitOr niedostępna dla bool i int
+2580 ^ E operacja BitXor niedostępna dla bool i int
+2581 << E operacja Shl niedostępna dla bool i int
+2582 >> E operacja Shr niedostępna dla bool i int
+2583 ** E operacja Pow niedostępna dla bool i int
+2584 == ok T
+2585 != ok F
+2586 === ok T
+2587 !== ok F
+2588 < ok F
+2589 > ok F
+2590 <= ok T
+2591 >= ok T
+2592 + E operacja Add niedostępna dla bool i bool
+2593 - E operacja Sub niedostępna dla bool i bool
+2594 * E operacja Mul niedostępna dla bool i bool
+2595 / E operacja Div niedostępna dla bool i bool
+2596 % E operacja Mod niedostępna dla bool i bool
+2597 & E operacja BitAnd niedostępna dla bool i bool
+2598 | E operacja BitOr niedostępna dla bool i bool
+2599 ^ E operacja BitXor niedostępna dla bool i bool
+2600 << E operacja Shl niedostępna dla bool i bool
+2601 >> E operacja Shr niedostępna dla bool i bool
+2602 ** E operacja Pow niedostępna dla bool i bool
+2603 == ok F
+2604 != ok T
+2605 === ok F
+2606 !== ok T
+2607 < ok F
+2608 > ok T
+2609 <= ok F
+2610 >= ok T
+2611 + E operacja Add niedostępna dla bool i bool
+2612 - E operacja Sub niedostępna dla bool i bool
+2613 * E operacja Mul niedostępna dla bool i bool
+2614 / E operacja Div niedostępna dla bool i bool
+2615 % E operacja Mod niedostępna dla bool i bool
+2616 & E operacja BitAnd niedostępna dla bool i bool
+2617 | E operacja BitOr niedostępna dla bool i bool
+2618 ^ E operacja BitXor niedostępna dla bool i bool
+2619 << E operacja Shl niedostępna dla bool i bool
+2620 >> E operacja Shr niedostępna dla bool i bool
+2621 ** E operacja Pow niedostępna dla bool i bool
+2622 == ok F
+2623 != ok T
+2624 === ok F
+2625 !== ok T
+2626 < E nie można porównać bool z null
+2627 > E nie można porównać bool z null
+2628 <= E nie można porównać bool z null
+2629 >= E nie można porównać bool z null
+2630 + E operacja Add niedostępna dla bool i null
+2631 - E operacja Sub niedostępna dla bool i null
+2632 * E operacja Mul niedostępna dla bool i null
+2633 / E operacja Div niedostępna dla bool i null
+2634 % E operacja Mod niedostępna dla bool i null
+2635 & E operacja BitAnd niedostępna dla bool i null
+2636 | E operacja BitOr niedostępna dla bool i null
+2637 ^ E operacja BitXor niedostępna dla bool i null
+2638 << E operacja Shl niedostępna dla bool i null
+2639 >> E operacja Shr niedostępna dla bool i null
+2640 ** E operacja Pow niedostępna dla bool i null
+2641 == ok F
+2642 != ok T
+2643 === ok F
+2644 !== ok T
+2645 < E nie można porównać bool z string
+2646 > E nie można porównać bool z string
+2647 <= E nie można porównać bool z string
+2648 >= E nie można porównać bool z string
+2649 + E operacja Add niedostępna dla bool i string
+2650 - E operacja Sub niedostępna dla bool i string
+2651 * E operacja Mul niedostępna dla bool i string
+2652 / E operacja Div niedostępna dla bool i string
+2653 % E operacja Mod niedostępna dla bool i string
+2654 & E operacja BitAnd niedostępna dla bool i string
+2655 | E operacja BitOr niedostępna dla bool i string
+2656 ^ E operacja BitXor niedostępna dla bool i string
+2657 << E operacja Shl niedostępna dla bool i string
+2658 >> E operacja Shr niedostępna dla bool i string
+2659 ** E operacja Pow niedostępna dla bool i string
+2660 == ok F
+2661 != ok T
+2662 === ok F
+2663 !== ok T
+2664 < E nie można porównać bool z string
+2665 > E nie można porównać bool z string
+2666 <= E nie można porównać bool z string
+2667 >= E nie można porównać bool z string
+2668 + E operacja Add niedostępna dla bool i string
+2669 - E operacja Sub niedostępna dla bool i string
+2670 * E operacja Mul niedostępna dla bool i string
+2671 / E operacja Div niedostępna dla bool i string
+2672 % E operacja Mod niedostępna dla bool i string
+2673 & E operacja BitAnd niedostępna dla bool i string
+2674 | E operacja BitOr niedostępna dla bool i string
+2675 ^ E operacja BitXor niedostępna dla bool i string
+2676 << E operacja Shl niedostępna dla bool i string
+2677 >> E operacja Shr niedostępna dla bool i string
+2678 ** E operacja Pow niedostępna dla bool i string
+2679 == ok F
+2680 != ok T
+2681 === ok F
+2682 !== ok T
+2683 < E nie można porównać bool z string
+2684 > E nie można porównać bool z string
+2685 <= E nie można porównać bool z string
+2686 >= E nie można porównać bool z string
+2687 + E operacja Add niedostępna dla bool i string
+2688 - E operacja Sub niedostępna dla bool i string
+2689 * E operacja Mul niedostępna dla bool i string
+2690 / E operacja Div niedostępna dla bool i string
+2691 % E operacja Mod niedostępna dla bool i string
+2692 & E operacja BitAnd niedostępna dla bool i string
+2693 | E operacja BitOr niedostępna dla bool i string
+2694 ^ E operacja BitXor niedostępna dla bool i string
+2695 << E operacja Shl niedostępna dla bool i string
+2696 >> E operacja Shr niedostępna dla bool i string
+2697 ** E operacja Pow niedostępna dla bool i string
+2698 == ok F
+2699 != ok T
+2700 === ok F
+2701 !== ok T
+2702 < E nie można porównać bool z array
+2703 > E nie można porównać bool z array
+2704 <= E nie można porównać bool z array
+2705 >= E nie można porównać bool z array
+2706 + E operacja Add niedostępna dla bool i array
+2707 - E operacja Sub niedostępna dla bool i array
+2708 * E operacja Mul niedostępna dla bool i array
+2709 / E operacja Div niedostępna dla bool i array
+2710 % E operacja Mod niedostępna dla bool i array
+2711 & E operacja BitAnd niedostępna dla bool i array
+2712 | E operacja BitOr niedostępna dla bool i array
+2713 ^ E operacja BitXor niedostępna dla bool i array
+2714 << E operacja Shl niedostępna dla bool i array
+2715 >> E operacja Shr niedostępna dla bool i array
+2716 ** E operacja Pow niedostępna dla bool i array
+2717 == ok F
+2718 != ok T
+2719 === ok F
+2720 !== ok T
+2721 < E nie można porównać bool z array
+2722 > E nie można porównać bool z array
+2723 <= E nie można porównać bool z array
+2724 >= E nie można porównać bool z array
+2725 + E operacja Add niedostępna dla bool i array
+2726 - E operacja Sub niedostępna dla bool i array
+2727 * E operacja Mul niedostępna dla bool i array
+2728 / E operacja Div niedostępna dla bool i array
+2729 % E operacja Mod niedostępna dla bool i array
+2730 & E operacja BitAnd niedostępna dla bool i array
+2731 | E operacja BitOr niedostępna dla bool i array
+2732 ^ E operacja BitXor niedostępna dla bool i array
+2733 << E operacja Shl niedostępna dla bool i array
+2734 >> E operacja Shr niedostępna dla bool i array
+2735 ** E operacja Pow niedostępna dla bool i array
+2736 == ok F
+2737 != ok T
+2738 === ok F
+2739 !== ok T
+2740 < E nie można porównać bool z int
+2741 > E nie można porównać bool z int
+2742 <= E nie można porównać bool z int
+2743 >= E nie można porównać bool z int
+2744 + E operacja Add niedostępna dla bool i int
+2745 - E operacja Sub niedostępna dla bool i int
+2746 * E operacja Mul niedostępna dla bool i int
+2747 / E operacja Div niedostępna dla bool i int
+2748 % E operacja Mod niedostępna dla bool i int
+2749 & E operacja BitAnd niedostępna dla bool i int
+2750 | E operacja BitOr niedostępna dla bool i int
+2751 ^ E operacja BitXor niedostępna dla bool i int
+2752 << E operacja Shl niedostępna dla bool i int
+2753 >> E operacja Shr niedostępna dla bool i int
+2754 ** E operacja Pow niedostępna dla bool i int
+2755 == ok F
+2756 != ok T
+2757 === ok F
+2758 !== ok T
+2759 < E nie można porównać bool z int
+2760 > E nie można porównać bool z int
+2761 <= E nie można porównać bool z int
+2762 >= E nie można porównać bool z int
+2763 + E operacja Add niedostępna dla bool i int
+2764 - E operacja Sub niedostępna dla bool i int
+2765 * E operacja Mul niedostępna dla bool i int
+2766 / E operacja Div niedostępna dla bool i int
+2767 % E operacja Mod niedostępna dla bool i int
+2768 & E operacja BitAnd niedostępna dla bool i int
+2769 | E operacja BitOr niedostępna dla bool i int
+2770 ^ E operacja BitXor niedostępna dla bool i int
+2771 << E operacja Shl niedostępna dla bool i int
+2772 >> E operacja Shr niedostępna dla bool i int
+2773 ** E operacja Pow niedostępna dla bool i int
+2774 == ok F
+2775 != ok T
+2776 === ok F
+2777 !== ok T
+2778 < E nie można porównać bool z int
+2779 > E nie można porównać bool z int
+2780 <= E nie można porównać bool z int
+2781 >= E nie można porównać bool z int
+2782 + E operacja Add niedostępna dla bool i int
+2783 - E operacja Sub niedostępna dla bool i int
+2784 * E operacja Mul niedostępna dla bool i int
+2785 / E operacja Div niedostępna dla bool i int
+2786 % E operacja Mod niedostępna dla bool i int
+2787 & E operacja BitAnd niedostępna dla bool i int
+2788 | E operacja BitOr niedostępna dla bool i int
+2789 ^ E operacja BitXor niedostępna dla bool i int
+2790 << E operacja Shl niedostępna dla bool i int
+2791 >> E operacja Shr niedostępna dla bool i int
+2792 ** E operacja Pow niedostępna dla bool i int
+2793 == ok F
+2794 != ok T
+2795 === ok F
+2796 !== ok T
+2797 < E nie można porównać bool z int
+2798 > E nie można porównać bool z int
+2799 <= E nie można porównać bool z int
+2800 >= E nie można porównać bool z int
+2801 + E operacja Add niedostępna dla bool i int
+2802 - E operacja Sub niedostępna dla bool i int
+2803 * E operacja Mul niedostępna dla bool i int
+2804 / E operacja Div niedostępna dla bool i int
+2805 % E operacja Mod niedostępna dla bool i int
+2806 & E operacja BitAnd niedostępna dla bool i int
+2807 | E operacja BitOr niedostępna dla bool i int
+2808 ^ E operacja BitXor niedostępna dla bool i int
+2809 << E operacja Shl niedostępna dla bool i int
+2810 >> E operacja Shr niedostępna dla bool i int
+2811 ** E operacja Pow niedostępna dla bool i int
+2812 == ok F
+2813 != ok T
+2814 === ok F
+2815 !== ok T
+2816 < E nie można porównać bool z float
+2817 > E nie można porównać bool z float
+2818 <= E nie można porównać bool z float
+2819 >= E nie można porównać bool z float
+2820 + E operacja Add niedostępna dla bool i float
+2821 - E operacja Sub niedostępna dla bool i float
+2822 * E operacja Mul niedostępna dla bool i float
+2823 / E operacja Div niedostępna dla bool i float
+2824 % E operacja Mod niedostępna dla bool i float
+2825 & E operacja BitAnd niedostępna dla bool i float
+2826 | E operacja BitOr niedostępna dla bool i float
+2827 ^ E operacja BitXor niedostępna dla bool i float
+2828 << E operacja Shl niedostępna dla bool i float
+2829 >> E operacja Shr niedostępna dla bool i float
+2830 ** E operacja Pow niedostępna dla bool i float
+2831 == ok F
+2832 != ok T
+2833 === ok F
+2834 !== ok T
+2835 < E nie można porównać bool z float
+2836 > E nie można porównać bool z float
+2837 <= E nie można porównać bool z float
+2838 >= E nie można porównać bool z float
+2839 + E operacja Add niedostępna dla bool i float
+2840 - E operacja Sub niedostępna dla bool i float
+2841 * E operacja Mul niedostępna dla bool i float
+2842 / E operacja Div niedostępna dla bool i float
+2843 % E operacja Mod niedostępna dla bool i float
+2844 & E operacja BitAnd niedostępna dla bool i float
+2845 | E operacja BitOr niedostępna dla bool i float
+2846 ^ E operacja BitXor niedostępna dla bool i float
+2847 << E operacja Shl niedostępna dla bool i float
+2848 >> E operacja Shr niedostępna dla bool i float
+2849 ** E operacja Pow niedostępna dla bool i float
+2850 == ok F
+2851 != ok T
+2852 === ok F
+2853 !== ok T
+2854 < E nie można porównać bool z int
+2855 > E nie można porównać bool z int
+2856 <= E nie można porównać bool z int
+2857 >= E nie można porównać bool z int
+2858 + E operacja Add niedostępna dla bool i int
+2859 - E operacja Sub niedostępna dla bool i int
+2860 * E operacja Mul niedostępna dla bool i int
+2861 / E operacja Div niedostępna dla bool i int
+2862 % E operacja Mod niedostępna dla bool i int
+2863 & E operacja BitAnd niedostępna dla bool i int
+2864 | E operacja BitOr niedostępna dla bool i int
+2865 ^ E operacja BitXor niedostępna dla bool i int
+2866 << E operacja Shl niedostępna dla bool i int
+2867 >> E operacja Shr niedostępna dla bool i int
+2868 ** E operacja Pow niedostępna dla bool i int
+2869 == ok F
+2870 != ok T
+2871 === ok F
+2872 !== ok T
+2873 < E nie można porównać bool z int
+2874 > E nie można porównać bool z int
+2875 <= E nie można porównać bool z int
+2876 >= E nie można porównać bool z int
+2877 + E operacja Add niedostępna dla bool i int
+2878 - E operacja Sub niedostępna dla bool i int
+2879 * E operacja Mul niedostępna dla bool i int
+2880 / E operacja Div niedostępna dla bool i int
+2881 % E operacja Mod niedostępna dla bool i int
+2882 & E operacja BitAnd niedostępna dla bool i int
+2883 | E operacja BitOr niedostępna dla bool i int
+2884 ^ E operacja BitXor niedostępna dla bool i int
+2885 << E operacja Shl niedostępna dla bool i int
+2886 >> E operacja Shr niedostępna dla bool i int
+2887 ** E operacja Pow niedostępna dla bool i int
+2888 == ok F
+2889 != ok T
+2890 === ok F
+2891 !== ok T
+2892 < ok T
+2893 > ok F
+2894 <= ok T
+2895 >= ok F
+2896 + E operacja Add niedostępna dla bool i bool
+2897 - E operacja Sub niedostępna dla bool i bool
+2898 * E operacja Mul niedostępna dla bool i bool
+2899 / E operacja Div niedostępna dla bool i bool
+2900 % E operacja Mod niedostępna dla bool i bool
+2901 & E operacja BitAnd niedostępna dla bool i bool
+2902 | E operacja BitOr niedostępna dla bool i bool
+2903 ^ E operacja BitXor niedostępna dla bool i bool
+2904 << E operacja Shl niedostępna dla bool i bool
+2905 >> E operacja Shr niedostępna dla bool i bool
+2906 ** E operacja Pow niedostępna dla bool i bool
+2907 == ok T
+2908 != ok F
+2909 === ok T
+2910 !== ok F
+2911 < ok F
+2912 > ok F
+2913 <= ok T
+2914 >= ok T
+2915 + E operacja Add niedostępna dla bool i bool
+2916 - E operacja Sub niedostępna dla bool i bool
+2917 * E operacja Mul niedostępna dla bool i bool
+2918 / E operacja Div niedostępna dla bool i bool
+2919 % E operacja Mod niedostępna dla bool i bool
+2920 & E operacja BitAnd niedostępna dla bool i bool
+2921 | E operacja BitOr niedostępna dla bool i bool
+2922 ^ E operacja BitXor niedostępna dla bool i bool
+2923 << E operacja Shl niedostępna dla bool i bool
+2924 >> E operacja Shr niedostępna dla bool i bool
+2925 ** E operacja Pow niedostępna dla bool i bool
+2926 == ok F
+2927 != ok T
+2928 === ok F
+2929 !== ok T
+2930 < E nie można porównać bool z null
+2931 > E nie można porównać bool z null
+2932 <= E nie można porównać bool z null
+2933 >= E nie można porównać bool z null
+2934 + E operacja Add niedostępna dla bool i null
+2935 - E operacja Sub niedostępna dla bool i null
+2936 * E operacja Mul niedostępna dla bool i null
+2937 / E operacja Div niedostępna dla bool i null
+2938 % E operacja Mod niedostępna dla bool i null
+2939 & E operacja BitAnd niedostępna dla bool i null
+2940 | E operacja BitOr niedostępna dla bool i null
+2941 ^ E operacja BitXor niedostępna dla bool i null
+2942 << E operacja Shl niedostępna dla bool i null
+2943 >> E operacja Shr niedostępna dla bool i null
+2944 ** E operacja Pow niedostępna dla bool i null
+2945 == ok F
+2946 != ok T
+2947 === ok F
+2948 !== ok T
+2949 < E nie można porównać bool z string
+2950 > E nie można porównać bool z string
+2951 <= E nie można porównać bool z string
+2952 >= E nie można porównać bool z string
+2953 + E operacja Add niedostępna dla bool i string
+2954 - E operacja Sub niedostępna dla bool i string
+2955 * E operacja Mul niedostępna dla bool i string
+2956 / E operacja Div niedostępna dla bool i string
+2957 % E operacja Mod niedostępna dla bool i string
+2958 & E operacja BitAnd niedostępna dla bool i string
+2959 | E operacja BitOr niedostępna dla bool i string
+2960 ^ E operacja BitXor niedostępna dla bool i string
+2961 << E operacja Shl niedostępna dla bool i string
+2962 >> E operacja Shr niedostępna dla bool i string
+2963 ** E operacja Pow niedostępna dla bool i string
+2964 == ok F
+2965 != ok T
+2966 === ok F
+2967 !== ok T
+2968 < E nie można porównać bool z string
+2969 > E nie można porównać bool z string
+2970 <= E nie można porównać bool z string
+2971 >= E nie można porównać bool z string
+2972 + E operacja Add niedostępna dla bool i string
+2973 - E operacja Sub niedostępna dla bool i string
+2974 * E operacja Mul niedostępna dla bool i string
+2975 / E operacja Div niedostępna dla bool i string
+2976 % E operacja Mod niedostępna dla bool i string
+2977 & E operacja BitAnd niedostępna dla bool i string
+2978 | E operacja BitOr niedostępna dla bool i string
+2979 ^ E operacja BitXor niedostępna dla bool i string
+2980 << E operacja Shl niedostępna dla bool i string
+2981 >> E operacja Shr niedostępna dla bool i string
+2982 ** E operacja Pow niedostępna dla bool i string
+2983 == ok F
+2984 != ok T
+2985 === ok F
+2986 !== ok T
+2987 < E nie można porównać bool z string
+2988 > E nie można porównać bool z string
+2989 <= E nie można porównać bool z string
+2990 >= E nie można porównać bool z string
+2991 + E operacja Add niedostępna dla bool i string
+2992 - E operacja Sub niedostępna dla bool i string
+2993 * E operacja Mul niedostępna dla bool i string
+2994 / E operacja Div niedostępna dla bool i string
+2995 % E operacja Mod niedostępna dla bool i string
+2996 & E operacja BitAnd niedostępna dla bool i string
+2997 | E operacja BitOr niedostępna dla bool i string
+2998 ^ E operacja BitXor niedostępna dla bool i string
+2999 << E operacja Shl niedostępna dla bool i string
+3000 >> E operacja Shr niedostępna dla bool i string
+3001 ** E operacja Pow niedostępna dla bool i string
+3002 == ok F
+3003 != ok T
+3004 === ok F
+3005 !== ok T
+3006 < E nie można porównać bool z array
+3007 > E nie można porównać bool z array
+3008 <= E nie można porównać bool z array
+3009 >= E nie można porównać bool z array
+3010 + E operacja Add niedostępna dla bool i array
+3011 - E operacja Sub niedostępna dla bool i array
+3012 * E operacja Mul niedostępna dla bool i array
+3013 / E operacja Div niedostępna dla bool i array
+3014 % E operacja Mod niedostępna dla bool i array
+3015 & E operacja BitAnd niedostępna dla bool i array
+3016 | E operacja BitOr niedostępna dla bool i array
+3017 ^ E operacja BitXor niedostępna dla bool i array
+3018 << E operacja Shl niedostępna dla bool i array
+3019 >> E operacja Shr niedostępna dla bool i array
+3020 ** E operacja Pow niedostępna dla bool i array
+3021 == ok F
+3022 != ok T
+3023 === ok F
+3024 !== ok T
+3025 < E nie można porównać bool z array
+3026 > E nie można porównać bool z array
+3027 <= E nie można porównać bool z array
+3028 >= E nie można porównać bool z array
+3029 + E operacja Add niedostępna dla bool i array
+3030 - E operacja Sub niedostępna dla bool i array
+3031 * E operacja Mul niedostępna dla bool i array
+3032 / E operacja Div niedostępna dla bool i array
+3033 % E operacja Mod niedostępna dla bool i array
+3034 & E operacja BitAnd niedostępna dla bool i array
+3035 | E operacja BitOr niedostępna dla bool i array
+3036 ^ E operacja BitXor niedostępna dla bool i array
+3037 << E operacja Shl niedostępna dla bool i array
+3038 >> E operacja Shr niedostępna dla bool i array
+3039 ** E operacja Pow niedostępna dla bool i array
+3040 == ok F
+3041 != ok T
+3042 === ok F
+3043 !== ok T
+3044 < E nie można porównać null z int
+3045 > E nie można porównać null z int
+3046 <= E nie można porównać null z int
+3047 >= E nie można porównać null z int
+3048 + E operacja Add niedostępna dla null i int
+3049 - E operacja Sub niedostępna dla null i int
+3050 * E operacja Mul niedostępna dla null i int
+3051 / E operacja Div niedostępna dla null i int
+3052 % E operacja Mod niedostępna dla null i int
+3053 & E operacja BitAnd niedostępna dla null i int
+3054 | E operacja BitOr niedostępna dla null i int
+3055 ^ E operacja BitXor niedostępna dla null i int
+3056 << E operacja Shl niedostępna dla null i int
+3057 >> E operacja Shr niedostępna dla null i int
+3058 ** E operacja Pow niedostępna dla null i int
+3059 == ok F
+3060 != ok T
+3061 === ok F
+3062 !== ok T
+3063 < E nie można porównać null z int
+3064 > E nie można porównać null z int
+3065 <= E nie można porównać null z int
+3066 >= E nie można porównać null z int
+3067 + E operacja Add niedostępna dla null i int
+3068 - E operacja Sub niedostępna dla null i int
+3069 * E operacja Mul niedostępna dla null i int
+3070 / E operacja Div niedostępna dla null i int
+3071 % E operacja Mod niedostępna dla null i int
+3072 & E operacja BitAnd niedostępna dla null i int
+3073 | E operacja BitOr niedostępna dla null i int
+3074 ^ E operacja BitXor niedostępna dla null i int
+3075 << E operacja Shl niedostępna dla null i int
+3076 >> E operacja Shr niedostępna dla null i int
+3077 ** E operacja Pow niedostępna dla null i int
+3078 == ok F
+3079 != ok T
+3080 === ok F
+3081 !== ok T
+3082 < E nie można porównać null z int
+3083 > E nie można porównać null z int
+3084 <= E nie można porównać null z int
+3085 >= E nie można porównać null z int
+3086 + E operacja Add niedostępna dla null i int
+3087 - E operacja Sub niedostępna dla null i int
+3088 * E operacja Mul niedostępna dla null i int
+3089 / E operacja Div niedostępna dla null i int
+3090 % E operacja Mod niedostępna dla null i int
+3091 & E operacja BitAnd niedostępna dla null i int
+3092 | E operacja BitOr niedostępna dla null i int
+3093 ^ E operacja BitXor niedostępna dla null i int
+3094 << E operacja Shl niedostępna dla null i int
+3095 >> E operacja Shr niedostępna dla null i int
+3096 ** E operacja Pow niedostępna dla null i int
+3097 == ok F
+3098 != ok T
+3099 === ok F
+3100 !== ok T
+3101 < E nie można porównać null z int
+3102 > E nie można porównać null z int
+3103 <= E nie można porównać null z int
+3104 >= E nie można porównać null z int
+3105 + E operacja Add niedostępna dla null i int
+3106 - E operacja Sub niedostępna dla null i int
+3107 * E operacja Mul niedostępna dla null i int
+3108 / E operacja Div niedostępna dla null i int
+3109 % E operacja Mod niedostępna dla null i int
+3110 & E operacja BitAnd niedostępna dla null i int
+3111 | E operacja BitOr niedostępna dla null i int
+3112 ^ E operacja BitXor niedostępna dla null i int
+3113 << E operacja Shl niedostępna dla null i int
+3114 >> E operacja Shr niedostępna dla null i int
+3115 ** E operacja Pow niedostępna dla null i int
+3116 == ok F
+3117 != ok T
+3118 === ok F
+3119 !== ok T
+3120 < E nie można porównać null z float
+3121 > E nie można porównać null z float
+3122 <= E nie można porównać null z float
+3123 >= E nie można porównać null z float
+3124 + E operacja Add niedostępna dla null i float
+3125 - E operacja Sub niedostępna dla null i float
+3126 * E operacja Mul niedostępna dla null i float
+3127 / E operacja Div niedostępna dla null i float
+3128 % E operacja Mod niedostępna dla null i float
+3129 & E operacja BitAnd niedostępna dla null i float
+3130 | E operacja BitOr niedostępna dla null i float
+3131 ^ E operacja BitXor niedostępna dla null i float
+3132 << E operacja Shl niedostępna dla null i float
+3133 >> E operacja Shr niedostępna dla null i float
+3134 ** E operacja Pow niedostępna dla null i float
+3135 == ok F
+3136 != ok T
+3137 === ok F
+3138 !== ok T
+3139 < E nie można porównać null z float
+3140 > E nie można porównać null z float
+3141 <= E nie można porównać null z float
+3142 >= E nie można porównać null z float
+3143 + E operacja Add niedostępna dla null i float
+3144 - E operacja Sub niedostępna dla null i float
+3145 * E operacja Mul niedostępna dla null i float
+3146 / E operacja Div niedostępna dla null i float
+3147 % E operacja Mod niedostępna dla null i float
+3148 & E operacja BitAnd niedostępna dla null i float
+3149 | E operacja BitOr niedostępna dla null i float
+3150 ^ E operacja BitXor niedostępna dla null i float
+3151 << E operacja Shl niedostępna dla null i float
+3152 >> E operacja Shr niedostępna dla null i float
+3153 ** E operacja Pow niedostępna dla null i float
+3154 == ok F
+3155 != ok T
+3156 === ok F
+3157 !== ok T
+3158 < E nie można porównać null z int
+3159 > E nie można porównać null z int
+3160 <= E nie można porównać null z int
+3161 >= E nie można porównać null z int
+3162 + E operacja Add niedostępna dla null i int
+3163 - E operacja Sub niedostępna dla null i int
+3164 * E operacja Mul niedostępna dla null i int
+3165 / E operacja Div niedostępna dla null i int
+3166 % E operacja Mod niedostępna dla null i int
+3167 & E operacja BitAnd niedostępna dla null i int
+3168 | E operacja BitOr niedostępna dla null i int
+3169 ^ E operacja BitXor niedostępna dla null i int
+3170 << E operacja Shl niedostępna dla null i int
+3171 >> E operacja Shr niedostępna dla null i int
+3172 ** E operacja Pow niedostępna dla null i int
+3173 == ok F
+3174 != ok T
+3175 === ok F
+3176 !== ok T
+3177 < E nie można porównać null z int
+3178 > E nie można porównać null z int
+3179 <= E nie można porównać null z int
+3180 >= E nie można porównać null z int
+3181 + E operacja Add niedostępna dla null i int
+3182 - E operacja Sub niedostępna dla null i int
+3183 * E operacja Mul niedostępna dla null i int
+3184 / E operacja Div niedostępna dla null i int
+3185 % E operacja Mod niedostępna dla null i int
+3186 & E operacja BitAnd niedostępna dla null i int
+3187 | E operacja BitOr niedostępna dla null i int
+3188 ^ E operacja BitXor niedostępna dla null i int
+3189 << E operacja Shl niedostępna dla null i int
+3190 >> E operacja Shr niedostępna dla null i int
+3191 ** E operacja Pow niedostępna dla null i int
+3192 == ok F
+3193 != ok T
+3194 === ok F
+3195 !== ok T
+3196 < E nie można porównać null z bool
+3197 > E nie można porównać null z bool
+3198 <= E nie można porównać null z bool
+3199 >= E nie można porównać null z bool
+3200 + E operacja Add niedostępna dla null i bool
+3201 - E operacja Sub niedostępna dla null i bool
+3202 * E operacja Mul niedostępna dla null i bool
+3203 / E operacja Div niedostępna dla null i bool
+3204 % E operacja Mod niedostępna dla null i bool
+3205 & E operacja BitAnd niedostępna dla null i bool
+3206 | E operacja BitOr niedostępna dla null i bool
+3207 ^ E operacja BitXor niedostępna dla null i bool
+3208 << E operacja Shl niedostępna dla null i bool
+3209 >> E operacja Shr niedostępna dla null i bool
+3210 ** E operacja Pow niedostępna dla null i bool
+3211 == ok F
+3212 != ok T
+3213 === ok F
+3214 !== ok T
+3215 < E nie można porównać null z bool
+3216 > E nie można porównać null z bool
+3217 <= E nie można porównać null z bool
+3218 >= E nie można porównać null z bool
+3219 + E operacja Add niedostępna dla null i bool
+3220 - E operacja Sub niedostępna dla null i bool
+3221 * E operacja Mul niedostępna dla null i bool
+3222 / E operacja Div niedostępna dla null i bool
+3223 % E operacja Mod niedostępna dla null i bool
+3224 & E operacja BitAnd niedostępna dla null i bool
+3225 | E operacja BitOr niedostępna dla null i bool
+3226 ^ E operacja BitXor niedostępna dla null i bool
+3227 << E operacja Shl niedostępna dla null i bool
+3228 >> E operacja Shr niedostępna dla null i bool
+3229 ** E operacja Pow niedostępna dla null i bool
+3230 == ok T
+3231 != ok F
+3232 === ok T
+3233 !== ok F
+3234 < E nie można porównać null z null
+3235 > E nie można porównać null z null
+3236 <= E nie można porównać null z null
+3237 >= E nie można porównać null z null
+3238 + E operacja Add niedostępna dla null i null
+3239 - E operacja Sub niedostępna dla null i null
+3240 * E operacja Mul niedostępna dla null i null
+3241 / E operacja Div niedostępna dla null i null
+3242 % E operacja Mod niedostępna dla null i null
+3243 & E operacja BitAnd niedostępna dla null i null
+3244 | E operacja BitOr niedostępna dla null i null
+3245 ^ E operacja BitXor niedostępna dla null i null
+3246 << E operacja Shl niedostępna dla null i null
+3247 >> E operacja Shr niedostępna dla null i null
+3248 ** E operacja Pow niedostępna dla null i null
+3249 == ok F
+3250 != ok T
+3251 === ok F
+3252 !== ok T
+3253 < E nie można porównać null z string
+3254 > E nie można porównać null z string
+3255 <= E nie można porównać null z string
+3256 >= E nie można porównać null z string
+3257 + E operacja Add niedostępna dla null i string
+3258 - E operacja Sub niedostępna dla null i string
+3259 * E operacja Mul niedostępna dla null i string
+3260 / E operacja Div niedostępna dla null i string
+3261 % E operacja Mod niedostępna dla null i string
+3262 & E operacja BitAnd niedostępna dla null i string
+3263 | E operacja BitOr niedostępna dla null i string
+3264 ^ E operacja BitXor niedostępna dla null i string
+3265 << E operacja Shl niedostępna dla null i string
+3266 >> E operacja Shr niedostępna dla null i string
+3267 ** E operacja Pow niedostępna dla null i string
+3268 == ok F
+3269 != ok T
+3270 === ok F
+3271 !== ok T
+3272 < E nie można porównać null z string
+3273 > E nie można porównać null z string
+3274 <= E nie można porównać null z string
+3275 >= E nie można porównać null z string
+3276 + E operacja Add niedostępna dla null i string
+3277 - E operacja Sub niedostępna dla null i string
+3278 * E operacja Mul niedostępna dla null i string
+3279 / E operacja Div niedostępna dla null i string
+3280 % E operacja Mod niedostępna dla null i string
+3281 & E operacja BitAnd niedostępna dla null i string
+3282 | E operacja BitOr niedostępna dla null i string
+3283 ^ E operacja BitXor niedostępna dla null i string
+3284 << E operacja Shl niedostępna dla null i string
+3285 >> E operacja Shr niedostępna dla null i string
+3286 ** E operacja Pow niedostępna dla null i string
+3287 == ok F
+3288 != ok T
+3289 === ok F
+3290 !== ok T
+3291 < E nie można porównać null z string
+3292 > E nie można porównać null z string
+3293 <= E nie można porównać null z string
+3294 >= E nie można porównać null z string
+3295 + E operacja Add niedostępna dla null i string
+3296 - E operacja Sub niedostępna dla null i string
+3297 * E operacja Mul niedostępna dla null i string
+3298 / E operacja Div niedostępna dla null i string
+3299 % E operacja Mod niedostępna dla null i string
+3300 & E operacja BitAnd niedostępna dla null i string
+3301 | E operacja BitOr niedostępna dla null i string
+3302 ^ E operacja BitXor niedostępna dla null i string
+3303 << E operacja Shl niedostępna dla null i string
+3304 >> E operacja Shr niedostępna dla null i string
+3305 ** E operacja Pow niedostępna dla null i string
+3306 == ok F
+3307 != ok T
+3308 === ok F
+3309 !== ok T
+3310 < E nie można porównać null z array
+3311 > E nie można porównać null z array
+3312 <= E nie można porównać null z array
+3313 >= E nie można porównać null z array
+3314 + E operacja Add niedostępna dla null i array
+3315 - E operacja Sub niedostępna dla null i array
+3316 * E operacja Mul niedostępna dla null i array
+3317 / E operacja Div niedostępna dla null i array
+3318 % E operacja Mod niedostępna dla null i array
+3319 & E operacja BitAnd niedostępna dla null i array
+3320 | E operacja BitOr niedostępna dla null i array
+3321 ^ E operacja BitXor niedostępna dla null i array
+3322 << E operacja Shl niedostępna dla null i array
+3323 >> E operacja Shr niedostępna dla null i array
+3324 ** E operacja Pow niedostępna dla null i array
+3325 == ok F
+3326 != ok T
+3327 === ok F
+3328 !== ok T
+3329 < E nie można porównać null z array
+3330 > E nie można porównać null z array
+3331 <= E nie można porównać null z array
+3332 >= E nie można porównać null z array
+3333 + E operacja Add niedostępna dla null i array
+3334 - E operacja Sub niedostępna dla null i array
+3335 * E operacja Mul niedostępna dla null i array
+3336 / E operacja Div niedostępna dla null i array
+3337 % E operacja Mod niedostępna dla null i array
+3338 & E operacja BitAnd niedostępna dla null i array
+3339 | E operacja BitOr niedostępna dla null i array
+3340 ^ E operacja BitXor niedostępna dla null i array
+3341 << E operacja Shl niedostępna dla null i array
+3342 >> E operacja Shr niedostępna dla null i array
+3343 ** E operacja Pow niedostępna dla null i array
+3344 == ok F
+3345 != ok T
+3346 === ok F
+3347 !== ok T
+3348 < E nie można porównać string z int
+3349 > E nie można porównać string z int
+3350 <= E nie można porównać string z int
+3351 >= E nie można porównać string z int
+3352 + E operacja Add niedostępna dla string i int
+3353 - E operacja Sub niedostępna dla string i int
+3354 * E operacja Mul niedostępna dla string i int
+3355 / E operacja Div niedostępna dla string i int
+3356 % E operacja Mod niedostępna dla string i int
+3357 & E operacja BitAnd niedostępna dla string i int
+3358 | E operacja BitOr niedostępna dla string i int
+3359 ^ E operacja BitXor niedostępna dla string i int
+3360 << E operacja Shl niedostępna dla string i int
+3361 >> E operacja Shr niedostępna dla string i int
+3362 ** E operacja Pow niedostępna dla string i int
+3363 == ok F
+3364 != ok T
+3365 === ok F
+3366 !== ok T
+3367 < E nie można porównać string z int
+3368 > E nie można porównać string z int
+3369 <= E nie można porównać string z int
+3370 >= E nie można porównać string z int
+3371 + E operacja Add niedostępna dla string i int
+3372 - E operacja Sub niedostępna dla string i int
+3373 * E operacja Mul niedostępna dla string i int
+3374 / E operacja Div niedostępna dla string i int
+3375 % E operacja Mod niedostępna dla string i int
+3376 & E operacja BitAnd niedostępna dla string i int
+3377 | E operacja BitOr niedostępna dla string i int
+3378 ^ E operacja BitXor niedostępna dla string i int
+3379 << E operacja Shl niedostępna dla string i int
+3380 >> E operacja Shr niedostępna dla string i int
+3381 ** E operacja Pow niedostępna dla string i int
+3382 == ok F
+3383 != ok T
+3384 === ok F
+3385 !== ok T
+3386 < E nie można porównać string z int
+3387 > E nie można porównać string z int
+3388 <= E nie można porównać string z int
+3389 >= E nie można porównać string z int
+3390 + E operacja Add niedostępna dla string i int
+3391 - E operacja Sub niedostępna dla string i int
+3392 * E operacja Mul niedostępna dla string i int
+3393 / E operacja Div niedostępna dla string i int
+3394 % E operacja Mod niedostępna dla string i int
+3395 & E operacja BitAnd niedostępna dla string i int
+3396 | E operacja BitOr niedostępna dla string i int
+3397 ^ E operacja BitXor niedostępna dla string i int
+3398 << E operacja Shl niedostępna dla string i int
+3399 >> E operacja Shr niedostępna dla string i int
+3400 ** E operacja Pow niedostępna dla string i int
+3401 == ok F
+3402 != ok T
+3403 === ok F
+3404 !== ok T
+3405 < E nie można porównać string z int
+3406 > E nie można porównać string z int
+3407 <= E nie można porównać string z int
+3408 >= E nie można porównać string z int
+3409 + E operacja Add niedostępna dla string i int
+3410 - E operacja Sub niedostępna dla string i int
+3411 * E operacja Mul niedostępna dla string i int
+3412 / E operacja Div niedostępna dla string i int
+3413 % E operacja Mod niedostępna dla string i int
+3414 & E operacja BitAnd niedostępna dla string i int
+3415 | E operacja BitOr niedostępna dla string i int
+3416 ^ E operacja BitXor niedostępna dla string i int
+3417 << E operacja Shl niedostępna dla string i int
+3418 >> E operacja Shr niedostępna dla string i int
+3419 ** E operacja Pow niedostępna dla string i int
+3420 == ok F
+3421 != ok T
+3422 === ok F
+3423 !== ok T
+3424 < E nie można porównać string z float
+3425 > E nie można porównać string z float
+3426 <= E nie można porównać string z float
+3427 >= E nie można porównać string z float
+3428 + E operacja Add niedostępna dla string i float
+3429 - E operacja Sub niedostępna dla string i float
+3430 * E operacja Mul niedostępna dla string i float
+3431 / E operacja Div niedostępna dla string i float
+3432 % E operacja Mod niedostępna dla string i float
+3433 & E operacja BitAnd niedostępna dla string i float
+3434 | E operacja BitOr niedostępna dla string i float
+3435 ^ E operacja BitXor niedostępna dla string i float
+3436 << E operacja Shl niedostępna dla string i float
+3437 >> E operacja Shr niedostępna dla string i float
+3438 ** E operacja Pow niedostępna dla string i float
+3439 == ok F
+3440 != ok T
+3441 === ok F
+3442 !== ok T
+3443 < E nie można porównać string z float
+3444 > E nie można porównać string z float
+3445 <= E nie można porównać string z float
+3446 >= E nie można porównać string z float
+3447 + E operacja Add niedostępna dla string i float
+3448 - E operacja Sub niedostępna dla string i float
+3449 * E operacja Mul niedostępna dla string i float
+3450 / E operacja Div niedostępna dla string i float
+3451 % E operacja Mod niedostępna dla string i float
+3452 & E operacja BitAnd niedostępna dla string i float
+3453 | E operacja BitOr niedostępna dla string i float
+3454 ^ E operacja BitXor niedostępna dla string i float
+3455 << E operacja Shl niedostępna dla string i float
+3456 >> E operacja Shr niedostępna dla string i float
+3457 ** E operacja Pow niedostępna dla string i float
+3458 == ok F
+3459 != ok T
+3460 === ok F
+3461 !== ok T
+3462 < E nie można porównać string z int
+3463 > E nie można porównać string z int
+3464 <= E nie można porównać string z int
+3465 >= E nie można porównać string z int
+3466 + E operacja Add niedostępna dla string i int
+3467 - E operacja Sub niedostępna dla string i int
+3468 * E operacja Mul niedostępna dla string i int
+3469 / E operacja Div niedostępna dla string i int
+3470 % E operacja Mod niedostępna dla string i int
+3471 & E operacja BitAnd niedostępna dla string i int
+3472 | E operacja BitOr niedostępna dla string i int
+3473 ^ E operacja BitXor niedostępna dla string i int
+3474 << E operacja Shl niedostępna dla string i int
+3475 >> E operacja Shr niedostępna dla string i int
+3476 ** E operacja Pow niedostępna dla string i int
+3477 == ok F
+3478 != ok T
+3479 === ok F
+3480 !== ok T
+3481 < E nie można porównać string z int
+3482 > E nie można porównać string z int
+3483 <= E nie można porównać string z int
+3484 >= E nie można porównać string z int
+3485 + E operacja Add niedostępna dla string i int
+3486 - E operacja Sub niedostępna dla string i int
+3487 * E operacja Mul niedostępna dla string i int
+3488 / E operacja Div niedostępna dla string i int
+3489 % E operacja Mod niedostępna dla string i int
+3490 & E operacja BitAnd niedostępna dla string i int
+3491 | E operacja BitOr niedostępna dla string i int
+3492 ^ E operacja BitXor niedostępna dla string i int
+3493 << E operacja Shl niedostępna dla string i int
+3494 >> E operacja Shr niedostępna dla string i int
+3495 ** E operacja Pow niedostępna dla string i int
+3496 == ok F
+3497 != ok T
+3498 === ok F
+3499 !== ok T
+3500 < E nie można porównać string z bool
+3501 > E nie można porównać string z bool
+3502 <= E nie można porównać string z bool
+3503 >= E nie można porównać string z bool
+3504 + E operacja Add niedostępna dla string i bool
+3505 - E operacja Sub niedostępna dla string i bool
+3506 * E operacja Mul niedostępna dla string i bool
+3507 / E operacja Div niedostępna dla string i bool
+3508 % E operacja Mod niedostępna dla string i bool
+3509 & E operacja BitAnd niedostępna dla string i bool
+3510 | E operacja BitOr niedostępna dla string i bool
+3511 ^ E operacja BitXor niedostępna dla string i bool
+3512 << E operacja Shl niedostępna dla string i bool
+3513 >> E operacja Shr niedostępna dla string i bool
+3514 ** E operacja Pow niedostępna dla string i bool
+3515 == ok F
+3516 != ok T
+3517 === ok F
+3518 !== ok T
+3519 < E nie można porównać string z bool
+3520 > E nie można porównać string z bool
+3521 <= E nie można porównać string z bool
+3522 >= E nie można porównać string z bool
+3523 + E operacja Add niedostępna dla string i bool
+3524 - E operacja Sub niedostępna dla string i bool
+3525 * E operacja Mul niedostępna dla string i bool
+3526 / E operacja Div niedostępna dla string i bool
+3527 % E operacja Mod niedostępna dla string i bool
+3528 & E operacja BitAnd niedostępna dla string i bool
+3529 | E operacja BitOr niedostępna dla string i bool
+3530 ^ E operacja BitXor niedostępna dla string i bool
+3531 << E operacja Shl niedostępna dla string i bool
+3532 >> E operacja Shr niedostępna dla string i bool
+3533 ** E operacja Pow niedostępna dla string i bool
+3534 == ok F
+3535 != ok T
+3536 === ok F
+3537 !== ok T
+3538 < E nie można porównać string z null
+3539 > E nie można porównać string z null
+3540 <= E nie można porównać string z null
+3541 >= E nie można porównać string z null
+3542 + E operacja Add niedostępna dla string i null
+3543 - E operacja Sub niedostępna dla string i null
+3544 * E operacja Mul niedostępna dla string i null
+3545 / E operacja Div niedostępna dla string i null
+3546 % E operacja Mod niedostępna dla string i null
+3547 & E operacja BitAnd niedostępna dla string i null
+3548 | E operacja BitOr niedostępna dla string i null
+3549 ^ E operacja BitXor niedostępna dla string i null
+3550 << E operacja Shl niedostępna dla string i null
+3551 >> E operacja Shr niedostępna dla string i null
+3552 ** E operacja Pow niedostępna dla string i null
+3553 == ok T
+3554 != ok F
+3555 === ok T
+3556 !== ok F
+3557 < ok F
+3558 > ok F
+3559 <= ok T
+3560 >= ok T
+3561 + E operacja Add niedostępna dla string i string
+3562 - E operacja Sub niedostępna dla string i string
+3563 * E operacja Mul niedostępna dla string i string
+3564 / E operacja Div niedostępna dla string i string
+3565 % E operacja Mod niedostępna dla string i string
+3566 & E operacja BitAnd niedostępna dla string i string
+3567 | E operacja BitOr niedostępna dla string i string
+3568 ^ E operacja BitXor niedostępna dla string i string
+3569 << E operacja Shl niedostępna dla string i string
+3570 >> E operacja Shr niedostępna dla string i string
+3571 ** E operacja Pow niedostępna dla string i string
+3572 == ok F
+3573 != ok T
+3574 === ok F
+3575 !== ok T
+3576 < ok T
+3577 > ok F
+3578 <= ok T
+3579 >= ok F
+3580 + E operacja Add niedostępna dla string i string
+3581 - E operacja Sub niedostępna dla string i string
+3582 * E operacja Mul niedostępna dla string i string
+3583 / E operacja Div niedostępna dla string i string
+3584 % E operacja Mod niedostępna dla string i string
+3585 & E operacja BitAnd niedostępna dla string i string
+3586 | E operacja BitOr niedostępna dla string i string
+3587 ^ E operacja BitXor niedostępna dla string i string
+3588 << E operacja Shl niedostępna dla string i string
+3589 >> E operacja Shr niedostępna dla string i string
+3590 ** E operacja Pow niedostępna dla string i string
+3591 == ok F
+3592 != ok T
+3593 === ok F
+3594 !== ok T
+3595 < ok T
+3596 > ok F
+3597 <= ok T
+3598 >= ok F
+3599 + E operacja Add niedostępna dla string i string
+3600 - E operacja Sub niedostępna dla string i string
+3601 * E operacja Mul niedostępna dla string i string
+3602 / E operacja Div niedostępna dla string i string
+3603 % E operacja Mod niedostępna dla string i string
+3604 & E operacja BitAnd niedostępna dla string i string
+3605 | E operacja BitOr niedostępna dla string i string
+3606 ^ E operacja BitXor niedostępna dla string i string
+3607 << E operacja Shl niedostępna dla string i string
+3608 >> E operacja Shr niedostępna dla string i string
+3609 ** E operacja Pow niedostępna dla string i string
+3610 == ok F
+3611 != ok T
+3612 === ok F
+3613 !== ok T
+3614 < E nie można porównać string z array
+3615 > E nie można porównać string z array
+3616 <= E nie można porównać string z array
+3617 >= E nie można porównać string z array
+3618 + E operacja Add niedostępna dla string i array
+3619 - E operacja Sub niedostępna dla string i array
+3620 * E operacja Mul niedostępna dla string i array
+3621 / E operacja Div niedostępna dla string i array
+3622 % E operacja Mod niedostępna dla string i array
+3623 & E operacja BitAnd niedostępna dla string i array
+3624 | E operacja BitOr niedostępna dla string i array
+3625 ^ E operacja BitXor niedostępna dla string i array
+3626 << E operacja Shl niedostępna dla string i array
+3627 >> E operacja Shr niedostępna dla string i array
+3628 ** E operacja Pow niedostępna dla string i array
+3629 == ok F
+3630 != ok T
+3631 === ok F
+3632 !== ok T
+3633 < E nie można porównać string z array
+3634 > E nie można porównać string z array
+3635 <= E nie można porównać string z array
+3636 >= E nie można porównać string z array
+3637 + E operacja Add niedostępna dla string i array
+3638 - E operacja Sub niedostępna dla string i array
+3639 * E operacja Mul niedostępna dla string i array
+3640 / E operacja Div niedostępna dla string i array
+3641 % E operacja Mod niedostępna dla string i array
+3642 & E operacja BitAnd niedostępna dla string i array
+3643 | E operacja BitOr niedostępna dla string i array
+3644 ^ E operacja BitXor niedostępna dla string i array
+3645 << E operacja Shl niedostępna dla string i array
+3646 >> E operacja Shr niedostępna dla string i array
+3647 ** E operacja Pow niedostępna dla string i array
+3648 == ok F
+3649 != ok T
+3650 === ok F
+3651 !== ok T
+3652 < E nie można porównać string z int
+3653 > E nie można porównać string z int
+3654 <= E nie można porównać string z int
+3655 >= E nie można porównać string z int
+3656 + E operacja Add niedostępna dla string i int
+3657 - E operacja Sub niedostępna dla string i int
+3658 * E operacja Mul niedostępna dla string i int
+3659 / E operacja Div niedostępna dla string i int
+3660 % E operacja Mod niedostępna dla string i int
+3661 & E operacja BitAnd niedostępna dla string i int
+3662 | E operacja BitOr niedostępna dla string i int
+3663 ^ E operacja BitXor niedostępna dla string i int
+3664 << E operacja Shl niedostępna dla string i int
+3665 >> E operacja Shr niedostępna dla string i int
+3666 ** E operacja Pow niedostępna dla string i int
+3667 == ok F
+3668 != ok T
+3669 === ok F
+3670 !== ok T
+3671 < E nie można porównać string z int
+3672 > E nie można porównać string z int
+3673 <= E nie można porównać string z int
+3674 >= E nie można porównać string z int
+3675 + E operacja Add niedostępna dla string i int
+3676 - E operacja Sub niedostępna dla string i int
+3677 * E operacja Mul niedostępna dla string i int
+3678 / E operacja Div niedostępna dla string i int
+3679 % E operacja Mod niedostępna dla string i int
+3680 & E operacja BitAnd niedostępna dla string i int
+3681 | E operacja BitOr niedostępna dla string i int
+3682 ^ E operacja BitXor niedostępna dla string i int
+3683 << E operacja Shl niedostępna dla string i int
+3684 >> E operacja Shr niedostępna dla string i int
+3685 ** E operacja Pow niedostępna dla string i int
+3686 == ok F
+3687 != ok T
+3688 === ok F
+3689 !== ok T
+3690 < E nie można porównać string z int
+3691 > E nie można porównać string z int
+3692 <= E nie można porównać string z int
+3693 >= E nie można porównać string z int
+3694 + E operacja Add niedostępna dla string i int
+3695 - E operacja Sub niedostępna dla string i int
+3696 * E operacja Mul niedostępna dla string i int
+3697 / E operacja Div niedostępna dla string i int
+3698 % E operacja Mod niedostępna dla string i int
+3699 & E operacja BitAnd niedostępna dla string i int
+3700 | E operacja BitOr niedostępna dla string i int
+3701 ^ E operacja BitXor niedostępna dla string i int
+3702 << E operacja Shl niedostępna dla string i int
+3703 >> E operacja Shr niedostępna dla string i int
+3704 ** E operacja Pow niedostępna dla string i int
+3705 == ok F
+3706 != ok T
+3707 === ok F
+3708 !== ok T
+3709 < E nie można porównać string z int
+3710 > E nie można porównać string z int
+3711 <= E nie można porównać string z int
+3712 >= E nie można porównać string z int
+3713 + E operacja Add niedostępna dla string i int
+3714 - E operacja Sub niedostępna dla string i int
+3715 * E operacja Mul niedostępna dla string i int
+3716 / E operacja Div niedostępna dla string i int
+3717 % E operacja Mod niedostępna dla string i int
+3718 & E operacja BitAnd niedostępna dla string i int
+3719 | E operacja BitOr niedostępna dla string i int
+3720 ^ E operacja BitXor niedostępna dla string i int
+3721 << E operacja Shl niedostępna dla string i int
+3722 >> E operacja Shr niedostępna dla string i int
+3723 ** E operacja Pow niedostępna dla string i int
+3724 == ok F
+3725 != ok T
+3726 === ok F
+3727 !== ok T
+3728 < E nie można porównać string z float
+3729 > E nie można porównać string z float
+3730 <= E nie można porównać string z float
+3731 >= E nie można porównać string z float
+3732 + E operacja Add niedostępna dla string i float
+3733 - E operacja Sub niedostępna dla string i float
+3734 * E operacja Mul niedostępna dla string i float
+3735 / E operacja Div niedostępna dla string i float
+3736 % E operacja Mod niedostępna dla string i float
+3737 & E operacja BitAnd niedostępna dla string i float
+3738 | E operacja BitOr niedostępna dla string i float
+3739 ^ E operacja BitXor niedostępna dla string i float
+3740 << E operacja Shl niedostępna dla string i float
+3741 >> E operacja Shr niedostępna dla string i float
+3742 ** E operacja Pow niedostępna dla string i float
+3743 == ok F
+3744 != ok T
+3745 === ok F
+3746 !== ok T
+3747 < E nie można porównać string z float
+3748 > E nie można porównać string z float
+3749 <= E nie można porównać string z float
+3750 >= E nie można porównać string z float
+3751 + E operacja Add niedostępna dla string i float
+3752 - E operacja Sub niedostępna dla string i float
+3753 * E operacja Mul niedostępna dla string i float
+3754 / E operacja Div niedostępna dla string i float
+3755 % E operacja Mod niedostępna dla string i float
+3756 & E operacja BitAnd niedostępna dla string i float
+3757 | E operacja BitOr niedostępna dla string i float
+3758 ^ E operacja BitXor niedostępna dla string i float
+3759 << E operacja Shl niedostępna dla string i float
+3760 >> E operacja Shr niedostępna dla string i float
+3761 ** E operacja Pow niedostępna dla string i float
+3762 == ok F
+3763 != ok T
+3764 === ok F
+3765 !== ok T
+3766 < E nie można porównać string z int
+3767 > E nie można porównać string z int
+3768 <= E nie można porównać string z int
+3769 >= E nie można porównać string z int
+3770 + E operacja Add niedostępna dla string i int
+3771 - E operacja Sub niedostępna dla string i int
+3772 * E operacja Mul niedostępna dla string i int
+3773 / E operacja Div niedostępna dla string i int
+3774 % E operacja Mod niedostępna dla string i int
+3775 & E operacja BitAnd niedostępna dla string i int
+3776 | E operacja BitOr niedostępna dla string i int
+3777 ^ E operacja BitXor niedostępna dla string i int
+3778 << E operacja Shl niedostępna dla string i int
+3779 >> E operacja Shr niedostępna dla string i int
+3780 ** E operacja Pow niedostępna dla string i int
+3781 == ok F
+3782 != ok T
+3783 === ok F
+3784 !== ok T
+3785 < E nie można porównać string z int
+3786 > E nie można porównać string z int
+3787 <= E nie można porównać string z int
+3788 >= E nie można porównać string z int
+3789 + E operacja Add niedostępna dla string i int
+3790 - E operacja Sub niedostępna dla string i int
+3791 * E operacja Mul niedostępna dla string i int
+3792 / E operacja Div niedostępna dla string i int
+3793 % E operacja Mod niedostępna dla string i int
+3794 & E operacja BitAnd niedostępna dla string i int
+3795 | E operacja BitOr niedostępna dla string i int
+3796 ^ E operacja BitXor niedostępna dla string i int
+3797 << E operacja Shl niedostępna dla string i int
+3798 >> E operacja Shr niedostępna dla string i int
+3799 ** E operacja Pow niedostępna dla string i int
+3800 == ok F
+3801 != ok T
+3802 === ok F
+3803 !== ok T
+3804 < E nie można porównać string z bool
+3805 > E nie można porównać string z bool
+3806 <= E nie można porównać string z bool
+3807 >= E nie można porównać string z bool
+3808 + E operacja Add niedostępna dla string i bool
+3809 - E operacja Sub niedostępna dla string i bool
+3810 * E operacja Mul niedostępna dla string i bool
+3811 / E operacja Div niedostępna dla string i bool
+3812 % E operacja Mod niedostępna dla string i bool
+3813 & E operacja BitAnd niedostępna dla string i bool
+3814 | E operacja BitOr niedostępna dla string i bool
+3815 ^ E operacja BitXor niedostępna dla string i bool
+3816 << E operacja Shl niedostępna dla string i bool
+3817 >> E operacja Shr niedostępna dla string i bool
+3818 ** E operacja Pow niedostępna dla string i bool
+3819 == ok F
+3820 != ok T
+3821 === ok F
+3822 !== ok T
+3823 < E nie można porównać string z bool
+3824 > E nie można porównać string z bool
+3825 <= E nie można porównać string z bool
+3826 >= E nie można porównać string z bool
+3827 + E operacja Add niedostępna dla string i bool
+3828 - E operacja Sub niedostępna dla string i bool
+3829 * E operacja Mul niedostępna dla string i bool
+3830 / E operacja Div niedostępna dla string i bool
+3831 % E operacja Mod niedostępna dla string i bool
+3832 & E operacja BitAnd niedostępna dla string i bool
+3833 | E operacja BitOr niedostępna dla string i bool
+3834 ^ E operacja BitXor niedostępna dla string i bool
+3835 << E operacja Shl niedostępna dla string i bool
+3836 >> E operacja Shr niedostępna dla string i bool
+3837 ** E operacja Pow niedostępna dla string i bool
+3838 == ok F
+3839 != ok T
+3840 === ok F
+3841 !== ok T
+3842 < E nie można porównać string z null
+3843 > E nie można porównać string z null
+3844 <= E nie można porównać string z null
+3845 >= E nie można porównać string z null
+3846 + E operacja Add niedostępna dla string i null
+3847 - E operacja Sub niedostępna dla string i null
+3848 * E operacja Mul niedostępna dla string i null
+3849 / E operacja Div niedostępna dla string i null
+3850 % E operacja Mod niedostępna dla string i null
+3851 & E operacja BitAnd niedostępna dla string i null
+3852 | E operacja BitOr niedostępna dla string i null
+3853 ^ E operacja BitXor niedostępna dla string i null
+3854 << E operacja Shl niedostępna dla string i null
+3855 >> E operacja Shr niedostępna dla string i null
+3856 ** E operacja Pow niedostępna dla string i null
+3857 == ok F
+3858 != ok T
+3859 === ok F
+3860 !== ok T
+3861 < ok F
+3862 > ok T
+3863 <= ok F
+3864 >= ok T
+3865 + E operacja Add niedostępna dla string i string
+3866 - E operacja Sub niedostępna dla string i string
+3867 * E operacja Mul niedostępna dla string i string
+3868 / E operacja Div niedostępna dla string i string
+3869 % E operacja Mod niedostępna dla string i string
+3870 & E operacja BitAnd niedostępna dla string i string
+3871 | E operacja BitOr niedostępna dla string i string
+3872 ^ E operacja BitXor niedostępna dla string i string
+3873 << E operacja Shl niedostępna dla string i string
+3874 >> E operacja Shr niedostępna dla string i string
+3875 ** E operacja Pow niedostępna dla string i string
+3876 == ok T
+3877 != ok F
+3878 === ok T
+3879 !== ok F
+3880 < ok F
+3881 > ok F
+3882 <= ok T
+3883 >= ok T
+3884 + E operacja Add niedostępna dla string i string
+3885 - E operacja Sub niedostępna dla string i string
+3886 * E operacja Mul niedostępna dla string i string
+3887 / E operacja Div niedostępna dla string i string
+3888 % E operacja Mod niedostępna dla string i string
+3889 & E operacja BitAnd niedostępna dla string i string
+3890 | E operacja BitOr niedostępna dla string i string
+3891 ^ E operacja BitXor niedostępna dla string i string
+3892 << E operacja Shl niedostępna dla string i string
+3893 >> E operacja Shr niedostępna dla string i string
+3894 ** E operacja Pow niedostępna dla string i string
+3895 == ok F
+3896 != ok T
+3897 === ok F
+3898 !== ok T
+3899 < ok F
+3900 > ok T
+3901 <= ok F
+3902 >= ok T
+3903 + E operacja Add niedostępna dla string i string
+3904 - E operacja Sub niedostępna dla string i string
+3905 * E operacja Mul niedostępna dla string i string
+3906 / E operacja Div niedostępna dla string i string
+3907 % E operacja Mod niedostępna dla string i string
+3908 & E operacja BitAnd niedostępna dla string i string
+3909 | E operacja BitOr niedostępna dla string i string
+3910 ^ E operacja BitXor niedostępna dla string i string
+3911 << E operacja Shl niedostępna dla string i string
+3912 >> E operacja Shr niedostępna dla string i string
+3913 ** E operacja Pow niedostępna dla string i string
+3914 == ok F
+3915 != ok T
+3916 === ok F
+3917 !== ok T
+3918 < E nie można porównać string z array
+3919 > E nie można porównać string z array
+3920 <= E nie można porównać string z array
+3921 >= E nie można porównać string z array
+3922 + E operacja Add niedostępna dla string i array
+3923 - E operacja Sub niedostępna dla string i array
+3924 * E operacja Mul niedostępna dla string i array
+3925 / E operacja Div niedostępna dla string i array
+3926 % E operacja Mod niedostępna dla string i array
+3927 & E operacja BitAnd niedostępna dla string i array
+3928 | E operacja BitOr niedostępna dla string i array
+3929 ^ E operacja BitXor niedostępna dla string i array
+3930 << E operacja Shl niedostępna dla string i array
+3931 >> E operacja Shr niedostępna dla string i array
+3932 ** E operacja Pow niedostępna dla string i array
+3933 == ok F
+3934 != ok T
+3935 === ok F
+3936 !== ok T
+3937 < E nie można porównać string z array
+3938 > E nie można porównać string z array
+3939 <= E nie można porównać string z array
+3940 >= E nie można porównać string z array
+3941 + E operacja Add niedostępna dla string i array
+3942 - E operacja Sub niedostępna dla string i array
+3943 * E operacja Mul niedostępna dla string i array
+3944 / E operacja Div niedostępna dla string i array
+3945 % E operacja Mod niedostępna dla string i array
+3946 & E operacja BitAnd niedostępna dla string i array
+3947 | E operacja BitOr niedostępna dla string i array
+3948 ^ E operacja BitXor niedostępna dla string i array
+3949 << E operacja Shl niedostępna dla string i array
+3950 >> E operacja Shr niedostępna dla string i array
+3951 ** E operacja Pow niedostępna dla string i array
+3952 == ok F
+3953 != ok T
+3954 === ok F
+3955 !== ok T
+3956 < E nie można porównać string z int
+3957 > E nie można porównać string z int
+3958 <= E nie można porównać string z int
+3959 >= E nie można porównać string z int
+3960 + E operacja Add niedostępna dla string i int
+3961 - E operacja Sub niedostępna dla string i int
+3962 * E operacja Mul niedostępna dla string i int
+3963 / E operacja Div niedostępna dla string i int
+3964 % E operacja Mod niedostępna dla string i int
+3965 & E operacja BitAnd niedostępna dla string i int
+3966 | E operacja BitOr niedostępna dla string i int
+3967 ^ E operacja BitXor niedostępna dla string i int
+3968 << E operacja Shl niedostępna dla string i int
+3969 >> E operacja Shr niedostępna dla string i int
+3970 ** E operacja Pow niedostępna dla string i int
+3971 == ok F
+3972 != ok T
+3973 === ok F
+3974 !== ok T
+3975 < E nie można porównać string z int
+3976 > E nie można porównać string z int
+3977 <= E nie można porównać string z int
+3978 >= E nie można porównać string z int
+3979 + E operacja Add niedostępna dla string i int
+3980 - E operacja Sub niedostępna dla string i int
+3981 * E operacja Mul niedostępna dla string i int
+3982 / E operacja Div niedostępna dla string i int
+3983 % E operacja Mod niedostępna dla string i int
+3984 & E operacja BitAnd niedostępna dla string i int
+3985 | E operacja BitOr niedostępna dla string i int
+3986 ^ E operacja BitXor niedostępna dla string i int
+3987 << E operacja Shl niedostępna dla string i int
+3988 >> E operacja Shr niedostępna dla string i int
+3989 ** E operacja Pow niedostępna dla string i int
+3990 == ok F
+3991 != ok T
+3992 === ok F
+3993 !== ok T
+3994 < E nie można porównać string z int
+3995 > E nie można porównać string z int
+3996 <= E nie można porównać string z int
+3997 >= E nie można porównać string z int
+3998 + E operacja Add niedostępna dla string i int
+3999 - E operacja Sub niedostępna dla string i int
+4000 * E operacja Mul niedostępna dla string i int
+4001 / E operacja Div niedostępna dla string i int
+4002 % E operacja Mod niedostępna dla string i int
+4003 & E operacja BitAnd niedostępna dla string i int
+4004 | E operacja BitOr niedostępna dla string i int
+4005 ^ E operacja BitXor niedostępna dla string i int
+4006 << E operacja Shl niedostępna dla string i int
+4007 >> E operacja Shr niedostępna dla string i int
+4008 ** E operacja Pow niedostępna dla string i int
+4009 == ok F
+4010 != ok T
+4011 === ok F
+4012 !== ok T
+4013 < E nie można porównać string z int
+4014 > E nie można porównać string z int
+4015 <= E nie można porównać string z int
+4016 >= E nie można porównać string z int
+4017 + E operacja Add niedostępna dla string i int
+4018 - E operacja Sub niedostępna dla string i int
+4019 * E operacja Mul niedostępna dla string i int
+4020 / E operacja Div niedostępna dla string i int
+4021 % E operacja Mod niedostępna dla string i int
+4022 & E operacja BitAnd niedostępna dla string i int
+4023 | E operacja BitOr niedostępna dla string i int
+4024 ^ E operacja BitXor niedostępna dla string i int
+4025 << E operacja Shl niedostępna dla string i int
+4026 >> E operacja Shr niedostępna dla string i int
+4027 ** E operacja Pow niedostępna dla string i int
+4028 == ok F
+4029 != ok T
+4030 === ok F
+4031 !== ok T
+4032 < E nie można porównać string z float
+4033 > E nie można porównać string z float
+4034 <= E nie można porównać string z float
+4035 >= E nie można porównać string z float
+4036 + E operacja Add niedostępna dla string i float
+4037 - E operacja Sub niedostępna dla string i float
+4038 * E operacja Mul niedostępna dla string i float
+4039 / E operacja Div niedostępna dla string i float
+4040 % E operacja Mod niedostępna dla string i float
+4041 & E operacja BitAnd niedostępna dla string i float
+4042 | E operacja BitOr niedostępna dla string i float
+4043 ^ E operacja BitXor niedostępna dla string i float
+4044 << E operacja Shl niedostępna dla string i float
+4045 >> E operacja Shr niedostępna dla string i float
+4046 ** E operacja Pow niedostępna dla string i float
+4047 == ok F
+4048 != ok T
+4049 === ok F
+4050 !== ok T
+4051 < E nie można porównać string z float
+4052 > E nie można porównać string z float
+4053 <= E nie można porównać string z float
+4054 >= E nie można porównać string z float
+4055 + E operacja Add niedostępna dla string i float
+4056 - E operacja Sub niedostępna dla string i float
+4057 * E operacja Mul niedostępna dla string i float
+4058 / E operacja Div niedostępna dla string i float
+4059 % E operacja Mod niedostępna dla string i float
+4060 & E operacja BitAnd niedostępna dla string i float
+4061 | E operacja BitOr niedostępna dla string i float
+4062 ^ E operacja BitXor niedostępna dla string i float
+4063 << E operacja Shl niedostępna dla string i float
+4064 >> E operacja Shr niedostępna dla string i float
+4065 ** E operacja Pow niedostępna dla string i float
+4066 == ok F
+4067 != ok T
+4068 === ok F
+4069 !== ok T
+4070 < E nie można porównać string z int
+4071 > E nie można porównać string z int
+4072 <= E nie można porównać string z int
+4073 >= E nie można porównać string z int
+4074 + E operacja Add niedostępna dla string i int
+4075 - E operacja Sub niedostępna dla string i int
+4076 * E operacja Mul niedostępna dla string i int
+4077 / E operacja Div niedostępna dla string i int
+4078 % E operacja Mod niedostępna dla string i int
+4079 & E operacja BitAnd niedostępna dla string i int
+4080 | E operacja BitOr niedostępna dla string i int
+4081 ^ E operacja BitXor niedostępna dla string i int
+4082 << E operacja Shl niedostępna dla string i int
+4083 >> E operacja Shr niedostępna dla string i int
+4084 ** E operacja Pow niedostępna dla string i int
+4085 == ok F
+4086 != ok T
+4087 === ok F
+4088 !== ok T
+4089 < E nie można porównać string z int
+4090 > E nie można porównać string z int
+4091 <= E nie można porównać string z int
+4092 >= E nie można porównać string z int
+4093 + E operacja Add niedostępna dla string i int
+4094 - E operacja Sub niedostępna dla string i int
+4095 * E operacja Mul niedostępna dla string i int
+4096 / E operacja Div niedostępna dla string i int
+4097 % E operacja Mod niedostępna dla string i int
+4098 & E operacja BitAnd niedostępna dla string i int
+4099 | E operacja BitOr niedostępna dla string i int
+4100 ^ E operacja BitXor niedostępna dla string i int
+4101 << E operacja Shl niedostępna dla string i int
+4102 >> E operacja Shr niedostępna dla string i int
+4103 ** E operacja Pow niedostępna dla string i int
+4104 == ok F
+4105 != ok T
+4106 === ok F
+4107 !== ok T
+4108 < E nie można porównać string z bool
+4109 > E nie można porównać string z bool
+4110 <= E nie można porównać string z bool
+4111 >= E nie można porównać string z bool
+4112 + E operacja Add niedostępna dla string i bool
+4113 - E operacja Sub niedostępna dla string i bool
+4114 * E operacja Mul niedostępna dla string i bool
+4115 / E operacja Div niedostępna dla string i bool
+4116 % E operacja Mod niedostępna dla string i bool
+4117 & E operacja BitAnd niedostępna dla string i bool
+4118 | E operacja BitOr niedostępna dla string i bool
+4119 ^ E operacja BitXor niedostępna dla string i bool
+4120 << E operacja Shl niedostępna dla string i bool
+4121 >> E operacja Shr niedostępna dla string i bool
+4122 ** E operacja Pow niedostępna dla string i bool
+4123 == ok F
+4124 != ok T
+4125 === ok F
+4126 !== ok T
+4127 < E nie można porównać string z bool
+4128 > E nie można porównać string z bool
+4129 <= E nie można porównać string z bool
+4130 >= E nie można porównać string z bool
+4131 + E operacja Add niedostępna dla string i bool
+4132 - E operacja Sub niedostępna dla string i bool
+4133 * E operacja Mul niedostępna dla string i bool
+4134 / E operacja Div niedostępna dla string i bool
+4135 % E operacja Mod niedostępna dla string i bool
+4136 & E operacja BitAnd niedostępna dla string i bool
+4137 | E operacja BitOr niedostępna dla string i bool
+4138 ^ E operacja BitXor niedostępna dla string i bool
+4139 << E operacja Shl niedostępna dla string i bool
+4140 >> E operacja Shr niedostępna dla string i bool
+4141 ** E operacja Pow niedostępna dla string i bool
+4142 == ok F
+4143 != ok T
+4144 === ok F
+4145 !== ok T
+4146 < E nie można porównać string z null
+4147 > E nie można porównać string z null
+4148 <= E nie można porównać string z null
+4149 >= E nie można porównać string z null
+4150 + E operacja Add niedostępna dla string i null
+4151 - E operacja Sub niedostępna dla string i null
+4152 * E operacja Mul niedostępna dla string i null
+4153 / E operacja Div niedostępna dla string i null
+4154 % E operacja Mod niedostępna dla string i null
+4155 & E operacja BitAnd niedostępna dla string i null
+4156 | E operacja BitOr niedostępna dla string i null
+4157 ^ E operacja BitXor niedostępna dla string i null
+4158 << E operacja Shl niedostępna dla string i null
+4159 >> E operacja Shr niedostępna dla string i null
+4160 ** E operacja Pow niedostępna dla string i null
+4161 == ok F
+4162 != ok T
+4163 === ok F
+4164 !== ok T
+4165 < ok F
+4166 > ok T
+4167 <= ok F
+4168 >= ok T
+4169 + E operacja Add niedostępna dla string i string
+4170 - E operacja Sub niedostępna dla string i string
+4171 * E operacja Mul niedostępna dla string i string
+4172 / E operacja Div niedostępna dla string i string
+4173 % E operacja Mod niedostępna dla string i string
+4174 & E operacja BitAnd niedostępna dla string i string
+4175 | E operacja BitOr niedostępna dla string i string
+4176 ^ E operacja BitXor niedostępna dla string i string
+4177 << E operacja Shl niedostępna dla string i string
+4178 >> E operacja Shr niedostępna dla string i string
+4179 ** E operacja Pow niedostępna dla string i string
+4180 == ok F
+4181 != ok T
+4182 === ok F
+4183 !== ok T
+4184 < ok T
+4185 > ok F
+4186 <= ok T
+4187 >= ok F
+4188 + E operacja Add niedostępna dla string i string
+4189 - E operacja Sub niedostępna dla string i string
+4190 * E operacja Mul niedostępna dla string i string
+4191 / E operacja Div niedostępna dla string i string
+4192 % E operacja Mod niedostępna dla string i string
+4193 & E operacja BitAnd niedostępna dla string i string
+4194 | E operacja BitOr niedostępna dla string i string
+4195 ^ E operacja BitXor niedostępna dla string i string
+4196 << E operacja Shl niedostępna dla string i string
+4197 >> E operacja Shr niedostępna dla string i string
+4198 ** E operacja Pow niedostępna dla string i string
+4199 == ok T
+4200 != ok F
+4201 === ok T
+4202 !== ok F
+4203 < ok F
+4204 > ok F
+4205 <= ok T
+4206 >= ok T
+4207 + E operacja Add niedostępna dla string i string
+4208 - E operacja Sub niedostępna dla string i string
+4209 * E operacja Mul niedostępna dla string i string
+4210 / E operacja Div niedostępna dla string i string
+4211 % E operacja Mod niedostępna dla string i string
+4212 & E operacja BitAnd niedostępna dla string i string
+4213 | E operacja BitOr niedostępna dla string i string
+4214 ^ E operacja BitXor niedostępna dla string i string
+4215 << E operacja Shl niedostępna dla string i string
+4216 >> E operacja Shr niedostępna dla string i string
+4217 ** E operacja Pow niedostępna dla string i string
+4218 == ok F
+4219 != ok T
+4220 === ok F
+4221 !== ok T
+4222 < E nie można porównać string z array
+4223 > E nie można porównać string z array
+4224 <= E nie można porównać string z array
+4225 >= E nie można porównać string z array
+4226 + E operacja Add niedostępna dla string i array
+4227 - E operacja Sub niedostępna dla string i array
+4228 * E operacja Mul niedostępna dla string i array
+4229 / E operacja Div niedostępna dla string i array
+4230 % E operacja Mod niedostępna dla string i array
+4231 & E operacja BitAnd niedostępna dla string i array
+4232 | E operacja BitOr niedostępna dla string i array
+4233 ^ E operacja BitXor niedostępna dla string i array
+4234 << E operacja Shl niedostępna dla string i array
+4235 >> E operacja Shr niedostępna dla string i array
+4236 ** E operacja Pow niedostępna dla string i array
+4237 == ok F
+4238 != ok T
+4239 === ok F
+4240 !== ok T
+4241 < E nie można porównać string z array
+4242 > E nie można porównać string z array
+4243 <= E nie można porównać string z array
+4244 >= E nie można porównać string z array
+4245 + E operacja Add niedostępna dla string i array
+4246 - E operacja Sub niedostępna dla string i array
+4247 * E operacja Mul niedostępna dla string i array
+4248 / E operacja Div niedostępna dla string i array
+4249 % E operacja Mod niedostępna dla string i array
+4250 & E operacja BitAnd niedostępna dla string i array
+4251 | E operacja BitOr niedostępna dla string i array
+4252 ^ E operacja BitXor niedostępna dla string i array
+4253 << E operacja Shl niedostępna dla string i array
+4254 >> E operacja Shr niedostępna dla string i array
+4255 ** E operacja Pow niedostępna dla string i array
+4256 == ok F
+4257 != ok T
+4258 === ok F
+4259 !== ok T
+4260 < E nie można porównać array z int
+4261 > E nie można porównać array z int
+4262 <= E nie można porównać array z int
+4263 >= E nie można porównać array z int
+4264 + E operacja Add niedostępna dla array i int
+4265 - E operacja Sub niedostępna dla array i int
+4266 * E operacja Mul niedostępna dla array i int
+4267 / E operacja Div niedostępna dla array i int
+4268 % E operacja Mod niedostępna dla array i int
+4269 & E operacja BitAnd niedostępna dla array i int
+4270 | E operacja BitOr niedostępna dla array i int
+4271 ^ E operacja BitXor niedostępna dla array i int
+4272 << E operacja Shl niedostępna dla array i int
+4273 >> E operacja Shr niedostępna dla array i int
+4274 ** E operacja Pow niedostępna dla array i int
+4275 == ok F
+4276 != ok T
+4277 === ok F
+4278 !== ok T
+4279 < E nie można porównać array z int
+4280 > E nie można porównać array z int
+4281 <= E nie można porównać array z int
+4282 >= E nie można porównać array z int
+4283 + E operacja Add niedostępna dla array i int
+4284 - E operacja Sub niedostępna dla array i int
+4285 * E operacja Mul niedostępna dla array i int
+4286 / E operacja Div niedostępna dla array i int
+4287 % E operacja Mod niedostępna dla array i int
+4288 & E operacja BitAnd niedostępna dla array i int
+4289 | E operacja BitOr niedostępna dla array i int
+4290 ^ E operacja BitXor niedostępna dla array i int
+4291 << E operacja Shl niedostępna dla array i int
+4292 >> E operacja Shr niedostępna dla array i int
+4293 ** E operacja Pow niedostępna dla array i int
+4294 == ok F
+4295 != ok T
+4296 === ok F
+4297 !== ok T
+4298 < E nie można porównać array z int
+4299 > E nie można porównać array z int
+4300 <= E nie można porównać array z int
+4301 >= E nie można porównać array z int
+4302 + E operacja Add niedostępna dla array i int
+4303 - E operacja Sub niedostępna dla array i int
+4304 * E operacja Mul niedostępna dla array i int
+4305 / E operacja Div niedostępna dla array i int
+4306 % E operacja Mod niedostępna dla array i int
+4307 & E operacja BitAnd niedostępna dla array i int
+4308 | E operacja BitOr niedostępna dla array i int
+4309 ^ E operacja BitXor niedostępna dla array i int
+4310 << E operacja Shl niedostępna dla array i int
+4311 >> E operacja Shr niedostępna dla array i int
+4312 ** E operacja Pow niedostępna dla array i int
+4313 == ok F
+4314 != ok T
+4315 === ok F
+4316 !== ok T
+4317 < E nie można porównać array z int
+4318 > E nie można porównać array z int
+4319 <= E nie można porównać array z int
+4320 >= E nie można porównać array z int
+4321 + E operacja Add niedostępna dla array i int
+4322 - E operacja Sub niedostępna dla array i int
+4323 * E operacja Mul niedostępna dla array i int
+4324 / E operacja Div niedostępna dla array i int
+4325 % E operacja Mod niedostępna dla array i int
+4326 & E operacja BitAnd niedostępna dla array i int
+4327 | E operacja BitOr niedostępna dla array i int
+4328 ^ E operacja BitXor niedostępna dla array i int
+4329 << E operacja Shl niedostępna dla array i int
+4330 >> E operacja Shr niedostępna dla array i int
+4331 ** E operacja Pow niedostępna dla array i int
+4332 == ok F
+4333 != ok T
+4334 === ok F
+4335 !== ok T
+4336 < E nie można porównać array z float
+4337 > E nie można porównać array z float
+4338 <= E nie można porównać array z float
+4339 >= E nie można porównać array z float
+4340 + E operacja Add niedostępna dla array i float
+4341 - E operacja Sub niedostępna dla array i float
+4342 * E operacja Mul niedostępna dla array i float
+4343 / E operacja Div niedostępna dla array i float
+4344 % E operacja Mod niedostępna dla array i float
+4345 & E operacja BitAnd niedostępna dla array i float
+4346 | E operacja BitOr niedostępna dla array i float
+4347 ^ E operacja BitXor niedostępna dla array i float
+4348 << E operacja Shl niedostępna dla array i float
+4349 >> E operacja Shr niedostępna dla array i float
+4350 ** E operacja Pow niedostępna dla array i float
+4351 == ok F
+4352 != ok T
+4353 === ok F
+4354 !== ok T
+4355 < E nie można porównać array z float
+4356 > E nie można porównać array z float
+4357 <= E nie można porównać array z float
+4358 >= E nie można porównać array z float
+4359 + E operacja Add niedostępna dla array i float
+4360 - E operacja Sub niedostępna dla array i float
+4361 * E operacja Mul niedostępna dla array i float
+4362 / E operacja Div niedostępna dla array i float
+4363 % E operacja Mod niedostępna dla array i float
+4364 & E operacja BitAnd niedostępna dla array i float
+4365 | E operacja BitOr niedostępna dla array i float
+4366 ^ E operacja BitXor niedostępna dla array i float
+4367 << E operacja Shl niedostępna dla array i float
+4368 >> E operacja Shr niedostępna dla array i float
+4369 ** E operacja Pow niedostępna dla array i float
+4370 == ok F
+4371 != ok T
+4372 === ok F
+4373 !== ok T
+4374 < E nie można porównać array z int
+4375 > E nie można porównać array z int
+4376 <= E nie można porównać array z int
+4377 >= E nie można porównać array z int
+4378 + E operacja Add niedostępna dla array i int
+4379 - E operacja Sub niedostępna dla array i int
+4380 * E operacja Mul niedostępna dla array i int
+4381 / E operacja Div niedostępna dla array i int
+4382 % E operacja Mod niedostępna dla array i int
+4383 & E operacja BitAnd niedostępna dla array i int
+4384 | E operacja BitOr niedostępna dla array i int
+4385 ^ E operacja BitXor niedostępna dla array i int
+4386 << E operacja Shl niedostępna dla array i int
+4387 >> E operacja Shr niedostępna dla array i int
+4388 ** E operacja Pow niedostępna dla array i int
+4389 == ok F
+4390 != ok T
+4391 === ok F
+4392 !== ok T
+4393 < E nie można porównać array z int
+4394 > E nie można porównać array z int
+4395 <= E nie można porównać array z int
+4396 >= E nie można porównać array z int
+4397 + E operacja Add niedostępna dla array i int
+4398 - E operacja Sub niedostępna dla array i int
+4399 * E operacja Mul niedostępna dla array i int
+4400 / E operacja Div niedostępna dla array i int
+4401 % E operacja Mod niedostępna dla array i int
+4402 & E operacja BitAnd niedostępna dla array i int
+4403 | E operacja BitOr niedostępna dla array i int
+4404 ^ E operacja BitXor niedostępna dla array i int
+4405 << E operacja Shl niedostępna dla array i int
+4406 >> E operacja Shr niedostępna dla array i int
+4407 ** E operacja Pow niedostępna dla array i int
+4408 == ok F
+4409 != ok T
+4410 === ok F
+4411 !== ok T
+4412 < E nie można porównać array z bool
+4413 > E nie można porównać array z bool
+4414 <= E nie można porównać array z bool
+4415 >= E nie można porównać array z bool
+4416 + E operacja Add niedostępna dla array i bool
+4417 - E operacja Sub niedostępna dla array i bool
+4418 * E operacja Mul niedostępna dla array i bool
+4419 / E operacja Div niedostępna dla array i bool
+4420 % E operacja Mod niedostępna dla array i bool
+4421 & E operacja BitAnd niedostępna dla array i bool
+4422 | E operacja BitOr niedostępna dla array i bool
+4423 ^ E operacja BitXor niedostępna dla array i bool
+4424 << E operacja Shl niedostępna dla array i bool
+4425 >> E operacja Shr niedostępna dla array i bool
+4426 ** E operacja Pow niedostępna dla array i bool
+4427 == ok F
+4428 != ok T
+4429 === ok F
+4430 !== ok T
+4431 < E nie można porównać array z bool
+4432 > E nie można porównać array z bool
+4433 <= E nie można porównać array z bool
+4434 >= E nie można porównać array z bool
+4435 + E operacja Add niedostępna dla array i bool
+4436 - E operacja Sub niedostępna dla array i bool
+4437 * E operacja Mul niedostępna dla array i bool
+4438 / E operacja Div niedostępna dla array i bool
+4439 % E operacja Mod niedostępna dla array i bool
+4440 & E operacja BitAnd niedostępna dla array i bool
+4441 | E operacja BitOr niedostępna dla array i bool
+4442 ^ E operacja BitXor niedostępna dla array i bool
+4443 << E operacja Shl niedostępna dla array i bool
+4444 >> E operacja Shr niedostępna dla array i bool
+4445 ** E operacja Pow niedostępna dla array i bool
+4446 == ok F
+4447 != ok T
+4448 === ok F
+4449 !== ok T
+4450 < E nie można porównać array z null
+4451 > E nie można porównać array z null
+4452 <= E nie można porównać array z null
+4453 >= E nie można porównać array z null
+4454 + E operacja Add niedostępna dla array i null
+4455 - E operacja Sub niedostępna dla array i null
+4456 * E operacja Mul niedostępna dla array i null
+4457 / E operacja Div niedostępna dla array i null
+4458 % E operacja Mod niedostępna dla array i null
+4459 & E operacja BitAnd niedostępna dla array i null
+4460 | E operacja BitOr niedostępna dla array i null
+4461 ^ E operacja BitXor niedostępna dla array i null
+4462 << E operacja Shl niedostępna dla array i null
+4463 >> E operacja Shr niedostępna dla array i null
+4464 ** E operacja Pow niedostępna dla array i null
+4465 == ok F
+4466 != ok T
+4467 === ok F
+4468 !== ok T
+4469 < E nie można porównać array z string
+4470 > E nie można porównać array z string
+4471 <= E nie można porównać array z string
+4472 >= E nie można porównać array z string
+4473 + E operacja Add niedostępna dla array i string
+4474 - E operacja Sub niedostępna dla array i string
+4475 * E operacja Mul niedostępna dla array i string
+4476 / E operacja Div niedostępna dla array i string
+4477 % E operacja Mod niedostępna dla array i string
+4478 & E operacja BitAnd niedostępna dla array i string
+4479 | E operacja BitOr niedostępna dla array i string
+4480 ^ E operacja BitXor niedostępna dla array i string
+4481 << E operacja Shl niedostępna dla array i string
+4482 >> E operacja Shr niedostępna dla array i string
+4483 ** E operacja Pow niedostępna dla array i string
+4484 == ok F
+4485 != ok T
+4486 === ok F
+4487 !== ok T
+4488 < E nie można porównać array z string
+4489 > E nie można porównać array z string
+4490 <= E nie można porównać array z string
+4491 >= E nie można porównać array z string
+4492 + E operacja Add niedostępna dla array i string
+4493 - E operacja Sub niedostępna dla array i string
+4494 * E operacja Mul niedostępna dla array i string
+4495 / E operacja Div niedostępna dla array i string
+4496 % E operacja Mod niedostępna dla array i string
+4497 & E operacja BitAnd niedostępna dla array i string
+4498 | E operacja BitOr niedostępna dla array i string
+4499 ^ E operacja BitXor niedostępna dla array i string
+4500 << E operacja Shl niedostępna dla array i string
+4501 >> E operacja Shr niedostępna dla array i string
+4502 ** E operacja Pow niedostępna dla array i string
+4503 == ok F
+4504 != ok T
+4505 === ok F
+4506 !== ok T
+4507 < E nie można porównać array z string
+4508 > E nie można porównać array z string
+4509 <= E nie można porównać array z string
+4510 >= E nie można porównać array z string
+4511 + E operacja Add niedostępna dla array i string
+4512 - E operacja Sub niedostępna dla array i string
+4513 * E operacja Mul niedostępna dla array i string
+4514 / E operacja Div niedostępna dla array i string
+4515 % E operacja Mod niedostępna dla array i string
+4516 & E operacja BitAnd niedostępna dla array i string
+4517 | E operacja BitOr niedostępna dla array i string
+4518 ^ E operacja BitXor niedostępna dla array i string
+4519 << E operacja Shl niedostępna dla array i string
+4520 >> E operacja Shr niedostępna dla array i string
+4521 ** E operacja Pow niedostępna dla array i string
+4522 == ok T
+4523 != ok F
+4524 === ok T
+4525 !== ok F
+4526 < E nie można porównać array z array
+4527 > E nie można porównać array z array
+4528 <= E nie można porównać array z array
+4529 >= E nie można porównać array z array
+4530 + ok arr
+4531 - E operacja Sub niedostępna dla array i array
+4532 * E operacja Mul niedostępna dla array i array
+4533 / E operacja Div niedostępna dla array i array
+4534 % E operacja Mod niedostępna dla array i array
+4535 & E operacja BitAnd niedostępna dla array i array
+4536 | E operacja BitOr niedostępna dla array i array
+4537 ^ E operacja BitXor niedostępna dla array i array
+4538 << E operacja Shl niedostępna dla array i array
+4539 >> E operacja Shr niedostępna dla array i array
+4540 ** E operacja Pow niedostępna dla array i array
+4541 == ok F
+4542 != ok T
+4543 === ok F
+4544 !== ok T
+4545 < E nie można porównać array z array
+4546 > E nie można porównać array z array
+4547 <= E nie można porównać array z array
+4548 >= E nie można porównać array z array
+4549 + ok arr
+4550 - E operacja Sub niedostępna dla array i array
+4551 * E operacja Mul niedostępna dla array i array
+4552 / E operacja Div niedostępna dla array i array
+4553 % E operacja Mod niedostępna dla array i array
+4554 & E operacja BitAnd niedostępna dla array i array
+4555 | E operacja BitOr niedostępna dla array i array
+4556 ^ E operacja BitXor niedostępna dla array i array
+4557 << E operacja Shl niedostępna dla array i array
+4558 >> E operacja Shr niedostępna dla array i array
+4559 ** E operacja Pow niedostępna dla array i array
+4560 == ok F
+4561 != ok T
+4562 === ok F
+4563 !== ok T
+4564 < E nie można porównać array z int
+4565 > E nie można porównać array z int
+4566 <= E nie można porównać array z int
+4567 >= E nie można porównać array z int
+4568 + E operacja Add niedostępna dla array i int
+4569 - E operacja Sub niedostępna dla array i int
+4570 * E operacja Mul niedostępna dla array i int
+4571 / E operacja Div niedostępna dla array i int
+4572 % E operacja Mod niedostępna dla array i int
+4573 & E operacja BitAnd niedostępna dla array i int
+4574 | E operacja BitOr niedostępna dla array i int
+4575 ^ E operacja BitXor niedostępna dla array i int
+4576 << E operacja Shl niedostępna dla array i int
+4577 >> E operacja Shr niedostępna dla array i int
+4578 ** E operacja Pow niedostępna dla array i int
+4579 == ok F
+4580 != ok T
+4581 === ok F
+4582 !== ok T
+4583 < E nie można porównać array z int
+4584 > E nie można porównać array z int
+4585 <= E nie można porównać array z int
+4586 >= E nie można porównać array z int
+4587 + E operacja Add niedostępna dla array i int
+4588 - E operacja Sub niedostępna dla array i int
+4589 * E operacja Mul niedostępna dla array i int
+4590 / E operacja Div niedostępna dla array i int
+4591 % E operacja Mod niedostępna dla array i int
+4592 & E operacja BitAnd niedostępna dla array i int
+4593 | E operacja BitOr niedostępna dla array i int
+4594 ^ E operacja BitXor niedostępna dla array i int
+4595 << E operacja Shl niedostępna dla array i int
+4596 >> E operacja Shr niedostępna dla array i int
+4597 ** E operacja Pow niedostępna dla array i int
+4598 == ok F
+4599 != ok T
+4600 === ok F
+4601 !== ok T
+4602 < E nie można porównać array z int
+4603 > E nie można porównać array z int
+4604 <= E nie można porównać array z int
+4605 >= E nie można porównać array z int
+4606 + E operacja Add niedostępna dla array i int
+4607 - E operacja Sub niedostępna dla array i int
+4608 * E operacja Mul niedostępna dla array i int
+4609 / E operacja Div niedostępna dla array i int
+4610 % E operacja Mod niedostępna dla array i int
+4611 & E operacja BitAnd niedostępna dla array i int
+4612 | E operacja BitOr niedostępna dla array i int
+4613 ^ E operacja BitXor niedostępna dla array i int
+4614 << E operacja Shl niedostępna dla array i int
+4615 >> E operacja Shr niedostępna dla array i int
+4616 ** E operacja Pow niedostępna dla array i int
+4617 == ok F
+4618 != ok T
+4619 === ok F
+4620 !== ok T
+4621 < E nie można porównać array z int
+4622 > E nie można porównać array z int
+4623 <= E nie można porównać array z int
+4624 >= E nie można porównać array z int
+4625 + E operacja Add niedostępna dla array i int
+4626 - E operacja Sub niedostępna dla array i int
+4627 * E operacja Mul niedostępna dla array i int
+4628 / E operacja Div niedostępna dla array i int
+4629 % E operacja Mod niedostępna dla array i int
+4630 & E operacja BitAnd niedostępna dla array i int
+4631 | E operacja BitOr niedostępna dla array i int
+4632 ^ E operacja BitXor niedostępna dla array i int
+4633 << E operacja Shl niedostępna dla array i int
+4634 >> E operacja Shr niedostępna dla array i int
+4635 ** E operacja Pow niedostępna dla array i int
+4636 == ok F
+4637 != ok T
+4638 === ok F
+4639 !== ok T
+4640 < E nie można porównać array z float
+4641 > E nie można porównać array z float
+4642 <= E nie można porównać array z float
+4643 >= E nie można porównać array z float
+4644 + E operacja Add niedostępna dla array i float
+4645 - E operacja Sub niedostępna dla array i float
+4646 * E operacja Mul niedostępna dla array i float
+4647 / E operacja Div niedostępna dla array i float
+4648 % E operacja Mod niedostępna dla array i float
+4649 & E operacja BitAnd niedostępna dla array i float
+4650 | E operacja BitOr niedostępna dla array i float
+4651 ^ E operacja BitXor niedostępna dla array i float
+4652 << E operacja Shl niedostępna dla array i float
+4653 >> E operacja Shr niedostępna dla array i float
+4654 ** E operacja Pow niedostępna dla array i float
+4655 == ok F
+4656 != ok T
+4657 === ok F
+4658 !== ok T
+4659 < E nie można porównać array z float
+4660 > E nie można porównać array z float
+4661 <= E nie można porównać array z float
+4662 >= E nie można porównać array z float
+4663 + E operacja Add niedostępna dla array i float
+4664 - E operacja Sub niedostępna dla array i float
+4665 * E operacja Mul niedostępna dla array i float
+4666 / E operacja Div niedostępna dla array i float
+4667 % E operacja Mod niedostępna dla array i float
+4668 & E operacja BitAnd niedostępna dla array i float
+4669 | E operacja BitOr niedostępna dla array i float
+4670 ^ E operacja BitXor niedostępna dla array i float
+4671 << E operacja Shl niedostępna dla array i float
+4672 >> E operacja Shr niedostępna dla array i float
+4673 ** E operacja Pow niedostępna dla array i float
+4674 == ok F
+4675 != ok T
+4676 === ok F
+4677 !== ok T
+4678 < E nie można porównać array z int
+4679 > E nie można porównać array z int
+4680 <= E nie można porównać array z int
+4681 >= E nie można porównać array z int
+4682 + E operacja Add niedostępna dla array i int
+4683 - E operacja Sub niedostępna dla array i int
+4684 * E operacja Mul niedostępna dla array i int
+4685 / E operacja Div niedostępna dla array i int
+4686 % E operacja Mod niedostępna dla array i int
+4687 & E operacja BitAnd niedostępna dla array i int
+4688 | E operacja BitOr niedostępna dla array i int
+4689 ^ E operacja BitXor niedostępna dla array i int
+4690 << E operacja Shl niedostępna dla array i int
+4691 >> E operacja Shr niedostępna dla array i int
+4692 ** E operacja Pow niedostępna dla array i int
+4693 == ok F
+4694 != ok T
+4695 === ok F
+4696 !== ok T
+4697 < E nie można porównać array z int
+4698 > E nie można porównać array z int
+4699 <= E nie można porównać array z int
+4700 >= E nie można porównać array z int
+4701 + E operacja Add niedostępna dla array i int
+4702 - E operacja Sub niedostępna dla array i int
+4703 * E operacja Mul niedostępna dla array i int
+4704 / E operacja Div niedostępna dla array i int
+4705 % E operacja Mod niedostępna dla array i int
+4706 & E operacja BitAnd niedostępna dla array i int
+4707 | E operacja BitOr niedostępna dla array i int
+4708 ^ E operacja BitXor niedostępna dla array i int
+4709 << E operacja Shl niedostępna dla array i int
+4710 >> E operacja Shr niedostępna dla array i int
+4711 ** E operacja Pow niedostępna dla array i int
+4712 == ok F
+4713 != ok T
+4714 === ok F
+4715 !== ok T
+4716 < E nie można porównać array z bool
+4717 > E nie można porównać array z bool
+4718 <= E nie można porównać array z bool
+4719 >= E nie można porównać array z bool
+4720 + E operacja Add niedostępna dla array i bool
+4721 - E operacja Sub niedostępna dla array i bool
+4722 * E operacja Mul niedostępna dla array i bool
+4723 / E operacja Div niedostępna dla array i bool
+4724 % E operacja Mod niedostępna dla array i bool
+4725 & E operacja BitAnd niedostępna dla array i bool
+4726 | E operacja BitOr niedostępna dla array i bool
+4727 ^ E operacja BitXor niedostępna dla array i bool
+4728 << E operacja Shl niedostępna dla array i bool
+4729 >> E operacja Shr niedostępna dla array i bool
+4730 ** E operacja Pow niedostępna dla array i bool
+4731 == ok F
+4732 != ok T
+4733 === ok F
+4734 !== ok T
+4735 < E nie można porównać array z bool
+4736 > E nie można porównać array z bool
+4737 <= E nie można porównać array z bool
+4738 >= E nie można porównać array z bool
+4739 + E operacja Add niedostępna dla array i bool
+4740 - E operacja Sub niedostępna dla array i bool
+4741 * E operacja Mul niedostępna dla array i bool
+4742 / E operacja Div niedostępna dla array i bool
+4743 % E operacja Mod niedostępna dla array i bool
+4744 & E operacja BitAnd niedostępna dla array i bool
+4745 | E operacja BitOr niedostępna dla array i bool
+4746 ^ E operacja BitXor niedostępna dla array i bool
+4747 << E operacja Shl niedostępna dla array i bool
+4748 >> E operacja Shr niedostępna dla array i bool
+4749 ** E operacja Pow niedostępna dla array i bool
+4750 == ok F
+4751 != ok T
+4752 === ok F
+4753 !== ok T
+4754 < E nie można porównać array z null
+4755 > E nie można porównać array z null
+4756 <= E nie można porównać array z null
+4757 >= E nie można porównać array z null
+4758 + E operacja Add niedostępna dla array i null
+4759 - E operacja Sub niedostępna dla array i null
+4760 * E operacja Mul niedostępna dla array i null
+4761 / E operacja Div niedostępna dla array i null
+4762 % E operacja Mod niedostępna dla array i null
+4763 & E operacja BitAnd niedostępna dla array i null
+4764 | E operacja BitOr niedostępna dla array i null
+4765 ^ E operacja BitXor niedostępna dla array i null
+4766 << E operacja Shl niedostępna dla array i null
+4767 >> E operacja Shr niedostępna dla array i null
+4768 ** E operacja Pow niedostępna dla array i null
+4769 == ok F
+4770 != ok T
+4771 === ok F
+4772 !== ok T
+4773 < E nie można porównać array z string
+4774 > E nie można porównać array z string
+4775 <= E nie można porównać array z string
+4776 >= E nie można porównać array z string
+4777 + E operacja Add niedostępna dla array i string
+4778 - E operacja Sub niedostępna dla array i string
+4779 * E operacja Mul niedostępna dla array i string
+4780 / E operacja Div niedostępna dla array i string
+4781 % E operacja Mod niedostępna dla array i string
+4782 & E operacja BitAnd niedostępna dla array i string
+4783 | E operacja BitOr niedostępna dla array i string
+4784 ^ E operacja BitXor niedostępna dla array i string
+4785 << E operacja Shl niedostępna dla array i string
+4786 >> E operacja Shr niedostępna dla array i string
+4787 ** E operacja Pow niedostępna dla array i string
+4788 == ok F
+4789 != ok T
+4790 === ok F
+4791 !== ok T
+4792 < E nie można porównać array z string
+4793 > E nie można porównać array z string
+4794 <= E nie można porównać array z string
+4795 >= E nie można porównać array z string
+4796 + E operacja Add niedostępna dla array i string
+4797 - E operacja Sub niedostępna dla array i string
+4798 * E operacja Mul niedostępna dla array i string
+4799 / E operacja Div niedostępna dla array i string
+4800 % E operacja Mod niedostępna dla array i string
+4801 & E operacja BitAnd niedostępna dla array i string
+4802 | E operacja BitOr niedostępna dla array i string
+4803 ^ E operacja BitXor niedostępna dla array i string
+4804 << E operacja Shl niedostępna dla array i string
+4805 >> E operacja Shr niedostępna dla array i string
+4806 ** E operacja Pow niedostępna dla array i string
+4807 == ok F
+4808 != ok T
+4809 === ok F
+4810 !== ok T
+4811 < E nie można porównać array z string
+4812 > E nie można porównać array z string
+4813 <= E nie można porównać array z string
+4814 >= E nie można porównać array z string
+4815 + E operacja Add niedostępna dla array i string
+4816 - E operacja Sub niedostępna dla array i string
+4817 * E operacja Mul niedostępna dla array i string
+4818 / E operacja Div niedostępna dla array i string
+4819 % E operacja Mod niedostępna dla array i string
+4820 & E operacja BitAnd niedostępna dla array i string
+4821 | E operacja BitOr niedostępna dla array i string
+4822 ^ E operacja BitXor niedostępna dla array i string
+4823 << E operacja Shl niedostępna dla array i string
+4824 >> E operacja Shr niedostępna dla array i string
+4825 ** E operacja Pow niedostępna dla array i string
+4826 == ok F
+4827 != ok T
+4828 === ok F
+4829 !== ok T
+4830 < E nie można porównać array z array
+4831 > E nie można porównać array z array
+4832 <= E nie można porównać array z array
+4833 >= E nie można porównać array z array
+4834 + ok arr
+4835 - E operacja Sub niedostępna dla array i array
+4836 * E operacja Mul niedostępna dla array i array
+4837 / E operacja Div niedostępna dla array i array
+4838 % E operacja Mod niedostępna dla array i array
+4839 & E operacja BitAnd niedostępna dla array i array
+4840 | E operacja BitOr niedostępna dla array i array
+4841 ^ E operacja BitXor niedostępna dla array i array
+4842 << E operacja Shl niedostępna dla array i array
+4843 >> E operacja Shr niedostępna dla array i array
+4844 ** E operacja Pow niedostępna dla array i array
+4845 == ok T
+4846 != ok F
+4847 === ok T
+4848 !== ok F
+4849 < E nie można porównać array z array
+4850 > E nie można porównać array z array
+4851 <= E nie można porównać array z array
+4852 >= E nie można porównać array z array
+4853 + ok arr
+4854 - E operacja Sub niedostępna dla array i array
+4855 * E operacja Mul niedostępna dla array i array
+4856 / E operacja Div niedostępna dla array i array
+4857 % E operacja Mod niedostępna dla array i array
+4858 & E operacja BitAnd niedostępna dla array i array
+4859 | E operacja BitOr niedostępna dla array i array
+4860 ^ E operacja BitXor niedostępna dla array i array
+4861 << E operacja Shl niedostępna dla array i array
+4862 >> E operacja Shr niedostępna dla array i array
+4863 ** E operacja Pow niedostępna dla array i array
