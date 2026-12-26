@@ -1,0 +1,163 @@
+func zs_ops_cat2($a, $b) {
+    $p = Raw.payload($a);
+    $q = Raw.payload($b);
+    $la = Raw.load64($p);
+    $lb = Raw.load64($q);
+    $n0 = $la + $lb;
+    $h = Raw.gcAlloc($n0 + 9);
+    Raw.store64($h, $n0);
+    if ($la > 0) { Raw.copy($h + 8, $p + 8, $la); }
+    if ($lb > 0) { Raw.copy($h + 8 + $la, $q + 8, $lb); }
+    return Raw.val(4, $h);
+}
+
+# sklejenie listy napisów
+func zs_ops_catn($parts) {
+    $t = 0;
+    foreach ($parts as $s) { $t = $t + Raw.load64(Raw.payload($s)); }
+    $n0 = $t;
+    $h = Raw.gcAlloc($n0 + 9);
+    Raw.store64($h, $n0);
+    $o = $h + 8;
+    foreach ($parts as $s) {
+        $p = Raw.payload($s);
+        $l = Raw.load64($p);
+        if ($l > 0) { Raw.copy($o, $p + 8, $l); }
+        $o = $o + $l;
+    }
+    return Raw.val(4, $h);
+}
+
+# bajty [$i, $j) napisu jako nowy napis
+func zs_ops_slice($s, $i, $j) {
+    $p = Raw.payload($s);
+    $n0 = $j - $i;
+    $h = Raw.gcAlloc($n0 + 9);
+    Raw.store64($h, $n0);
+    if ($j > $i) { Raw.copy($h + 8, $p + 8 + $i, $j - $i); }
+    return Raw.val(4, $h);
+}
+
+# napis z listy bajtów
+func zs_ops_bytes($b) {
+    $n = count($b);
+    $n0 = $n;
+    $h = Raw.gcAlloc($n0 + 9);
+    Raw.store64($h, $n0);
+    for ($i = 0; $i < $n; $i++) { Raw.store8($h + 8 + $i, $b[$i]); }
+    return Raw.val(4, $h);
+}
+
+# liczba całkowita dziesiętnie (cyfry liczone w dziedzinie ujemnej: INT64_MIN bez przepełnienia); tylko intrinsiki Raw (inline)
+func zs_ops_itoa($x) {
+    $neg = Raw.payload($x) < 0;
+    $t = $neg ? $x : Raw.subw(0, $x);
+    $n = 1;
+    $u = Raw.divs($t, 10);
+    while ($u !== 0) { $n = Raw.addw($n, 1); $u = Raw.divs($u, 10); }
+    $len = $neg ? Raw.addw($n, 1) : $n;
+    $n0 = $len;
+    $h = Raw.gcAlloc($n0 + 9);
+    Raw.store64($h, $n0);
+    if ($neg) { Raw.store8($h + 8, 45); }
+    $u = $t;
+    $i = $len - 1;
+    $stop = $neg ? 1 : 0;
+    while ($i >= $stop) {
+        $d = Raw.mods($u, 10);
+        Raw.store8($h + 8 + $i, 48 - $d);
+        $u = Raw.divs($u, 10);
+        $i = Raw.subw($i, 1);
+    }
+    return Raw.val(4, $h);
+}
+
+func zs_ops_hexdig($d) { return $d < 10 ? 48 + $d : 87 + $d; }
+
+# napis w formie zrzutu: cudzysłowy, \" \\ \n \r \t \0, pozostałe znaki sterowania (< 0x20, 0x7f) jako \u{hex}; bajty >= 0x80 bez zmian
+func zs_ops_dump_str($s) {
+    $p = Raw.payload($s);
+    $n = Raw.load64($p);
+    $parts = ["\""];
+    $i = 0;
+    while ($i < $n) {
+        $c = Raw.load8($p + 8 + $i);
+        if ($c >= 32 && $c !== 127 && $c !== 34 && $c !== 92) {
+            $j = $i + 1;
+            while ($j < $n) {
+                $d = Raw.load8($p + 8 + $j);
+                if ($d < 32 || $d === 127 || $d === 34 || $d === 92) { break; }
+                $j++;
+            }
+            $parts[] = zs_ops_slice($s, $i, $j);
+            $i = $j;
+            continue;
+        }
+        if ($c === 34) { $parts[] = zs_ops_bytes([92, 34]); }
+        else if ($c === 92) { $parts[] = zs_ops_bytes([92, 92]); }
+        else if ($c === 10) { $parts[] = zs_ops_bytes([92, 110]); }
+        else if ($c === 13) { $parts[] = zs_ops_bytes([92, 114]); }
+        else if ($c === 9) { $parts[] = zs_ops_bytes([92, 116]); }
+        else if ($c === 0) { $parts[] = zs_ops_bytes([92, 48]); }
+        else if ($c < 16) { $parts[] = zs_ops_bytes([92, 117, 123, zs_ops_hexdig($c), 125]); }
+        else { $parts[] = zs_ops_bytes([92, 117, 123, zs_ops_hexdig($c >> 4), zs_ops_hexdig($c & 15), 125]); }
+        $i++;
+    }
+    $parts[] = "\"";
+    return zs_ops_catn($parts);
+}
+
+# text_into: $dump = 1 → napisy w formie zrzutu (elementy tablic)
+func zs_ops_text($v, $dump) {
+    $t = Raw.tag($v);
+    if ($t === 4) { return $dump === 1 ? zs_ops_dump_str($v) : $v; }
+    if ($t === 0) { return "null"; }
+    if ($t === 1) { return Raw.payload($v) !== 0 ? "true" : "false"; }
+    if ($t === 2) { return zs_ops_itoa(Raw.payload($v)); }
+    if ($t === 3) { return zs_fmt_float($v); }
+    if ($t === 5) {
+        $seq = true;
+        $i = 0;
+        foreach ($v as $k => $x) {
+            if ($k !== $i) { $seq = false; break; }
+            $i++;
+        }
+        $parts = ["["];
+        $i = 0;
+        foreach ($v as $k => $x) {
+            if ($i > 0) { $parts[] = ", "; }
+            if (!$seq) {
+                $parts[] = Raw.tag($k) === 2 ? zs_ops_itoa(Raw.payload($k)) : zs_ops_dump_str($k);
+                $parts[] = " => ";
+            }
+            $parts[] = zs_ops_text($x, 1);
+            $i++;
+        }
+        $parts[] = "]";
+        return zs_ops_catn($parts);
+    }
+    if ($t === 6) { return zs_ops_catn(["<object ", zs_tn($v), ">"]); }
+    if ($t === 7) { return Raw.load32(Raw.payload($v)) === 0 ? "<object Exception>" : "<object Error>"; }
+    if ($t === 8) { return "<function>"; }
+    return "<object>";
+}
+
+# operator `.`
+func zs_ops_concat($a, $b) {
+    $x = Raw.tag($a) === 4 ? $a : zs_ops_text($a, 0);
+    $y = Raw.tag($b) === 4 ? $b : zs_ops_text($b, 0);
+    return zs_ops_cat2($x, $y);
+}
+
+# nieobsłużony wyjątek (ZS_EXC) na stderr: "Nieobsłużony wyjątek <Error|Exception>: <wiadomość> (linia N)"; zwraca true, gdy obsłużył
+# (obiekty-wyjątki użytkownika wypisuje C). Wołane z zs_reraise przez zs_uncaught_hook (rejestruje main w trybie z).
+func zs_ops_uncaught($e) {
+    if (Raw.tag($e) !== 7) { return false; }
+    $p = Raw.payload($e);
+    $name = Raw.load32($p) !== 0 ? "Error" : "Exception";
+    $m = Raw.val(Raw.load64($p + 8), Raw.load64($p + 16));
+    $out = zs_ops_catn(["Nieobsłużony wyjątek ", $name, ": ", zs_ops_text($m, 0), " (linia ", zs_ops_itoa(Raw.load64($p + 24)), ")\n"]);
+    $q = Raw.payload($out);
+    Raw.syscall(1, 2, $q + 8, Raw.load64($q), 0, 0, 0);
+    return true;
+}
