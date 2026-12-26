@@ -23,6 +23,9 @@ class Emitter {
     public $fnCounts;   # ZAMM: liczba wystąpień zmiennych w bieżącej funkcji
     public $known;      # zmienne zadeklarowane w bieżącej funkcji
     public $rdStack;    # ZAMM: stos regionów pętli (lista zmiennych przenoszonych albo null, gdy pętla w try)
+    public $zmode = false;
+    public $tf = "zv_truthy(";
+    public $zops = false;
     public $borrowOn;   # ZS_RT=z: argumenty tylko do odczytu przekazywane bez zv_dup (zob. borrowOf)
     public $borrowCache;   # nazwa funkcji => lista bool po parametrach
 
@@ -38,8 +41,83 @@ class Emitter {
         $this->hid = 0;
         $this->rdStack = [];
         $this->fnCounts = [];
-        $this->borrowOn = System.env("ZS_RT") === "z" || System.env("ZS_BORROW") === "1";
+        $this->zmode = System.env("ZS_RT") !== "c";
+        # prawdziwość wartości: w trybie z szybka ścieżka inline (null/bool/int), reszta w Z# (zs_ops_truthy)
+        $this->tf = $this->zmode ? "zi_truthy(" : "zv_truthy(";
+        $this->borrowOn = $this->zmode || System.env("ZS_BORROW") === "1";
         $this->borrowCache = [];
+    }
+
+    # operatory w trybie Z#: szybka ścieżka inline (zi_f_*), a gdy nie obejmuje przypadku — funkcja Z# zs_ops_* (komunikaty błędów z linią wołającego,
+    # bo funkcje zs_* są emitowane bez L()). Wnętrze zs_ops_* używa zv_* z C (inaczej rekurencja).
+    # wolna ścieżka operatora: w zwykłym kodzie funkcja Z# (zs_ops_*), wewnątrz zs_ops_* (rekurencja!) funkcja z C
+    func slowV($slow, $l, $r) {
+        if ($this->zops) { return "f_" . $slow . "(" . $l . ", " . $r . ")"; }
+        $c = ["zs_ops_add" => "zv_add", "zs_ops_sub" => "zv_sub", "zs_ops_mul" => "zv_mul", "zs_ops_div" => "zv_div", "zs_ops_mod" => "zv_mod", "zs_ops_pow" => "zv_pow",
+              "zs_ops_band" => "zv_bitand", "zs_ops_bor" => "zv_bitor", "zs_ops_bxor" => "zv_bitxor", "zs_ops_shl" => "zv_shl", "zs_ops_shr" => "zv_shr"];
+        if (has_key($c, $slow)) { return $c[$slow] . "(" . $l . ", " . $r . ")"; }
+        $t = ["zs_ops_lt" => "< 0", "zs_ops_gt" => "> 0", "zs_ops_le" => "<= 0", "zs_ops_ge" => ">= 0"];
+        if (has_key($t, $slow)) { return "zv_bool(zv_cmp(" . $l . ", " . $r . ") " . $t[$slow] . ")"; }
+        if ($slow === "zs_ops_eq") { return "zv_bool(zv_eq(" . $l . ", " . $r . "))"; }
+        return "zv_bool(zv_ident(" . $l . ", " . $r . "))";
+    }
+
+    func zb($fast, $slow, $a, $b) {
+        $l = $this->t("l");
+        $r = $this->t("r");
+        $o = $this->t("o");
+        return "({ V " . $l . " = " . $a . "; V " . $r . " = " . $b . "; V " . $o . "; " . $fast . "(" . $l . ", " . $r . ", &" . $o . ") ? " . $o . " : " . $this->slowV($slow, $l, $r) . "; })";
+    }
+
+    func zcmp($slow, $test, $a, $b) {
+        $l = $this->t("l");
+        $r = $this->t("r");
+        $c = $this->t("c");
+        return "({ V " . $l . " = " . $a . "; V " . $r . " = " . $b . "; int " . $c . "; zi_f_cmp(" . $l . ", " . $r . ", &" . $c . ") ? zi_mk_bool(" . $c . " " . $test . ") : " . $this->slowV($slow, $l, $r) . "; })";
+    }
+
+    func zeq($fast, $slow, $neg, $a, $b) {
+        $l = $this->t("l");
+        $r = $this->t("r");
+        $c = $this->t("e");
+        $s = $this->slowV($slow, $l, $r);
+        return "({ V " . $l . " = " . $a . "; V " . $r . " = " . $b . "; int " . $c . "; " . $fast . "(" . $l . ", " . $r . ", &" . $c . ") ? zi_mk_bool(" . ($neg ? "!" : "") . $c . ") : "
+            . ($neg ? "zi_mk_bool(!" . $s . ".u.i)" : $s) . "; })";
+    }
+
+    func zbin($op, $a, $b) {
+        $t = ["Add" => ["zi_f_add", "zs_ops_add"], "Sub" => ["zi_f_sub", "zs_ops_sub"], "Mul" => ["zi_f_mul", "zs_ops_mul"], "Div" => ["zi_f_div", "zs_ops_div"],
+              "Mod" => ["zi_f_mod", "zs_ops_mod"], "BitAnd" => ["zi_f_band", "zs_ops_band"], "BitOr" => ["zi_f_bor", "zs_ops_bor"], "BitXor" => ["zi_f_bxor", "zs_ops_bxor"],
+              "Shl" => ["zi_f_shl", "zs_ops_shl"], "Shr" => ["zi_f_shr", "zs_ops_shr"]];
+        if (has_key($t, $op)) { return $this->zb($t[$op][0], $t[$op][1], $a, $b); }
+        if ($op === "Pow") { $l = $this->t("l"); $r = $this->t("r"); return "({ V " . $l . " = " . $a . "; V " . $r . " = " . $b . "; " . $this->slowV("zs_ops_pow", $l, $r) . "; })"; }
+        if ($op === "Lt") { return $this->zcmp("zs_ops_lt", "< 0", $a, $b); }
+        if ($op === "Gt") { return $this->zcmp("zs_ops_gt", "> 0", $a, $b); }
+        if ($op === "Le") { return $this->zcmp("zs_ops_le", "<= 0", $a, $b); }
+        if ($op === "Ge") { return $this->zcmp("zs_ops_ge", ">= 0", $a, $b); }
+        if ($op === "Eq") { return $this->zeq("zi_f_eq", "zs_ops_eq", false, $a, $b); }
+        if ($op === "NotEq") { return $this->zeq("zi_f_eq", "zs_ops_eq", true, $a, $b); }
+        if ($op === "Identical") { return $this->zeq("zi_f_ident", "zs_ops_ident", false, $a, $b); }
+        if ($op === "NotIdentical") { return $this->zeq("zi_f_ident", "zs_ops_ident", true, $a, $b); }
+        return null;
+    }
+
+    func zun($fast, $slow, $x) {
+        $l = $this->t("l");
+        $o = $this->t("o");
+        $sl = $this->zops ? "f_" . $slow . "(" . $l . ")" : ($slow === "zs_ops_neg" ? "zv_neg(" . $l . ")" : "zv_bitnot(" . $l . ")");
+        return "({ V " . $l . " = " . $x . "; V " . $o . "; " . $fast . "(" . $l . ", &" . $o . ") ? " . $o . " : " . $sl . "; })";
+    }
+
+    # konstruktor wyjątku: w trybie z w Z# (zs_ops_exc_new), w trybie c w C
+    func excNew($kind, $msg) {
+        if ($this->zmode) { return "f_zs_ops_exc_new(zv_int(" . $kind . "), " . $msg . ")"; }
+        return "zv_exc_new(" . $kind . ", " . $msg . ")";
+    }
+
+    func arith2($op, $a, $b) {
+        if ($this->zmode) { return $this->zbin($op, $a, $b); }
+        return ($op === "Add" ? "zv_add" : "zv_sub") . "(" . $a . ", " . $b . ")";
     }
 
     func t($p) { $this->tmp++; return "_" . $p . $this->tmp; }
@@ -81,6 +159,7 @@ class Emitter {
     }
 
     func binop($op, $a, $b) {
+        if ($this->zmode) { $z = $this->zbin($op, $a, $b); if ($z !== null) { return $z; } }
         if ($op === "Add") { return $this->bin2("zv_add", $a, $b); }
         if ($op === "Sub") { return $this->bin2("zv_sub", $a, $b); }
         if ($op === "Mul") { return $this->bin2("zv_mul", $a, $b); }
@@ -101,7 +180,7 @@ class Emitter {
         if ($op === "Gt") { return $pre . "zv_bool(zv_cmp(" . $l . ", " . $r . ") > 0); })"; }
         if ($op === "Le") { return $pre . "zv_bool(zv_cmp(" . $l . ", " . $r . ") <= 0); })"; }
         if ($op === "Ge") { return $pre . "zv_bool(zv_cmp(" . $l . ", " . $r . ") >= 0); })"; }
-        if ($op === "Xor") { return $pre . "zv_bool(zv_truthy(" . $l . ") != zv_truthy(" . $r . ")); })"; }
+        if ($op === "Xor") { return $pre . "zv_bool(" . $this->tf . "" . $l . ") != " . $this->tf . "" . $r . ")); })"; }
         throw new Exception("emit_c: nieobsługiwany operator " . $op);
     }
 
@@ -132,9 +211,9 @@ class Emitter {
         $fn = $inc ? "zv_add" : "zv_sub";
         if ($t[0] === ":Var") {
             $v = $this->ident($t[2]);
-            if ($prefix) { return "(" . $v . " = " . $fn . "(" . $v . ", zv_int(1)))"; }
+            if ($prefix) { return "(" . $v . " = " . $this->arith2($inc ? "Add" : "Sub", $v, "zv_int(1)") . ")"; }
             $o = $this->t("o");
-            return "({ V " . $o . " = " . $v . "; " . $v . " = " . $fn . "(" . $o . ", zv_int(1)); " . $o . "; })";
+            return "({ V " . $o . " = " . $v . "; " . $v . " = " . $this->arith2($inc ? "Add" : "Sub", $o, "zv_int(1)") . "; " . $o . "; })";
         }
         $a = $this->t("a");
         $k = $this->t("k");
@@ -142,7 +221,7 @@ class Emitter {
         $n = $this->t("n");
         $key = $t[3] === null ? "zv_int(zs_array_len(" . $a . "))" : $this->expr($t[3]);
         return "({ V " . $a . " = " . $this->lv($t[2]) . "; V " . $k . " = " . $key . "; V " . $o . " = zv_index(" . $a . ", " . $k . "); "
-            . "V " . $n . " = " . $fn . "(" . $o . ", zv_int(1)); zv_set(" . $a . ", " . $k . ", " . $n . "); " . ($prefix ? $n : $o) . "; })";
+            . "V " . $n . " = " . $this->arith2($inc ? "Add" : "Sub", $o, "zv_int(1)") . "; zv_set(" . $a . ", " . $k . ", " . $n . "); " . ($prefix ? $n : $o) . "; })";
     }
 
     func assignop($e) {
@@ -308,6 +387,12 @@ class Emitter {
                 $f = $this->ir["funcs"][$name];
                 $a = $this->argsFor($name, $list);
                 for ($i = $n; $i < count($f["params"]); $i++) { $a[] = $this->expr($f["params"][$i][4]); }
+                if ($this->zmode && $name === "zs_ops_concat" && count($a) === 2) {
+                    # napis . napis: szybka ścieżka w C (bez ramki Z# i kopiowania wyniku przy powrocie); reszta typów w Z#
+                    $l = $this->t("l");
+                    $r = $this->t("r");
+                    return "({ V " . $l . " = " . $a[0] . "; V " . $r . " = " . $a[1] . "; (" . $l . ".tag == ZS_STR && " . $r . ".tag == ZS_STR) ? zv_concat(" . $l . ", " . $r . ") : f_zs_ops_concat(" . $l . ", " . $r . "); })";
+                }
                 return $this->callWith("f_" . $name, $a);
             }
             if (has_key($this->ir["externs"] ?? [], $name)) { return $this->externCall($name, $list); }
@@ -318,6 +403,9 @@ class Emitter {
         $a = $this->args($list, false);
         if ($m === "System" && $f === "exit") { return $this->callWith("s_exit", count($a) > 0 ? $a : ["zv_int(0)"]); }
         if ((($m === "Process") || ($m === "Task" && $f === "spawn")) && count($a) === 1) { $a[] = "zv_null()"; }
+        if ($m === "Raw" && in_array($f, ["tag", "payload", "val", "load8", "load16", "load32", "load32s", "load64", "loadf", "store8", "store16", "store32", "store64", "storef", "bits", "fromBits", "addw", "subw", "mulw", "shru", "divs", "mods"])) {
+            return $this->callWith("zi_" . $f, $a);
+        }
         return $this->callWith("m_" . $m . "_" . $f, $a);
     }
 
@@ -421,7 +509,7 @@ class Emitter {
         }
         if ($k === ":New") {
             $msg = count($e[3]) > 0 ? $this->expr($e[3][0][3]) : $this->strRef("");
-            return "zv_exc_new(" . ($e[2] === "Error" ? 1 : 0) . ", " . $msg . ")";
+            return $this->excNew($e[2] === "Error" ? 1 : 0, $msg);
         }
         if ($k === ":Array") {
             $a = $this->t("arr");
@@ -439,15 +527,15 @@ class Emitter {
         if ($k === ":Unary") {
             $op = $e[2];
             $x = $this->expr($e[3]);
-            if ($op === "Not") { return "zv_bool(!zv_truthy(" . $x . "))"; }
-            if ($op === "Neg") { return "zv_neg(" . $x . ")"; }
-            if ($op === "BitNot") { return "zv_bitnot(" . $x . ")"; }
+            if ($op === "Not") { return "zv_bool(!" . $this->tf . "" . $x . "))"; }
+            if ($op === "Neg") { return $this->zmode ? $this->zun("zi_f_neg", "zs_ops_neg", $x) : "zv_neg(" . $x . ")"; }
+            if ($op === "BitNot") { return $this->zmode ? $this->zun("zi_f_bitnot", "zs_ops_bitnot", $x) : "zv_bitnot(" . $x . ")"; }
             return $x;   # Plus
         }
         if ($k === ":Binary") {
             $op = $e[2];
-            if ($op === "And") { return "zv_bool(zv_truthy(" . $this->expr($e[3]) . ") && zv_truthy(" . $this->expr($e[4]) . "))"; }
-            if ($op === "Or") { return "zv_bool(zv_truthy(" . $this->expr($e[3]) . ") || zv_truthy(" . $this->expr($e[4]) . "))"; }
+            if ($op === "And") { return "zv_bool(" . $this->tf . "" . $this->expr($e[3]) . ") && " . $this->tf . "" . $this->expr($e[4]) . "))"; }
+            if ($op === "Or") { return "zv_bool(" . $this->tf . "" . $this->expr($e[3]) . ") || " . $this->tf . "" . $this->expr($e[4]) . "))"; }
             if ($op === "Coalesce") {
                 $c = $this->t("c");
                 return "({ V " . $c . " = " . $this->quiet($e[3]) . "; " . $c . ".tag != ZS_NULL ? " . $c . " : " . $this->val($e[4]) . "; })";
@@ -460,9 +548,9 @@ class Emitter {
         if ($k === ":Ternary") {
             if ($e[3] === null) {
                 $c = $this->t("c");
-                return "({ V " . $c . " = " . $this->expr($e[2]) . "; zv_truthy(" . $c . ") ? " . $c . " : " . $this->expr($e[4]) . "; })";
+                return "({ V " . $c . " = " . $this->expr($e[2]) . "; " . $this->tf . "" . $c . ") ? " . $c . " : " . $this->expr($e[4]) . "; })";
             }
-            return "(zv_truthy(" . $this->expr($e[2]) . ") ? " . $this->expr($e[3]) . " : " . $this->expr($e[4]) . ")";
+            return "(" . $this->tf . "" . $this->expr($e[2]) . ") ? " . $this->expr($e[3]) . " : " . $this->expr($e[4]) . ")";
         }
         if ($k === ":Call") { return $this->call($e); }
         throw new Exception("emit_c: wyrażenie " . $k . " (linia " . $e[1] . ")");
@@ -613,7 +701,7 @@ class Emitter {
         }
         else if ($k === ":Block") { $out[] = $p . "{"; foreach ($this->block($s[2], $ind + 1) as $l) { $out[] = $l; } $out[] = $p . "}"; }
         else if ($k === ":If") {
-            $out[] = $p . "L(" . $line . "); if (zv_truthy(" . $this->expr($s[2]) . ")) {";
+            $out[] = $p . "L(" . $line . "); if (" . $this->tf . "" . $this->expr($s[2]) . ")) {";
             foreach ($this->block($s[3], $ind + 1) as $l) { $out[] = $l; }
             if ($s[4] !== null) {
                 $out[] = $p . "} else {";
@@ -626,7 +714,7 @@ class Emitter {
             $out[] = $p . "{";
             foreach ($this->regionBegin($s, $s[3], [$s[2]], [], $ind + 1) as $l) { $out[] = $l; }
             $out[] = $p . "for (;;) {";
-            $out[] = $p . "    L(" . $line . "); if (!zv_truthy(" . $this->expr($s[2]) . ")) goto brk_" . $id . ";";
+            $out[] = $p . "    L(" . $line . "); if (!" . $this->tf . "" . $this->expr($s[2]) . ")) goto brk_" . $id . ";";
             foreach ($this->regionEnterLine($ind + 1) as $l) { $out[] = $l; }
             foreach ($this->block($s[3], $ind + 1) as $l) { $out[] = $l; }
             $out[] = $p . "    cont_" . $id . ": ;";
@@ -647,7 +735,7 @@ class Emitter {
             foreach ($this->block($s[2], $ind + 1) as $l) { $out[] = $l; }
             $out[] = $p . "    cont_" . $id . ": ;";
             foreach ($this->regionExit($id, $ind + 1) as $l) { $out[] = $l; }
-            $out[] = $p . "    L(" . $line . "); if (!zv_truthy(" . $this->expr($s[3]) . ")) goto brk_" . $id . ";";
+            $out[] = $p . "    L(" . $line . "); if (!" . $this->tf . "" . $this->expr($s[3]) . ")) goto brk_" . $id . ";";
             $out[] = $p . "}";
             $out[] = $p . "brk_" . $id . ": ;";
             foreach ($this->regionExit($id, $ind) as $l) { $out[] = $l; }
@@ -663,7 +751,7 @@ class Emitter {
             foreach ($this->regionBegin($s, $s[5], $hdr, [], $ind + 1) as $l) { $out[] = $l; }
             foreach ($s[2] as $e) { $out[] = $p . "L(" . $line . "); (void)(" . $this->expr($e) . ");"; }
             $out[] = $p . "for (;;) {";
-            if ($s[3] !== null) { $out[] = $p . "    L(" . $line . "); if (!zv_truthy(" . $this->expr($s[3]) . ")) goto brk_" . $id . ";"; }
+            if ($s[3] !== null) { $out[] = $p . "    L(" . $line . "); if (!" . $this->tf . "" . $this->expr($s[3]) . ")) goto brk_" . $id . ";"; }
             foreach ($this->regionEnterLine($ind + 1) as $l) { $out[] = $l; }
             foreach ($this->block($s[5], $ind + 1) as $l) { $out[] = $l; }
             $out[] = $p . "    cont_" . $id . ": ;";
@@ -756,7 +844,7 @@ class Emitter {
             $x = $s[2];
             if ($x[0] === ":New") {
                 $msg = count($x[3]) > 0 ? $this->expr($x[3][0][3]) : $this->strRef("");
-                $out[] = $p . "L(" . $line . "); zs_raise(zv_exc_new(" . ($x[2] === "Error" ? 1 : 0) . ", " . $msg . "));";
+                $out[] = $p . "L(" . $line . "); zs_raise(" . $this->excNew($x[2] === "Error" ? 1 : 0, $msg) . ");";
             } else { $out[] = $p . "{ V thr = " . $this->expr($x) . "; L(" . $line . "); b_throw_v(thr); }"; }
         }
         else { throw new Exception("emit_c: instrukcja " . $k . " (linia " . $line . ")"); }
@@ -807,6 +895,10 @@ class Emitter {
         foreach ($ir["order"] as $name) {
             $f = $ir["funcs"][$name];
             $this->curFunc = $name;
+            $this->zops = $this->zmode && substr($name, 0, 7) !== "zs_ops_";
+            $this->tf = $this->zops ? "zi_truthy(" : ($this->zmode ? "zi_truthy_c(" : "zv_truthy(");
+            $rt = $this->zmode && substr($name, 0, 3) === "zs_";
+            if ($rt) { $body[] = "#undef L"; $body[] = "#define L(n) ((void)0)"; }
             $this->loops = [];
             $this->tries = [];
             $this->fnCounts = regions.var_counts($f["body"], []);
@@ -824,8 +916,11 @@ class Emitter {
             $body[] = "}";
             $body[] = "";
             foreach ($this->wrapper($f) as $l) { $body[] = $l; }
+            if ($rt) { $body[] = "#undef L"; $body[] = "#define L(n) (zs_line = (n))"; }
         }
         $this->curFunc = "";
+        $this->zops = $this->zmode;
+        $this->tf = $this->zmode ? "zi_truthy(" : "zv_truthy(";
         $this->loops = [];
         $this->fnCounts = regions.var_counts($ir["top"], []);
         $top = [];
@@ -854,6 +949,7 @@ class Emitter {
         $c[] = "int main(int argc, char **argv) {";
         $c[] = "    zs_init(argc, argv); zs_strings_init();";
         if (has_key($ir["funcs"], "zs_call")) { $c[] = "    zs_task_register(f_zs_call);"; }
+        if ($this->zmode && has_key($ir["funcs"], "zs_ops_uncaught")) { $c[] = "    zs_uncaught_hook = f_zs_ops_uncaught;"; }
         $c[] = "    zs_enter();";
         $c[] = "    int rc = zs_top();";
         if (has_key($ir["funcs"], "main") && !$ir["calls_main"]) {
@@ -862,7 +958,8 @@ class Emitter {
         $c[] = "    zs_shutdown();";
         $c[] = "    return rc;";
         $c[] = "}";
-        return join($c, "\n") . "\n";
+        $text = join($c, "\n") . "\n";
+        return $text;
     }
 }
 
