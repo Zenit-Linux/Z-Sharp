@@ -1,0 +1,4 @@
+try { Raw.load8(5); } catch (Error $e) { echo $e->getMessage(); }
+try { Raw.store8(Raw.alloc(8), "x"); } catch (Error $e) { echo $e->getMessage(); }
+try { Raw.val(99, 1); } catch (Error $e) { echo $e->getMessage(); }
+try { Raw.bits("s"); } catch (Error $e) { echo $e->getMessage(); }
