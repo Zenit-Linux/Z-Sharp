@@ -95,8 +95,10 @@ int64_t zsllvm_jit(const char *ll, const char *rtobj, const char *args) {
     init_all();
     LLVMInitializeNativeTarget(); LLVMInitializeNativeAsmPrinter();
     g_err[0] = 0;
-    LLVMOrcThreadSafeContextRef tsc = LLVMOrcCreateNewThreadSafeContext();
-    LLVMContextRef ctx = LLVMOrcThreadSafeContextGetContext(tsc);
+    /* LLVMOrcThreadSafeContextGetContext nie istnieje w LLVM-C >= 21 (niejawna deklaracja ucinała wskaźnik do int) —
+     * kontekst tworzymy sami i przekazujemy ThreadSafeContext na własność */
+    LLVMContextRef ctx = LLVMContextCreate();
+    LLVMOrcThreadSafeContextRef tsc = LLVMOrcCreateNewThreadSafeContextFromLLVMContext(ctx);
     LLVMModuleRef m = parse_ll(ctx, ll);
     if (!m) { LLVMOrcDisposeThreadSafeContext(tsc); return -1; }
     LLVMOrcLLJITRef jit = NULL; LLVMErrorRef e;
