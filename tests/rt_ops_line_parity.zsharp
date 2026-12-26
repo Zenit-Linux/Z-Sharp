@@ -1,0 +1,47 @@
+$MIN = -9223372036854775807 - 1;
+$MAX = 9223372036854775807;
+func rep($tag, $e) { echo $tag . ": " . $e->getMessage(); }
+$a = "x"; $z = 0; $arr = [1]; $o = null; $f = 1.5;
+try { $r = $MAX + 1; } catch (Error $e) { rep("add", $e); }
+try { $r = $MIN - 1; } catch (Error $e) { rep("sub", $e); }
+try { $r = $MAX * 2; } catch (Error $e) { rep("mul", $e); }
+try { $r = 1 / $z; } catch (Error $e) { rep("div0", $e); }
+try { $r = 1 % $z; } catch (Error $e) { rep("mod0", $e); }
+try { $r = $a + 1; } catch (Error $e) { rep("add-str", $e); }
+try { $r = $arr - 1; } catch (Error $e) { rep("sub-arr", $e); }
+try { $r = $o * 2; } catch (Error $e) { rep("mul-null", $e); }
+try { $r = $a < 1; } catch (Error $e) { rep("lt", $e); }
+try { $r = $arr >= $a; } catch (Error $e) { rep("ge", $e); }
+try { $r = -$a; } catch (Error $e) { rep("neg", $e); }
+try { $r = ~$f; } catch (Error $e) { rep("bitnot", $e); }
+try { $r = $f & 1; } catch (Error $e) { rep("band", $e); }
+try { $r = $a << 1; } catch (Error $e) { rep("shl", $e); }
+try { $r = -$MIN; } catch (Error $e) { rep("negmin", $e); }
+try { $r = $MIN * -1; } catch (Error $e) { rep("mulmin", $e); }
+try { $i = $MAX; $i++; } catch (Error $e) { rep("inc", $e); }
+try { $i = $MIN; $i--; } catch (Error $e) { rep("dec", $e); }
+try { $r = 2 ** $a; } catch (Error $e) { rep("pow", $e); }
+$vals = [0, 1, -1, 7, 2.5, -0.0, $MAX, $MIN, true, false, null, "", "a", "10", [], [1]];
+$ops = 0;
+foreach ($vals as $x) {
+    foreach ($vals as $y) {
+        foreach (["==", "!=", "===", "!==", "<", ">", "<=", ">=", "+", "-", "*", "/", "%", "&", "|", "^", "<<", ">>", "**"] as $op) {
+            # INT64_MIN / -1 i % -1: w C SIGFPE (UB), w Z# poprawny wynik/błąd — poza porównaniem
+            if (($op === "/" || $op === "%") && $x === $MIN && $y === -1) { $ops++; continue; }
+            $res = "";
+            try {
+                if ($op === "==") { $res = $x == $y; } elseif ($op === "!=") { $res = $x != $y; } elseif ($op === "===") { $res = $x === $y; }
+                elseif ($op === "!==") { $res = $x !== $y; } elseif ($op === "<") { $res = $x < $y; } elseif ($op === ">") { $res = $x > $y; }
+                elseif ($op === "<=") { $res = $x <= $y; } elseif ($op === ">=") { $res = $x >= $y; } elseif ($op === "+") { $res = $x + $y; }
+                elseif ($op === "-") { $res = $x - $y; } elseif ($op === "*") { $res = $x * $y; } elseif ($op === "/") { $res = $x / $y; }
+                elseif ($op === "%") { $res = $x % $y; } elseif ($op === "&") { $res = $x & $y; } elseif ($op === "|") { $res = $x | $y; }
+                elseif ($op === "^") { $res = $x ^ $y; } elseif ($op === "<<") { $res = $x << $y; } elseif ($op === ">>") { $res = $x >> $y; }
+                else { $res = $x ** $y; }
+                $res = "ok " . json_like($res);
+            } catch (Error $e) { $res = "E " . $e->getMessage(); }
+            echo $ops . " " . $op . " " . $res;
+            $ops++;
+        }
+    }
+}
+func json_like($v) { return is_array($v) ? "arr" : (is_null($v) ? "null" : (is_bool($v) ? ($v ? "T" : "F") : (is_float($v) ? "f" . $v : "" . $v))); }
