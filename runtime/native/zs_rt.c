@@ -1,4 +1,5 @@
 #define _GNU_SOURCE
+#define ZS_RT_IMPL   /* zs_native.h: bez makr zv_int/zv_float/zv_null/zv_bool (tu są funkcjami) */
 #include "zs_native.h"
 #include <stdlib.h>
 #include <string.h>
@@ -128,7 +129,7 @@ static void zm_release(ZmArena *A) {
 typedef struct ZObj { ZStr *cls; ZArr *f; struct ZObj *fwd; } ZObj;
 typedef struct ZFn { V id; V cap; } ZFn;
 static inline ZObj *obj_canon(void *p) { ZObj *x = p; while (x->fwd) x = x->fwd; return x; }
-struct ZArr { int64_t rc, n, cap, next; V *keys; V *vals; int32_t *idx; int64_t icap; };
+/* struct ZArr: zs_native.h (akcesory foreach i zi_index są inline w kodzie wygenerowanym) */
 static V **zm_wl; static size_t zm_wn, zm_wcap;
 static void zm_wpush(V *s) {
     if (s->tag < ZS_STR) return;
@@ -370,9 +371,11 @@ static V utf8_lossy(const char *p, int64_t n) {
 V zv_exc_new(int kind, V msg) { ZExc *x = gc_alloc_scan(sizeof *x); x->kind = kind; x->msg = msg; x->line = 0; V v; v.tag = ZS_EXC; v.u.x = x; return v; }
 static V obj_field(V o, const char *name);           /* null gdy brak */
 static void obj_set_field(V o, const char *name, V v);
+V (*zs_uncaught_hook)(V) = 0;   /* tryb z: formatowanie nieobsłużonego wyjątku w Z# (zs_ops_uncaught), rejestrowane w main */
 void zs_reraise(V exc) {
     if (!zs_h) {
         fflush(stdout);
+        { static int in_hook = 0; if (zs_uncaught_hook && !in_hook) { in_hook = 1; V r = zs_uncaught_hook(exc); if (r.tag == ZS_BOOL && r.u.i) exit(1); } }
         if (exc.tag == ZS_OBJ) {
             V m = to_text(obj_field(exc, "message")); V ln = obj_field(exc, "line");
             fprintf(stderr, "Nieobsłużony wyjątek %s: %s (linia %lld)\n", zv_tn(exc), m.u.s->d, (long long)(ln.tag == ZS_INT ? ln.u.i : 0));
@@ -428,7 +431,7 @@ static void arr_put(ZArr *a, V k, V v) {
     if (i >= 0) { a->vals[i] = v; return; }
     if (a->n == a->cap) { { int64_t oc = a->cap; a->cap *= 2; uint32_t lv = zm_level(a); a->keys = zm_grow(lv, a->keys, sizeof(V) * (size_t)oc, sizeof(V) * (size_t)a->cap); a->vals = zm_grow(lv, a->vals, sizeof(V) * (size_t)oc, sizeof(V) * (size_t)a->cap); } if (a->idx) arr_reindex(a); }
     a->keys[a->n] = k; a->vals[a->n] = v; a->n++;
-    if (k.tag == ZS_INT && k.u.i >= a->next) a->next = k.u.i + 1;
+    if (k.tag == ZS_INT && k.u.i >= a->next) a->next = k.u.i == INT64_MAX ? INT64_MAX : k.u.i + 1;  /* bez przepełnienia (UB) przy kluczu INT64_MAX */
     if (a->idx) {
         if (a->n * 2 > a->icap) arr_reindex(a);
         else { uint64_t m = (uint64_t)(a->icap - 1), h = hash_key(k) & m; while (a->idx[h]) h = (h + 1) & m; a->idx[h] = (int32_t)a->n; }
@@ -716,7 +719,9 @@ static void utf8_put(Buf *b, uint32_t c) {
  * Tablice: zs_unicode.inc (generowane z Unicode Character Database, scripts/gen-unicode-tables.zsharp).
  * Odwzorowania wieloznakowe (np. ß -> SS) są pomijane: upper/lower zmieniają tylko znaki o prostym odpowiedniku 1:1.
  * Nieprawidłowy UTF-8 jest kopiowany bez zmian. */
+#ifndef ZS_NO_UCD   /* -DZS_NO_UCD: bez tablic Unicode w C (tryb z używa runtime/ucd.zsharp) */
 #include "zs_unicode.inc"
+#endif
 static int uc_dec(const unsigned char *s, int64_t n, int64_t i, uint32_t *cp) {   /* zwraca długość sekwencji lub 0 gdy błędna */
     unsigned c = s[i];
     if (c < 0x80) { *cp = c; return 1; }
@@ -727,6 +732,7 @@ static int uc_dec(const unsigned char *s, int64_t n, int64_t i, uint32_t *cp) { 
     if ((l == 3 && v < 0x800) || (l == 4 && (v < 0x10000 || v > 0x10FFFF)) || (v >= 0xD800 && v < 0xE000)) return 0;
     *cp = v; return l;
 }
+#ifndef ZS_NO_UCD
 static uint32_t uc_map(const uint32_t (*t)[4], int n, uint32_t cp) {
     int lo = 0, hi = n - 1;
     while (lo <= hi) {
@@ -748,7 +754,9 @@ static V uc_case(V v, const uint32_t (*t)[4], int n, const char *fn) {
 }
 V b_upper(V v) { return uc_case(v, UC_UPPER, UC_UPPER_N, "upper"); }
 V b_lower(V v) { return uc_case(v, UC_LOWER, UC_LOWER_N, "lower"); }
+#endif /* ZS_NO_UCD */
 V b_ord(V v) { ZStr *s = need_s(v, "ord", 1); if (!s->len) zs_die("ord: pusty tekst"); uint32_t cp; if (uc_dec((const unsigned char *)s->d, s->len, 0, &cp)) return zv_int(cp); return zv_int((unsigned char)s->d[0]); }
+#ifndef ZS_NO_UCD
 V m_Ucd_upper(V v) { return uc_case(v, UC_UPPER, UC_UPPER_N, "Ucd.upper"); }
 V m_Ucd_lower(V v) { return uc_case(v, UC_LOWER, UC_LOWER_N, "Ucd.lower"); }
 V m_Ucd_fold(V v) {
@@ -845,6 +853,7 @@ V m_Ucd_category(V cp) {
     return zv_str(UC_CATNAMES[UC_CAT[r][1]]);
 }
 V m_Ucd_version(void) { return zv_str(UC_VERSION); }
+#endif /* ZS_NO_UCD */
 V b_chr(V v) { int64_t n = need_i(v, "chr", 1); Buf b = {0}; if (n >= 0 && n < 0x110000 && !(n >= 0xD800 && n < 0xE000)) utf8_put(&b, (uint32_t)n); return bval(&b); }
 V b_trim(V v) { int64_t n; const char *p = trimmed(need_s(v, "trim", 1), &n); return zv_strn(p, n); }
 static const char *memfind(const char *h, int64_t hn, const char *n, int64_t nn) {
@@ -1749,6 +1758,9 @@ static void *raw_ptr(V a, const char *fn, int pos) {
     if (x >= 0 && x < 4096) zs_die("%s: adres %lld jest poza zakresem (wskaźnik zerowy)", fn, (long long)x);
     return (void *)(intptr_t)x;
 }
+int64_t zi_slow_i(V v, const char *fn, int pos) { return need_i(v, fn, pos); }
+void *zi_slow_p(V a, const char *fn) { return raw_ptr(a, fn, 1); }
+double zi_slow_f(V v, const char *fn, int pos) { return need_f(v, fn, pos); }
 V m_Raw_alloc(V n) {
     int64_t m = need_i(n, "Raw.alloc", 1);
     if (m < 0 || m > ((int64_t)1 << 40)) zs_die("Raw.alloc: zły rozmiar %lld", (long long)m);
@@ -1779,6 +1791,14 @@ V m_Raw_fill(V a, V b, V n) {
     if (m > 0) memset(raw_ptr(a, "Raw.fill", 1), (int)(need_i(b, "Raw.fill", 2) & 255), (size_t)m);
     return zv_null();
 }
+/* arytmetyka modulo 2^64 i przesunięcie logiczne: `+ - *` w Z# sprawdzają przepełnienie, a haszowanie i miksowanie bitów go wymaga */
+V m_Raw_addw(V a, V b) { return zv_int((int64_t)((uint64_t)need_i(a, "Raw.addw", 1) + (uint64_t)need_i(b, "Raw.addw", 2))); }
+V m_Raw_subw(V a, V b) { return zv_int((int64_t)((uint64_t)need_i(a, "Raw.subw", 1) - (uint64_t)need_i(b, "Raw.subw", 2))); }
+V m_Raw_mulw(V a, V b) { return zv_int((int64_t)((uint64_t)need_i(a, "Raw.mulw", 1) * (uint64_t)need_i(b, "Raw.mulw", 2))); }
+/* dzielenie i reszta całkowite z obcięciem do zera (jak `/` i `%` w C); dzielnik 0 i INT64_MIN / -1 to błąd */
+V m_Raw_divs(V a, V b) { int64_t x = need_i(a, "Raw.divs", 1), y = need_i(b, "Raw.divs", 2); if (y == 0 || (y == -1 && x == INT64_MIN)) zs_die("Raw.divs: niepoprawny dzielnik"); return zv_int(x / y); }
+V m_Raw_mods(V a, V b) { int64_t x = need_i(a, "Raw.mods", 1), y = need_i(b, "Raw.mods", 2); if (y == 0) zs_die("Raw.mods: niepoprawny dzielnik"); return zv_int(y == -1 ? 0 : x % y); }
+V m_Raw_shru(V a, V n) { return zv_int((int64_t)((uint64_t)need_i(a, "Raw.shru", 1) >> (need_i(n, "Raw.shru", 2) & 63))); }
 V m_Raw_putStr(V a, V s) {   /* bajty napisu + NUL pod adres; zwraca długość w bajtach (bez NUL) */
     if (s.tag != ZS_STR) zs_die("Raw.putStr: argument #2 powinien być tekstem, jest %s", zv_tn(s));
     char *p = raw_ptr(a, "Raw.putStr", 1); memcpy(p, s.u.s->d, (size_t)s.u.s->len); p[s.u.s->len] = 0;
@@ -1795,7 +1815,7 @@ V m_Raw_tag(V v) { return zv_int(v.tag); }
 V m_Raw_payload(V v) { return zv_int(v.u.i); }
 /* Raw.gcAlloc(n): pamięć z areny ZAMM bieżącej ramki (jak gc_alloc_scan), wyzerowana; skanowana przez promocję, gdy wskazuje ją wartość złożona z Raw.val */
 V m_Raw_gcAlloc(V n) {
-    int64_t m = need_i(n, "Raw.gcAlloc", 1); if (m < 0 || m > (1 << 20)) zs_die("Raw.gcAlloc: zły rozmiar");
+    int64_t m = need_i(n, "Raw.gcAlloc", 1); if (m < 0 || m > ((int64_t)1 << 32)) zs_die("Raw.gcAlloc: zły rozmiar");
     void *p = gc_alloc_scan((size_t)(m ? m : 1)); memset(p, 0, (size_t)(m ? m : 1)); return zv_int((int64_t)(intptr_t)p);
 }
 /* Raw.raise(v): zs_raise (wyjątek lub obiekt Throwable) — dla throw/getMessage przepisanych na Z# (runtime/z/value.zsharp) */
