@@ -416,6 +416,24 @@ func module($m, $f, $a) {
         if ($f === "fromBits") {
             if ($n === 1) { return Raw.fromBits($a[0]); }
         }
+        if ($f === "divs") {
+            if ($n === 2) { return Raw.divs($a[0], $a[1]); }
+        }
+        if ($f === "mods") {
+            if ($n === 2) { return Raw.mods($a[0], $a[1]); }
+        }
+        if ($f === "addw") {
+            if ($n === 2) { return Raw.addw($a[0], $a[1]); }
+        }
+        if ($f === "subw") {
+            if ($n === 2) { return Raw.subw($a[0], $a[1]); }
+        }
+        if ($f === "mulw") {
+            if ($n === 2) { return Raw.mulw($a[0], $a[1]); }
+        }
+        if ($f === "shru") {
+            if ($n === 2) { return Raw.shru($a[0], $a[1]); }
+        }
         if ($f === "copy") {
             if ($n === 3) { return Raw.copy($a[0], $a[1], $a[2]); }
         }
