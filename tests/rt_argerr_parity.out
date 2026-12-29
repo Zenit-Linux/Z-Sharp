@@ -1,0 +1,58 @@
+join: argument #1 powinien być tablicą, jest null
+split: argument #1 powinien być tekstem, jest null
+contains: argument #1 powinien być tekstem, jest null
+in_array: argument #2 powinien być tablicą, jest null
+has_key: argument #1 powinien być tablicą, jest null
+starts_with: argument #1 powinien być tekstem, jest null
+index_of: argument #1 powinien być tekstem, jest null
+upper: argument #1 powinien być tekstem, jest null
+range: argument #1 powinien być liczbą całkowitą, jest null
+repeat: argument #1 powinien być tekstem, jest null
+join: argument #1 powinien być tablicą, jest int
+split: argument #1 powinien być tekstem, jest int
+contains: argument #1 powinien być tekstem, jest int
+in_array: argument #2 powinien być tablicą, jest int
+has_key: argument #1 powinien być tablicą, jest int
+starts_with: argument #1 powinien być tekstem, jest int
+index_of: argument #1 powinien być tekstem, jest int
+upper: argument #1 powinien być tekstem, jest null
+range: argument #2 powinien być liczbą całkowitą, jest null
+repeat: argument #1 powinien być tekstem, jest int
+join: argument #1 powinien być tablicą, jest string
+split: argument #2 powinien być tekstem, jest int
+contains: argument #2 powinien być tekstem, jest int
+in_array: argument #2 powinien być tablicą, jest string
+has_key: argument #1 powinien być tablicą, jest string
+starts_with: argument #2 powinien być tekstem, jest int
+index_of: argument #2 powinien być tekstem, jest int
+upper: argument #1 powinien być tekstem, jest null
+range: argument #1 powinien być liczbą całkowitą, jest string
+repeat: argument #2 powinien być liczbą całkowitą, jest null
+join ok
+split: argument #1 powinien być tekstem, jest array
+contains: argument #1 powinien być tekstem, jest array
+in_array ok
+has_key ok
+starts_with: argument #1 powinien być tekstem, jest array
+index_of: argument #1 powinien być tekstem, jest array
+upper: argument #1 powinien być tekstem, jest null
+range: argument #1 powinien być liczbą całkowitą, jest array
+repeat: argument #1 powinien być tekstem, jest array
+join: argument #1 powinien być tablicą, jest float
+split: argument #1 powinien być tekstem, jest float
+contains: argument #1 powinien być tekstem, jest float
+in_array: argument #2 powinien być tablicą, jest float
+has_key: argument #1 powinien być tablicą, jest float
+starts_with: argument #1 powinien być tekstem, jest float
+index_of: argument #1 powinien być tekstem, jest float
+upper: argument #1 powinien być tekstem, jest null
+range: argument #1 powinien być liczbą całkowitą, jest float
+repeat: argument #1 powinien być tekstem, jest float
+31.0
+16.0
+-255.0
+0.0
+0.0
+1000.0
+12.0
+0.0
