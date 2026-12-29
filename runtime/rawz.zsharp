@@ -83,3 +83,69 @@ func zs_raw_find($a, $k) {
     }
     return -1;
 }
+
+# ── arytmetyka modulo 2^64, dzielenie z obcięciem, float w pamięci ──
+func zs_raw_int($v, $fn, $pos) {
+    if (Raw.tag($v) !== 2) { throw new Error($fn . ": argument #" . $pos . " powinien być liczbą całkowitą, jest " . zs_tn($v)); }
+    return $v;
+}
+
+func zs_raw_addw($a, $b) {
+    zs_raw_int($a, "Raw.addw", 1); zs_raw_int($b, "Raw.addw", 2);
+    $lo = ($a & 4294967295) + ($b & 4294967295);
+    $hi = (($a >> 32) & 4294967295) + (($b >> 32) & 4294967295) + ($lo >> 32);
+    return (($hi & 4294967295) << 32) | ($lo & 4294967295);
+}
+
+func zs_raw_subw($a, $b) {
+    zs_raw_int($a, "Raw.subw", 1); zs_raw_int($b, "Raw.subw", 2);
+    return zs_raw_addw($a, zs_raw_addw(~$b, 1));
+}
+
+# mnożenie na czterech "cyfrach" 16-bitowych (żaden iloczyn częściowy nie przepełnia int64)
+func zs_raw_mulw($a, $b) {
+    zs_raw_int($a, "Raw.mulw", 1); zs_raw_int($b, "Raw.mulw", 2);
+    $out = 0;
+    $carry = 0;
+    for ($k = 0; $k < 4; $k++) {
+        for ($i = 0; $i <= $k; $i++) { $carry = $carry + (($a >> ($i * 16)) & 65535) * (($b >> (($k - $i) * 16)) & 65535); }
+        $out = $out | (($carry & 65535) << ($k * 16));
+        $carry = $carry >> 16;
+    }
+    return $out;
+}
+
+func zs_raw_shru($a, $n) {
+    zs_raw_int($a, "Raw.shru", 1); zs_raw_int($n, "Raw.shru", 2);
+    $s = $n & 63;
+    if ($s === 0) { return $a; }
+    return ($a >> $s) & ~(-1 << (64 - $s));
+}
+
+func zs_raw_divs($a, $b) {
+    zs_raw_int($a, "Raw.divs", 1); zs_raw_int($b, "Raw.divs", 2);
+    if ($b === 0 || ($b === -1 && $a === -9223372036854775807 - 1)) { throw new Error("Raw.divs: niepoprawny dzielnik"); }
+    return ($a - $a % $b) / $b;
+}
+
+func zs_raw_mods($a, $b) {
+    zs_raw_int($a, "Raw.mods", 1); zs_raw_int($b, "Raw.mods", 2);
+    if ($b === 0) { throw new Error("Raw.mods: niepoprawny dzielnik"); }
+    if ($b === -1) { return 0; }
+    return $a % $b;
+}
+
+func zs_raw_addr($a, $fn) {
+    zs_raw_int($a, $fn, 1);
+    if ($a >= 0 && $a < 4096) { throw new Error($fn . ": adres " . $a . " jest poza zakresem (wskaźnik zerowy)"); }
+    return $a;
+}
+
+func zs_raw_loadf($a) { return Raw.fromBits(Raw.load64(zs_raw_addr($a, "Raw.loadf"))); }
+
+func zs_raw_storef($a, $v) {
+    $t = Raw.tag($v);
+    if ($t !== 2 && $t !== 3) { throw new Error("Raw.storef: argument #2 powinien być liczbą, jest " . zs_tn($v)); }
+    Raw.store64(zs_raw_addr($a, "Raw.storef"), Raw.bits($v));
+    return null;
+}
