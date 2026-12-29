@@ -70,6 +70,22 @@ func zs_uc_map($name, $n, $cp) {
 
 func zs_uc_case($s, $up, $fn) {
     zs_s($s, $fn, 1);
+    # szybka ścieżka ASCII: bez zamiany napisu na tablicę bajtów
+    $p = Raw.payload($s) + 8;
+    $len = Raw.load64(Raw.payload($s));
+    $lo = $up ? 97 : 65;
+    $buf = Raw.alloc($len + 1);
+    $k = 0;
+    while ($k < $len) {
+        $c = Raw.load8($p + $k);
+        if ($c >= 128) { break; }
+        if ($c >= $lo && $c < $lo + 26) { $c = $c ^ 32; }
+        Raw.store8($buf + $k, $c);
+        $k++;
+    }
+    if ($k === $len) { $r = Raw.getStr($buf, $len); Raw.free($buf); return $r; }
+    Raw.free($buf);
+    zs_s($s, $fn, 1);
     $b = zsm_System_bytes($s);
     $n = count($b);
     $o = [];
