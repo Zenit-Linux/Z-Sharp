@@ -1,0 +1,18 @@
+foreach ([null, 1, "a", [1], 2.5] as $v) {
+    foreach (["join", "split", "contains", "in_array", "has_key", "starts_with", "index_of", "upper", "range", "repeat"] as $n) {
+        try {
+            if ($n === "join") { join($v, $v); }
+            else if ($n === "split") { split($v, 1); }
+            else if ($n === "contains") { contains($v, 1); }
+            else if ($n === "in_array") { in_array(1, $v); }
+            else if ($n === "has_key") { has_key($v, 0); }
+            else if ($n === "starts_with") { starts_with($v, 1); }
+            else if ($n === "index_of") { index_of($v, 1); }
+            else if ($n === "upper") { upper(null); }
+            else if ($n === "range") { range($v, null); }
+            else { repeat($v, null); }
+            echo $n, "ok";
+        } catch (Error $e) { echo $e->getMessage(); }
+    }
+}
+foreach (["0x1F", " 0X10 ", "-0xff", "0x", "0xg", "1e3", "12", "abc"] as $s) { echo floatval($s); }
