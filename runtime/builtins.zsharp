@@ -19,14 +19,14 @@ func has_key($a, $k) {
 
 func trim($v) {
     zs_need_str($v, "trim", 1);
-    $b = zsm_System_bytes($v);
-    $n = count($b);
+    $p = Raw.payload($v) + 8;
+    $n = Raw.load64(Raw.payload($v));
     $s = 0;
-    while ($s < $n && ($b[$s] === 32 || ($b[$s] >= 9 && $b[$s] <= 13))) { $s++; }
+    while ($s < $n) { $c = Raw.load8($p + $s); if ($c !== 32 && ($c < 9 || $c > 13)) { break; } $s++; }
     $e = $n;
-    while ($e > $s && ($b[$e - 1] === 32 || ($b[$e - 1] >= 9 && $b[$e - 1] <= 13))) { $e--; }
+    while ($e > $s) { $c = Raw.load8($p + $e - 1); if ($c !== 32 && ($c < 9 || $c > 13)) { break; } $e--; }
     if ($s === 0 && $e === $n) { return $v; }
-    return zs_bytes_str($b, $s, $e);
+    return Raw.getStr($p + $s, $e - $s);
 }
 
 # pozycja pierwszego wystąpienia (bajty) albo -1; pusty wzorzec = 0 (jak memfind w C)
@@ -45,9 +45,7 @@ func zs_find($h, $hn, $n, $nn, $from) {
 func index_of($a, $b) {
     zs_need_str($a, "index_of", 1);
     zs_need_str($b, "index_of", 2);
-    $h = zsm_System_bytes($a);
-    $n = zsm_System_bytes($b);
-    return zs_find($h, count($h), $n, count($n), 0);
+    return zs_memfind(Raw.payload($a) + 8, Raw.load64(Raw.payload($a)), Raw.payload($b) + 8, Raw.load64(Raw.payload($b)));
 }
 
 # czy $n bajtów spod adresów $p i $q jest równe (bez alokacji)
@@ -85,12 +83,13 @@ func replace($a, $f, $t) {
     $fl = Raw.load64(Raw.payload($f));
     $tp = Raw.payload($t) + 8;
     $tl = Raw.load64(Raw.payload($t));
-    $f0 = Raw.load8($fp);
-    $last = $an - $fl;
     $hits = [];
     $i = 0;
-    while ($i <= $last) {
-        if (Raw.load8($ap + $i) === $f0 && zs_mem_eq($ap + $i, $fp, $fl)) { $hits[] = $i; $i = $i + $fl; } else { $i = $i + 1; }
+    while (true) {
+        $p = zs_memfind($ap + $i, $an - $i, $fp, $fl);
+        if ($p < 0) { break; }
+        $hits[] = $i + $p;
+        $i = $i + $p + $fl;
     }
     $hn = count($hits);
     if ($hn === 0) { return $a; }
@@ -110,14 +109,14 @@ func replace($a, $f, $t) {
 }
 
 func zs_split_chars($s) {
-    $b = zsm_System_bytes($s);
-    $n = count($b);
+    $p = Raw.payload($s) + 8;
+    $n = Raw.load64(Raw.payload($s));
     $o = [];
     $i = 0;
     while ($i < $n) {
-        $l = zs_u8len($b[$i]);
+        $l = zs_u8len(Raw.load8($p + $i));
         if ($i + $l > $n) { $l = $n - $i; }
-        $o[] = zs_bytes_str($b, $i, $i + $l);
+        $o[] = Raw.getStr($p + $i, $l);
         $i = $i + $l;
     }
     return $o;
@@ -127,17 +126,17 @@ func split($a, $sep) {
     zs_need_str($a, "split", 1);
     zs_need_str($sep, "split", 2);
     if ($sep === "") { return zs_split_chars($a); }
-    $h = zsm_System_bytes($a);
-    $hn = count($h);
-    $n = zsm_System_bytes($sep);
-    $nn = count($n);
+    $hp = Raw.payload($a) + 8;
+    $hn = Raw.load64(Raw.payload($a));
+    $np = Raw.payload($sep) + 8;
+    $nn = Raw.load64(Raw.payload($sep));
     $o = [];
     $i = 0;
     while (true) {
-        $p = zs_find($h, $hn, $n, $nn, $i);
-        if ($p < 0) { $o[] = zs_bytes_str($h, $i, $hn); break; }
-        $o[] = zs_bytes_str($h, $i, $p);
-        $i = $p + $nn;
+        $p = zs_memfind($hp + $i, $hn - $i, $np, $nn);
+        if ($p < 0) { $o[] = Raw.getStr($hp + $i, $hn - $i); break; }
+        $o[] = Raw.getStr($hp + $i, $p);
+        $i = $i + $p + $nn;
     }
     return $o;
 }
@@ -152,6 +151,31 @@ func chars($a) {
 func join($a, $sep) {
     zs_need_arr($a, "join", 1);
     $s = is_string($sep) ? $sep : "";
+    # same napisy: jeden bufor, bez tablicy pośredniej
+    $total = 0;
+    $k = 0;
+    $strings = true;
+    foreach ($a as $v) {
+        if (Raw.tag($v) !== 4) { $strings = false; break; }
+        $total = $total + Raw.load64(Raw.payload($v));
+        $k++;
+    }
+    if ($strings) {
+        $sn = Raw.load64(Raw.payload($s));
+        if ($k > 1) { $total = $total + ($k - 1) * $sn; }
+        $buf = Raw.alloc($total + 1);
+        $off = 0;
+        $head = true;
+        foreach ($a as $v) {
+            if (!$head && $sn > 0) { Raw.copy($buf + $off, Raw.payload($s) + 8, $sn); $off = $off + $sn; }
+            $head = false;
+            $vn = Raw.load64(Raw.payload($v));
+            if ($vn > 0) { Raw.copy($buf + $off, Raw.payload($v) + 8, $vn); $off = $off + $vn; }
+        }
+        $r = Raw.getStr($buf, $total);
+        Raw.free($buf);
+        return $r;
+    }
     $parts = [];
     $first = true;
     foreach ($a as $v) {
@@ -197,6 +221,7 @@ func push($a, $v) {
 # punkt kodowy pierwszego znaku; dla niepoprawnego UTF-8 wartość pierwszego bajtu (jak w C)
 func ord($s) {
     zs_s($s, "ord", 1);
+    if (Raw.load64(Raw.payload($s)) > 0) { $c = Raw.load8(Raw.payload($s) + 8); if ($c < 128) { return $c; } }
     $b = zsm_System_bytes($s);
     $n = count($b);
     if ($n === 0) { throw new Error("ord: pusty tekst"); }
@@ -207,6 +232,7 @@ func ord($s) {
 # znak UTF-8 o danym punkcie kodowym; poza zakresem i zastępniki (surrogates) dają ""
 func chr($v) {
     zs_i($v, "chr", 1);
+    if ($v >= 0 && $v < 128) { $p = Raw.alloc(2); Raw.store8($p, $v); $r = Raw.getStr($p, 1); Raw.free($p); return $r; }
     if ($v >= 0 && $v < 1114112 && !($v >= 55296 && $v < 57344)) { return zs_str_from_bytes(zs_uc_enc($v)); }
     return "";
 }
@@ -264,4 +290,14 @@ func zs_dump_text($v) {
 func dump($v) {
     echo zs_dump_text($v);
     return null;
+}
+
+# pozycja igły w pamięci (libc memmem przez Raw.call) albo -1
+func zs_memfind($hp, $hn, $np, $nn) {
+    if ($nn === 0) { return 0; }
+    if ($nn > $hn) { return -1; }
+    $f = zs_sget("zs_memmem");
+    if ($f === null) { $f = Raw.dlsym(0, "memmem"); zs_sset("zs_memmem", $f); }
+    $r = Raw.call($f, $hp, $hn, $np, $nn, 0, 0);
+    return $r === 0 ? -1 : $r - $hp;
 }
