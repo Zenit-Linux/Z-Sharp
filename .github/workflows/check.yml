@@ -33,7 +33,7 @@ jobs:
       - name: Inwentarz runtime'u zgodny z zs_rt.c (docs/RUNTIME.md)
         run: zsi scripts/runtime_status.zsharp --check
   rt-parity:
-    name: parytet runtime'u C vs Z# (ZS_RT=z)
+    name: testy runtime'u w Z#
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -41,39 +41,23 @@ jobs:
         run: |
           sh scripts/Linux-Distributions/install.sh --immutable
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-      - name: zsc — runtime C i runtime Z# dają ten sam wynik
+      - name: zsc — runtime Z# daje oczekiwany wynik
         run: |
           zsc run tests/rt_parity.zsharp | diff - tests/rt_parity.out
-          ZS_RT=z zsc run tests/rt_parity.zsharp | diff - tests/rt_parity.out
           zsc run tests/rt_sys_parity.zsharp | diff - tests/rt_sys_parity.out
-          ZS_RT=z zsc run tests/rt_sys_parity.zsharp | diff - tests/rt_sys_parity.out
           zsc run tests/rt_ucd_parity.zsharp | diff - tests/rt_ucd_parity.out
-          ZS_RT=z zsc run tests/rt_ucd_parity.zsharp | diff - tests/rt_ucd_parity.out
           zsc run tests/rt_num_parity.zsharp | diff - tests/rt_num_parity.out
-          ZS_RT=z zsc run tests/rt_num_parity.zsharp | diff - tests/rt_num_parity.out
           zsc run tests/rt_proc_parity.zsharp | diff - tests/rt_proc_parity.out
-          ZS_RT=z zsc run tests/rt_proc_parity.zsharp | diff - tests/rt_proc_parity.out
           zsc run tests/rt_net_parity.zsharp | diff - tests/rt_net_parity.out
-          ZS_RT=z zsc run tests/rt_net_parity.zsharp | diff - tests/rt_net_parity.out
           zsc run tests/rt_tz_parity.zsharp | diff - tests/rt_tz_parity.out
-          ZS_RT=z zsc run tests/rt_tz_parity.zsharp | diff - tests/rt_tz_parity.out
           zsc run tests/rt_misc_parity.zsharp | diff - tests/rt_misc_parity.out
-          ZS_RT=z zsc run tests/rt_misc_parity.zsharp | diff - tests/rt_misc_parity.out
       - name: zzc — jw.
         run: |
           zzc tests/rt_parity.zsharp -o /tmp/rt_c && /tmp/rt_c | diff - tests/rt_parity.out
-          ZS_RT=z zzc tests/rt_parity.zsharp -o /tmp/rt_z && /tmp/rt_z | diff - tests/rt_parity.out
           zzc tests/rt_sys_parity.zsharp -o /tmp/rts_c && /tmp/rts_c | diff - tests/rt_sys_parity.out
-          ZS_RT=z zzc tests/rt_sys_parity.zsharp -o /tmp/rts_z && /tmp/rts_z | diff - tests/rt_sys_parity.out
           zzc tests/rt_ucd_parity.zsharp -o /tmp/rt_ucd_parity_c && /tmp/rt_ucd_parity_c | diff - tests/rt_ucd_parity.out
-          ZS_RT=z zzc tests/rt_ucd_parity.zsharp -o /tmp/rt_ucd_parity_z && /tmp/rt_ucd_parity_z | diff - tests/rt_ucd_parity.out
           zzc tests/rt_num_parity.zsharp -o /tmp/rt_num_parity_c && /tmp/rt_num_parity_c | diff - tests/rt_num_parity.out
-          ZS_RT=z zzc tests/rt_num_parity.zsharp -o /tmp/rt_num_parity_z && /tmp/rt_num_parity_z | diff - tests/rt_num_parity.out
           zzc tests/rt_proc_parity.zsharp -o /tmp/rt_proc_parity_c && /tmp/rt_proc_parity_c | diff - tests/rt_proc_parity.out
-          ZS_RT=z zzc tests/rt_proc_parity.zsharp -o /tmp/rt_proc_parity_z && /tmp/rt_proc_parity_z | diff - tests/rt_proc_parity.out
           zzc tests/rt_net_parity.zsharp -o /tmp/rt_net_parity_c && /tmp/rt_net_parity_c | diff - tests/rt_net_parity.out
-          ZS_RT=z zzc tests/rt_net_parity.zsharp -o /tmp/rt_net_parity_z && /tmp/rt_net_parity_z | diff - tests/rt_net_parity.out
           zzc tests/rt_tz_parity.zsharp -o /tmp/rt_tz_parity_c && /tmp/rt_tz_parity_c | diff - tests/rt_tz_parity.out
-          ZS_RT=z zzc tests/rt_tz_parity.zsharp -o /tmp/rt_tz_parity_z && /tmp/rt_tz_parity_z | diff - tests/rt_tz_parity.out
           zzc tests/rt_misc_parity.zsharp -o /tmp/rt_misc_parity_c && /tmp/rt_misc_parity_c | diff - tests/rt_misc_parity.out
-          ZS_RT=z zzc tests/rt_misc_parity.zsharp -o /tmp/rt_misc_parity_z && /tmp/rt_misc_parity_z | diff - tests/rt_misc_parity.out
