@@ -619,6 +619,7 @@ class Emitter {
         foreach ($types as $t) {
             if ($t === "Throwable") { $c[] = "1"; }
             else if ($t === "Exception") { $c[] = "1"; }   # Error extends Exception
+            else if ($this->zmode) { $c[] = "f_zs_ops_exc_is(" . $x . ", zv_int(1)).u.i"; }
             else { $c[] = "zv_exc_is(" . $x . ", 1)"; }
         }
         return join($c, " || ");
@@ -678,9 +679,16 @@ class Emitter {
     }
     func popLoop() { $this->loops = array_slice($this->loops, 0, count($this->loops) - 1); }
 
+    # tryb z: zgodny tag przechodzi inline, promocja int->float i błąd w Z# (zs_ops_chk); tryb c: zv_chk
+    func chkCall($type, $v, $what) {
+        if (!$this->zmode) { return "zv_chk(" . $v . ", \"" . $type . "\", \"" . $what . "\")"; }
+        $tags = ["int" => "ZS_INT", "float" => "ZS_FLOAT", "string" => "ZS_STR", "bool" => "ZS_BOOL", "array" => "ZS_ARRAY"];
+        return "({ V zc = (" . $v . "); zc.tag == " . $tags[$type] . " ? zc : f_zs_ops_chk(zc, zv_str(\"" . $type . "\"), zv_str(\"" . $what . "\")); })";
+    }
+
     func chkType($types, $v, $what) {
         if (count($types) === 1 && in_array($types[0], IrTables.SIMPLE_TYPES)) {
-            return "zv_chk(" . $v . ", \"" . $types[0] . "\", \"" . $what . "\")";
+            return $this->chkCall($types[0], $v, $what);
         }
         return $v;
     }
@@ -881,6 +889,15 @@ class Emitter {
         $as = [];
         $i = 0;
         foreach ($f["params"] as $p) { $ps[] = "V a" . $i; $as[] = "a" . $i; $i++; }
+        # liście runtime'u, które nie alokują w arenach ZAMM (tylko prymitywy Raw i inne takie liście; wynik to skalar lub
+        # wartość pożyczona): bez zs_enter/zs_leave. Dopisując tu funkcję, sprawdź całe jej ciało.
+        if (in_array($f["name"], ["zs_ops_at", "zs_ops_truthy", "zs_ops_exc_is", "zs_ops_isnum", "zs_ops_str_eq", "zs_ops_key_eq", "zs_ops_f", "zs_ops_num",
+                                   "zs_f", "zs_f2i", "zs_trunc", "zsm_Math_floor", "zsm_Math_ceil", "zsm_Math_abs", "has_key", "zs_need_arr", "zs_need_str"])) {
+            return ["static V f_" . $f["name"] . "(" . (count($ps) > 0 ? join($ps, ", ") : "void") . ") {",
+                    "    return f_" . $f["name"] . "__z(" . join($as, ", ") . ");",
+                    "}",
+                    ""];
+        }
         return [
             "static V f_" . $f["name"] . "(" . (count($ps) > 0 ? join($ps, ", ") : "void") . ") {",
             "    uint32_t lv = zs_enter();",
@@ -908,7 +925,7 @@ class Emitter {
             foreach ($this->decls($f["locals"], $pn, $f["has_try"]) as $l) { $body[] = $l; }
             foreach ($f["params"] as $p) {
                 if (count($p[3]) === 1 && in_array($p[3][0], IrTables.SIMPLE_TYPES)) {
-                    $body[] = "    " . $this->ident($p[2]) . " = zv_chk(" . $this->ident($p[2]) . ", \"" . $p[3][0] . "\", \"" . "argument $" . $p[2] . " funkcji " . $name . "\");";
+                    $body[] = "    " . $this->ident($p[2]) . " = " . $this->chkCall($p[3][0], $this->ident($p[2]), "argument $" . $p[2] . " funkcji " . $name) . ";";
                 }
             }
             foreach ($this->block($f["body"], 1) as $l) { $body[] = $l; }
@@ -940,8 +957,8 @@ class Emitter {
         $c[] = "}";
         $c[] = "";
         foreach ($ir["order"] as $name) { $c[] = $this->funcSig($ir["funcs"][$name]) . ";"; $c[] = $this->innerSig($ir["funcs"][$name]) . ";"; }
-        $c[] = "static V b_substr_2(V s, V a) { return b_substr(s, a, zv_null(), 0); }";
-        $c[] = "static V b_substr_3(V s, V a, V l) { return b_substr(s, a, l, 1); }";
+        if (!$this->zmode) { $c[] = "static V b_substr_2(V s, V a) { return b_substr(s, a, zv_null(), 0); }"; }
+        if (!$this->zmode) { $c[] = "static V b_substr_3(V s, V a, V l) { return b_substr(s, a, l, 1); }"; }
         $c[] = "";
         foreach ($body as $l) { $c[] = $l; }
         foreach ($top as $l) { $c[] = $l; }
