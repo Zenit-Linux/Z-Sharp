@@ -1,0 +1,43 @@
+$min = -9223372036854775807 - 1;
+$max = 9223372036854775807;
+$vals = [0, 1, -1, 2, -2, 3, 7, -7, 255, 65535, 65536, 4294967295, 4294967296, -4294967296, 81985529216486895, 1469598103934665603, 1099511628211, $max, $max - 1, $min, $min + 1];
+$fails = 0;
+$n = 0;
+func same($op, $a, $b, $x, $y) {
+    if ($x === $y) { return 0; }
+    echo "FAIL", $op, $a, $b, $x, $y;
+    return 1;
+}
+foreach ($vals as $a) {
+    foreach ($vals as $b) {
+        $fails += same("addw", $a, $b, zs_raw_addw($a, $b), Raw.addw($a, $b));
+        $fails += same("subw", $a, $b, zs_raw_subw($a, $b), Raw.subw($a, $b));
+        $fails += same("mulw", $a, $b, zs_raw_mulw($a, $b), Raw.mulw($a, $b));
+        $fails += same("shru", $a, $b, zs_raw_shru($a, $b), Raw.shru($a, $b));
+        $n += 4;
+        if ($b !== 0) { $fails += same("mods", $a, $b, zs_raw_mods($a, $b), Raw.mods($a, $b)); $n++; }
+        if ($b !== 0 && !($b === -1 && $a === $min)) { $fails += same("divs", $a, $b, zs_raw_divs($a, $b), Raw.divs($a, $b)); $n++; }
+    }
+    for ($s = 0; $s < 65; $s++) { $fails += same("shru", $a, $s, zs_raw_shru($a, $s), Raw.shru($a, $s)); $n++; }
+}
+$m = Raw.alloc(16);
+foreach ([0.0, -0.0, 1.5, -2.25, 3, -1, 1e300, 5e-324] as $v) {
+    Raw.storef($m, $v); zs_raw_storef($m + 8, $v);
+    $fails += same("storef", $v, 0, Raw.load64($m), Raw.load64($m + 8));
+    $fails += same("loadf", $v, 0, strval(Raw.loadf($m)), strval(zs_raw_loadf($m)));
+    $n += 2;
+}
+func msg($f) { try { $f(); return "-"; } catch (Error $e) { return $e->getMessage(); } }
+foreach ([
+    [func() { Raw.divs(1, 0); }, func() { zs_raw_divs(1, 0); }],
+    [func() { Raw.mods(1, 0); }, func() { zs_raw_mods(1, 0); }],
+    [func() { Raw.addw("x", 1); }, func() { zs_raw_addw("x", 1); }],
+    [func() { Raw.shru(1, null); }, func() { zs_raw_shru(1, null); }],
+    [func() { Raw.loadf(0); }, func() { zs_raw_loadf(0); }],
+    [func() { Raw.storef(8192, "x"); }, func() { zs_raw_storef(8192, "x"); }]
+] as $p) {
+    $fails += same("msg", 0, 0, msg($p[0]), msg($p[1]));
+    $n++;
+}
+Raw.free($m);
+echo "porównań", $n, "błędów", $fails;
