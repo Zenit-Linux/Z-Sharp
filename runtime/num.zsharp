@@ -295,7 +295,11 @@ func floatval($v) {
     if (is_string($v)) {
         $t = trim($v);
         $r = zs_parse_float($t);
-        return $r[0] ? $r[1] : 0.0;
+        if ($r[0]) { return $r[1]; }
+        # zapis szesnastkowy, jak strtod w dawnym C (tylko liczby całkowite mieszczące się w int)
+        $b = zsm_System_bytes($t);
+        $h = zs_hex_int($b, 0, count($b));
+        return $h[0] && $h[1] !== -9223372036854775807 - 1 ? $h[1] + 0.0 : 0.0;
     }
     return 0.0;
 }
@@ -450,6 +454,22 @@ func zs_hex_int($b, $s, $e) {
 
 # napis -> int jak b_intval w C: strtoll (dziesiętnie, cały obcięty napis), a gdy się nie uda strtod i obcięcie (NaN = 0)
 func zs_intval_str($v) {
+    # szybka ścieżka: sam znak i 1..18 cyfr
+    $p = Raw.payload($v) + 8;
+    $len = Raw.load64(Raw.payload($v));
+    if ($len > 0 && $len <= 18) {
+        $first = Raw.load8($p);
+        $k = $first === 45 ? 1 : 0;
+        $val = 0;
+        $start = $k;
+        while ($k < $len) {
+            $c = Raw.load8($p + $k);
+            if ($c < 48 || $c > 57) { break; }
+            $val = $val * 10 + $c - 48;
+            $k++;
+        }
+        if ($k === $len && $k > $start) { return $first === 45 ? -$val : $val; }
+    }
     $b = zsm_System_bytes($v);
     $n = count($b);
     $s = 0;
