@@ -1,0 +1,13 @@
+$in = ["", " ", "a", "  ab c  ", "\t\n x \r\n", "Hello World", "MiXeD 123 !?", "zażółć GĘŚLĄ", "a,b,,c,", ",", "aaaa", "0", "-0", "123", "-45", "+7", "007", " 12 ", "12abc", "-", "0x1A", "1.5e3", "999999999999999999", "9223372036854775807", "-9223372036854775808", "99999999999999999999", "abc"];
+foreach ($in as $s) {
+    echo upper($s), lower($s), "[" . trim($s) . "]", intval($s), chars($s);
+    foreach (["", "a", ",", "aa", "ż", "World", "zzz"] as $n) { echo index_of($s, $n), split($s, $n); }
+}
+# ord/chr/is_*/starts_with/ends_with/join/replace
+foreach ($in as $s) {
+    foreach (["", "a", "ab", " ", "H", "ż", "lą", "abc"] as $n) { echo starts_with($s, $n), ends_with($s, $n), replace($s, $n, "_"); }
+    if ($s !== "") { echo ord($s); }
+    echo is_digit($s), is_alpha($s), is_alnum($s), is_space($s), is_hex_digit($s), join(split($s, " "), "-"), join(chars($s), "");
+}
+for ($i = -1; $i < 300; $i += 7) { echo chr($i), ord(chr($i < 0 ? 65 : $i + 1)); }
+echo join([], ","), join(["x"], ","), join([1, "a", 2.5, true], ", "), join(["a", "b"], 5);
