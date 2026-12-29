@@ -1,0 +1,39 @@
+func i(int $x) { return $x; }
+func f(float $x) { return $x; }
+func s(string $x) { return $x; }
+func b(bool $x) { return $x; }
+func a(array $x) { return count($x); }
+func ri($x): int { return $x; }
+func rf($x): float { return $x; }
+
+$vals = [null, true, 7, -3, 2.5, "ab", [1, 2]];
+foreach (["i", "f", "s", "b", "a", "ri", "rf"] as $n) {
+    foreach ($vals as $v) {
+        try {
+            $r = null;
+            if ($n === "i") { $r = i($v); }
+            else if ($n === "f") { $r = f($v); }
+            else if ($n === "s") { $r = s($v); }
+            else if ($n === "b") { $r = b($v); }
+            else if ($n === "a") { $r = a($v); }
+            else if ($n === "ri") { $r = ri($v); }
+            else { $r = rf($v); }
+            echo $n, typeof($r), $r;
+        } catch (Error $e) {
+            echo $n, "błąd:", $e->getMessage();
+        }
+    }
+}
+
+foreach ([0, 1] as $k) {
+    try {
+        try {
+            if ($k === 0) { throw new Exception("wyj"); }
+            throw new Error("bl");
+        } catch (Error $e) {
+            echo "Error", $e->getMessage();
+        }
+    } catch (Exception $e) {
+        echo "Exception", $e->getMessage();
+    }
+}
