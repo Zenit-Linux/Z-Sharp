@@ -1,7 +1,5 @@
 func zs_net_base() { return 1048576; }
 
-func zs_net_c($h) { return is_int($h) && $h < 1048576; }
-
 func zs_net_add($fd, $kind) {
     $t = zs_sget("zs_net");
     if ($t === null) { $t = []; }
@@ -525,7 +523,6 @@ func zsm_Socket_tcpListen($h, $p) {
 }
 
 func zsm_Socket_accept($h) {
-    if (zs_net_c($h)) { return Socket.accept($h); }
     $x = zs_net_get($h, "Socket.accept");
     if ($x[1] !== 2) { throw new Error("Socket.accept: to nie jest gniazdo nasłuchujące"); }
     $sa = Raw.alloc(136);
@@ -684,7 +681,6 @@ func zs_recv_raw($fd, $buf, $max, $fn) {
 }
 
 func zsm_Socket_read($h, $m) {
-    if (zs_net_c($h)) { return Socket.read($h, $m); }
     $x = zs_net_get($h, "Socket.read");
     zs_i($m, "Socket.read", 2);
     if ($m < 1) { $m = 1; }
@@ -739,7 +735,6 @@ func zs_send_all($fd, $buf, $n) {
 }
 
 func zsm_Socket_write($h, $d) {
-    if (zs_net_c($h)) { return Socket.write($h, $d); }
     $x = zs_net_get($h, "Socket.write");
     $t = "" . $d;
     if ($x[1] !== 1) { throw new Error("Socket.write: to nie jest połączenie TCP"); }
@@ -753,7 +748,6 @@ func zsm_Socket_write($h, $d) {
 }
 
 func zsm_Socket_readBytes($h, $m) {
-    if (zs_net_c($h)) { return Socket.readBytes($h, $m); }
     $x = zs_net_get($h, "Socket.readBytes");
     zs_i($m, "Socket.readBytes", 2);
     if ($m < 1) { $m = 1; }
@@ -769,7 +763,6 @@ func zsm_Socket_readBytes($h, $m) {
 }
 
 func zsm_Socket_writeBytes($h, $d) {
-    if (zs_net_c($h)) { return Socket.writeBytes($h, $d); }
     $x = zs_net_get($h, "Socket.writeBytes");
     if ($x[1] !== 1) { throw new Error("Socket.writeBytes: to nie jest połączenie TCP"); }
     if (!is_array($d)) { throw new Error("Socket.writeBytes: drugi argument ma być tablicą bajtów, jest " . typeof($d)); }
@@ -788,7 +781,6 @@ func zsm_Socket_writeBytes($h, $d) {
 }
 
 func zsm_Socket_close($h) {
-    if (zs_net_c($h)) { return Socket.close($h); }
     zs_i($h, "Socket.close", 1);
     $t = zs_sget("zs_net");
     $i = $h - 1048576;
@@ -809,7 +801,6 @@ func zsm_Socket_close($h) {
 }
 
 func zsm_Socket_setTimeout($h, $ms) {
-    if (zs_net_c($h)) { return Socket.setTimeout($h, $ms); }
     $x = zs_net_get($h, "Socket.setTimeout");
     zs_i($ms, "Socket.setTimeout", 2);
     if ($x[1] !== 2) { zs_set_tmo($x[0], $ms); }
@@ -835,7 +826,6 @@ func zsm_Socket_udpBind($h, $p) {
 }
 
 func zsm_Socket_sendTo($h, $host, $p, $d) {
-    if (zs_net_c($h)) { return Socket.sendTo($h, $host, $p, $d); }
     $x = zs_net_get($h, "Socket.sendTo");
     zs_s($host, "Socket.sendTo", 2);
     zs_i($p, "Socket.sendTo", 3);
@@ -854,7 +844,6 @@ func zsm_Socket_sendTo($h, $host, $p, $d) {
 }
 
 func zsm_Socket_recvFrom($h, $m) {
-    if (zs_net_c($h)) { return Socket.recvFrom($h, $m); }
     $x = zs_net_get($h, "Socket.recvFrom");
     zs_i($m, "Socket.recvFrom", 2);
     if ($m < 1) { $m = 1; }
@@ -894,11 +883,9 @@ func zs_net_name($h, $peer, $fn) {
 }
 
 func zsm_Socket_localAddr($h) {
-    if (zs_net_c($h)) { return Socket.localAddr($h); }
     return zs_net_name($h, false, "Socket.localAddr");
 }
 
 func zsm_Socket_peerAddr($h) {
-    if (zs_net_c($h)) { return Socket.peerAddr($h); }
     return zs_net_name($h, true, "Socket.peerAddr");
 }
