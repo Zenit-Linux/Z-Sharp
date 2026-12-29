@@ -326,9 +326,9 @@ func zs_ops_pow($a, $b) {
             }
         }
         if (!$ovf) { return $r; }
-        return Math.pow(Raw.payload($a) + 0.0, Raw.payload($b) + 0.0);
+        return zsm_Math_pow(Raw.payload($a) + 0.0, Raw.payload($b) + 0.0);
     }
-    if (zs_ops_isnum($a) && zs_ops_isnum($b)) { return Math.pow(zs_ops_num($a), zs_ops_num($b)); }
+    if (zs_ops_isnum($a) && zs_ops_isnum($b)) { return zsm_Math_pow(zs_ops_num($a), zs_ops_num($b)); }
     zs_ops_bad("Pow", $a, $b);
 }
 
@@ -350,4 +350,22 @@ func zs_ops_exc_new($kind, $msg) {
     Raw.store64($h + 8, Raw.tag($msg));
     Raw.store64($h + 16, Raw.payload($msg));
     return Raw.val(7, $h);
+}
+
+# sprawdzanie typów prostych (zv_chk z C): int przy typie float jest promowany, reszta niezgodności to błąd (linia wołającego)
+func zs_ops_chk($v, $type, $what) {
+    $t = Raw.tag($v);
+    $ok = false;
+    if ($type === "int") { $ok = $t === 2; }
+    else if ($type === "float") { if ($t === 2) { return $v * 1.0; } $ok = $t === 3; }
+    else if ($type === "string") { $ok = $t === 4; }
+    else if ($type === "bool") { $ok = $t === 1; }
+    else if ($type === "array") { $ok = $t === 5; }
+    if ($ok) { return $v; }
+    throw new Error($what . ": oczekiwano " . $type . ", otrzymano " . zs_tn($v));
+}
+
+# zv_exc_is z C: kind 0 = każdy wyjątek, 1 = Error (kind = int32 na początku ZExc)
+func zs_ops_exc_is($x, $kind) {
+    return Raw.tag($x) === 7 && ($kind === 0 || Raw.load32(Raw.payload($x)) === $kind);
 }
