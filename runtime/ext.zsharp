@@ -18,7 +18,10 @@ func zs_fmt_fixed($x, $prec) {
     $sc = 1;
     for ($i = 0; $i < $prec; $i++) { $sc = $sc * 10; }
     if ($a * $sc >= 9000000000000000000) { return strval($x); }
-    $r = intval(Math.round($a * $sc));
+    # zaokrąglenie połówek od zera ($a >= 0), bez Math.round z C
+    $v = $a * $sc;
+    $r = intval($v);
+    if ($v - $r >= 0.5) { $r++; }
     $d = strval($r);
     while (strlen($d) <= $prec) { $d = "0" . $d; }
     $ip = substr($d, 0, strlen($d) - $prec);
