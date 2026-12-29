@@ -1,5 +1,101 @@
 # Zmiany (wersja Z# 0.3.0)
 
+## Sesja: 80% linii runtime'u w Z# (usunięty martwy kod C)
+
+Wersje bez zmian. Wzrost z 79,1% na 80,0% pochodzi wyłącznie z usunięcia martwego kodu, nie z nowych przepisań.
+
+- `include/zs_native.h`: usunięte 157 deklaracji funkcji bez definicji oraz `zv_chk`, `zv_exc_is`.
+- `native/zs_rt.c`: usunięte `zv_chk`, `zv_exc_is` i pozostałości po zadaniach/kanałach, gniazdach i TLS.
+- Linie (bez pustych, komentarzy, `ucd_data`, `main.zsharp`): Z# 4652, C 1163.
+
+## Sesja: poprawki zgodności runtime'u w Z# z dawnym C
+
+Wersje bez zmian.
+
+- `zs_need_arr/str/int` rzucają `Error` (nie `Exception`) z komunikatami jak w C, więc `catch (Error $e)` znów je łapie.
+- `contains` zgłasza błędy pod własną nazwą; `floatval` czyta całkowity zapis szesnastkowy.
+- Testy: nowy `tests/rt_argerr_parity`; `tests/nomain.rc`; wzorce `rt_value_parity` i `std/toml` zgodne z dawnym C.
+
+## Sesja: kolejne przyspieszenia runtime'u w Z#
+
+Wersje bez zmian.
+
+- `ord`, `chr`, `is_*`, `starts_with`, `ends_with`, `join` (same napisy) i `replace` bez zamiany napisów na tablice bajtów / kopii pośrednich.
+- `Math.floor/ceil/abs`, `has_key` i pomocniki walidacji bez aren ZAMM.
+- Mikrobenchmark (ms, dawne C / przed / po): is_digit 6/84/10, ord 6/64/10, chr 16/53/21, join 6/31/10, starts_with 4/14/8, ends_with 4/16/6, replace 5/14/13, Math.floor 6/16/15.
+- `tests/rt_str_fast` rozszerzony, zgodny z dawnym runtime'em C.
+
+## Sesja: szybsze funkcje napisowe w Z#
+
+Wersje bez zmian.
+
+- `index_of`, `split`, `trim`, `upper`/`lower`, `chars`, `intval` czytają bajty `ZStr` bezpośrednio (bez `System.bytes`); wyszukiwanie przez `memmem` (`Raw.call`).
+- Mikrobenchmark (ms, dawne C / przed / po): index_of 6/774/6, upper 9/244/10, intval 7/71/14, trim 8/81/16, split 15/139/27, chars 33/123/65.
+- Nadal wolniejsze niż dawne C m.in.: `sort` (~4x), `Math.floor` (~3x), `replace` (~3x), `in_array` (~2x).
+- Nowy test `tests/rt_str_fast` (wzorzec z dawnego runtime'u C).
+
+## Sesja: gniazda i TLS tylko w Z#, sprzątanie `zs_rt.c`
+
+Wersje bez zmian.
+
+- Usunięte z C 11 funkcji `m_Socket_*` i ich martwe odgałęzienia w `net.zsharp`; status `z` ma już 157/157 funkcji inwentarza bez `Raw`.
+- Usunięte osierocone funkcje `static` (TLS, adresy, zadania, kanały, system) z `runtime/native/zs_rt.c`.
+- `tests/rt_ops_lines` i `tests/rt_uncaught`: porównują wynik z plikiem `.expected` nagranym z dawnego runtime'u C (zamiast `ZS_RT=c`).
+- TLS sprawdzony na lokalnym `openssl s_server` (certyfikat zaufany i niezaufany).
+
+## Sesja: usunięte z C wersje 146 funkcji przepisanych na Z#
+
+Wersje bez zmian.
+
+- `runtime/native/zs_rt.c`: usunięte 146 funkcji `b_*`/`m_*` (status w `PORT.md`: `z`). Z inwentarza w C zostaje 11 funkcji `Socket` (`both`) i 29 `Raw` (`c`); 17 `Raw` ma też wersję w Z#.
+- **Zmiana niezgodna:** `ZS_RT=c` nie jest już obsługiwane przez `zzc` i `zsc` (czytelny błąd). `zsi`/`zst` nadal używają go wewnętrznie tylko przy linkowaniu.
+- `check.yml`: usunięte zdublowane kroki `ZS_RT=z`.
+- Do poprawy: skrypty `tests/rt_uncaught` i `tests/rt_ops_lines` porównują `c` z `z` i nie zadziałają.
+
+## Sesja: liście runtime'u bez aren ZAMM (`zzc`)
+
+Wersje bez zmian.
+
+- `emit_c`: `zs_ops_at/truthy/exc_is/isnum/str_eq/key_eq/f/num` bez `zs_enter`/`zs_leave`. Mikrobenchmark warunków (float/napis/tablica): 0,36 s -> 0,26 s.
+- Pomiar: odczyt tablicy przez Z# był ok. 4x wolniejszy od C (1,11 s wobec 0,27 s; bez aren w prototypie 0,67 s), więc `zv_index` zostaje w C.
+- `emit_llvm` bez tej optymalizacji.
+
+## Sesja: typy i `catch` w Z# także w `zsc`, spis rdzenia C
+
+Wersje bez zmian.
+
+- `emit_llvm` w trybie `z` woła `zs_ops_chk` i `zs_ops_exc_is` (tag sprawdzany inline).
+- Nowy `runtime/CORE.md`: rdzeń spoza `PORT.md`, 21 z 65 symboli ma odpowiednik w Z#.
+
+## Sesja: kolejne funkcje C wyłączone, `ZS_NO_PORTED` w `zsc`
+
+Wersje bez zmian.
+
+- Wyłączone 146 ze 157 funkcji (`zzc` i `zsc` w trybie `z`); w C zostaje 11 funkcji `Socket` (TLS / uchwyty C).
+- `zs_ops_pow` i wrappery `substr` nie wołają C; `zs_fmt_fixed` zaokrągla bez `Math.round`; `array_slice` doklejane w drugim przebiegu (`lateNames`, argumenty variadic i `zs_call`).
+- Funkcje usunięte ze źródeł C: 0.
+
+## Sesja: wersje C wyłączane z buildów `zzc` (`ZS_NO_PORTED`)
+
+Wersje bez zmian.
+
+- `runtime/native/zs_rt.c`: 141 funkcji ze 157 (inwentarz bez `Raw`) w `#ifndef ZS_NO_PORTED`; `zzc` przekazuje `-DZS_NO_PORTED` w trybie `z`.
+- W C zostają wywoływane przez runtime w Z#: `substr`, `array_slice`, `Math.pow`, `Math.round`, `Socket` (TLS / uchwyty C) i inne z odwołaniami w C.
+- `ZS_RT=c`, `zsc`, `zsi`, `zst`: C bez zmian, status w inwentarzu nadal `both`.
+- Nowy test `tests/rt_link_all`: każda funkcja inwentarza (poza `Raw`, `getmessage`/`throw` przez składnię) linkuje się z przyciętym runtime.
+
+## Sesja: typy w Z#, `catch` w Z#, arytmetyka `Raw` w Z#
+
+Wersje bez zmian.
+
+- `zs_ops_chk` (`runtime/ops.zsharp`): sprawdzanie typów argumentów i wartości zwracanych (odpowiednik `zv_chk`). `emit_c` w trybie `z` sprawdza tag inline, a promocję int->float i błąd robi w Z#.
+- `zs_ops_exc_is`: filtr `catch (Error ...)` (odpowiednik `zv_exc_is`) w `emit_c`.
+- `runtime/rawz.zsharp`: `addw subw mulw shru divs mods loadf storef` (status `both`). Emitery nadal wstawiają `zi_*` z C.
+- Testy: `tests/rt_chk_parity` (`c` i `z` identyczne), `tests/rt_raw_arith_parity` (tylko tryb `z`).
+- Inwentarz: **174 / 203 `both` (85,7%)**, 29 tylko w C (wszystkie `Raw`); usunięte z C: 0.
+- Linie (bez pustych, komentarzy, `ucd_data`, `main.zsharp`): Z# 4596, C 2125 (68.4% Z#).
+- Nie zrobione: `emit_llvm` nadal woła `zv_chk` i `zv_exc_is` z C.
+
 ## Nieopublikowane (bez zmiany wersji)
 - **Wydajność i Z#**: `foreach`/`zv_index` inline, `Raw.divs/mods`, szybkie ścieżki w `zs_ops_*`, szybka ścieżka `napis . napis`, nieobsłużony wyjątek w Z# (`zs_ops_uncaught`), `Raw.find` w Z# (`zs_raw_find`), `emit_llvm`: ścieżki liczbowe/truthy/konstruktor wyjątku/linie błędów. Poprawka bazy FNV w `zs_ops_hash_key` (zgodność z C).
 - **`zst`: usunięty cel `c`**; `emit_llvm`: analiza pożyczania argumentów (pamięć w trybie Z# pod LLVM jak w GCC); `scripts/build-zsllvm.sh`, naprawa JIT w `zsllvm.c` (LLVM-C 21); poprawione wywołania konformancji w testach `zst`/`zsc`; odświeżony `tests/std/toml.out`.
