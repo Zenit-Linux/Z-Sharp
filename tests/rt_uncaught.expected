@@ -1,0 +1,25 @@
+przed
+Nieobsłużony wyjątek Error: błąd 5 (linia 2)
+rc=1
+przed
+Nieobsłużony wyjątek Exception: wyjątek (linia 2)
+rc=1
+przed
+Nieobsłużony wyjątek Error:  (linia 2)
+rc=1
+przed
+Nieobsłużony wyjątek Error: ż	ó
+łć (linia 2)
+rc=1
+przed
+Nieobsłużony wyjątek Error: dzielenie przez zero (linia 2)
+rc=1
+przed
+Nieobsłużony wyjątek Error: operacja Add niedostępna dla int i string (linia 2)
+rc=1
+przed
+Nieobsłużony wyjątek Error: brak klucza 5 (linia 2)
+rc=1
+przed
+Nieobsłużony wyjątek Error: przepełnienie liczby całkowitej (linia 2)
+rc=1
