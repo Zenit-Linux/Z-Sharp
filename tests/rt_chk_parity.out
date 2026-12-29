@@ -1,0 +1,51 @@
+i błąd: argument $x funkcji i: oczekiwano int, otrzymano null
+i błąd: argument $x funkcji i: oczekiwano int, otrzymano bool
+i int 7
+i int -3
+i błąd: argument $x funkcji i: oczekiwano int, otrzymano float
+i błąd: argument $x funkcji i: oczekiwano int, otrzymano string
+i błąd: argument $x funkcji i: oczekiwano int, otrzymano array
+f błąd: argument $x funkcji f: oczekiwano float, otrzymano null
+f błąd: argument $x funkcji f: oczekiwano float, otrzymano bool
+f float 7.0
+f float -3.0
+f float 2.5
+f błąd: argument $x funkcji f: oczekiwano float, otrzymano string
+f błąd: argument $x funkcji f: oczekiwano float, otrzymano array
+s błąd: argument $x funkcji s: oczekiwano string, otrzymano null
+s błąd: argument $x funkcji s: oczekiwano string, otrzymano bool
+s błąd: argument $x funkcji s: oczekiwano string, otrzymano int
+s błąd: argument $x funkcji s: oczekiwano string, otrzymano int
+s błąd: argument $x funkcji s: oczekiwano string, otrzymano float
+s string ab
+s błąd: argument $x funkcji s: oczekiwano string, otrzymano array
+b błąd: argument $x funkcji b: oczekiwano bool, otrzymano null
+b bool true
+b błąd: argument $x funkcji b: oczekiwano bool, otrzymano int
+b błąd: argument $x funkcji b: oczekiwano bool, otrzymano int
+b błąd: argument $x funkcji b: oczekiwano bool, otrzymano float
+b błąd: argument $x funkcji b: oczekiwano bool, otrzymano string
+b błąd: argument $x funkcji b: oczekiwano bool, otrzymano array
+a błąd: argument $x funkcji a: oczekiwano array, otrzymano null
+a błąd: argument $x funkcji a: oczekiwano array, otrzymano bool
+a błąd: argument $x funkcji a: oczekiwano array, otrzymano int
+a błąd: argument $x funkcji a: oczekiwano array, otrzymano int
+a błąd: argument $x funkcji a: oczekiwano array, otrzymano float
+a błąd: argument $x funkcji a: oczekiwano array, otrzymano string
+a int 2
+ri błąd: wartość zwracana funkcji ri: oczekiwano int, otrzymano null
+ri błąd: wartość zwracana funkcji ri: oczekiwano int, otrzymano bool
+ri int 7
+ri int -3
+ri błąd: wartość zwracana funkcji ri: oczekiwano int, otrzymano float
+ri błąd: wartość zwracana funkcji ri: oczekiwano int, otrzymano string
+ri błąd: wartość zwracana funkcji ri: oczekiwano int, otrzymano array
+rf błąd: wartość zwracana funkcji rf: oczekiwano float, otrzymano null
+rf błąd: wartość zwracana funkcji rf: oczekiwano float, otrzymano bool
+rf float 7.0
+rf float -3.0
+rf float 2.5
+rf błąd: wartość zwracana funkcji rf: oczekiwano float, otrzymano string
+rf błąd: wartość zwracana funkcji rf: oczekiwano float, otrzymano array
+Exception wyj
+Error bl
