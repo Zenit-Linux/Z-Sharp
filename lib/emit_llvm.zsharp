@@ -1097,9 +1097,15 @@ class LlEmitter {
         foreach ($types as $t) {
             if ($t === "Throwable" || $t === "Exception") { $c = "true"; }
             else {
-                $v = $this->rt("zv_exc_is", "i32", [["V", $x], ["i32", "1"]]);
-                $c = $this->r();
-                $this->line($c . " = icmp ne i32 " . $v . ", 0");
+                if ($this->zmode) {
+                    $v = $this->vcall("f_zs_ops_exc_is", [$x, $this->mkv(2, "1")]);
+                    $c = $this->r();
+                    $this->line($c . " = icmp ne i64 " . $this->fBits($v) . ", 0");
+                } else {
+                    $v = $this->rt("zv_exc_is", "i32", [["V", $x], ["i32", "1"]]);
+                    $c = $this->r();
+                    $this->line($c . " = icmp ne i32 " . $v . ", 0");
+                }
             }
             if ($acc === null) { $acc = $c; }
             else {
@@ -1209,9 +1215,42 @@ class LlEmitter {
         $this->label($ld);
     }
 
+    # wartość-napis ze stałej tablicy @S (jak literał :Str)
+    func strVal($s) {
+        $i = $this->strSlot($s);
+        $p = $this->r();
+        $this->line($p . " = getelementptr inbounds { i64, i64 }, ptr @S, i64 " . $i);
+        return $this->loadFrom($p);
+    }
+
+    # tryb z: zgodny tag przechodzi inline, promocja int->float i błąd w Z# (zs_ops_chk); tryb c: zv_chk
+    func chkCall($type, $v, $what) {
+        if (!$this->zmode) { return $this->rt("zv_chk", "V", [["V", $v], ["ptr", $this->cstr($type)], ["ptr", $this->cstr($what)]]); }
+        $tags = ["int" => "2", "float" => "3", "string" => "4", "bool" => "1", "array" => "5"];
+        $t = $this->fTag($v);
+        $same = $this->r();
+        $this->line($same . " = icmp eq i64 " . $t . ", " . $tags[$type]);
+        $lok = $this->newLabel("ck");
+        $ls = $this->newLabel("cs");
+        $lj = $this->newLabel("cj");
+        $this->terminate("br i1 " . $same . ", label %" . $lok . ", label %" . $ls);
+        $this->label($lok);
+        $this->terminate("br label %" . $lj);
+        $this->label($ls);
+        $w = $this->vcall("f_zs_ops_chk", [$v, $this->strVal($type), $this->strVal($what)]);
+        $end = $this->newLabel("ce");
+        $this->terminate("br label %" . $end);
+        $this->label($end);
+        $this->terminate("br label %" . $lj);
+        $this->label($lj);
+        $res = $this->r();
+        $this->line($res . " = phi { i64, i64 } [ " . $v . ", %" . $lok . " ], [ " . $w . ", %" . $end . " ]");
+        return $res;
+    }
+
     func chkType($types, $v, $what) {
         if (count($types) === 1 && in_array($types[0], IrTables.SIMPLE_TYPES)) {
-            return $this->rt("zv_chk", "V", [["V", $v], ["ptr", $this->cstr($types[0])], ["ptr", $this->cstr($what)]]);
+            return $this->chkCall($types[0], $v, $what);
         }
         return $v;
     }
@@ -1512,7 +1551,7 @@ class LlEmitter {
             $this->line($r1 . " = insertvalue { i64, i64 } " . $r0 . ", i64 %a" . $i . "y, 1");
             $v = $r1;
             if (count($p[3]) === 1 && in_array($p[3][0], IrTables.SIMPLE_TYPES)) {
-                $v = $this->rt("zv_chk", "V", [["V", $r1], ["ptr", $this->cstr($p[3][0])], ["ptr", $this->cstr("argument $" . $p[2] . " funkcji " . $name)]]);
+                $v = $this->chkCall($p[3][0], $r1, "argument $" . $p[2] . " funkcji " . $name);
             }
             $this->store($p[2], $v);
             $i++;
