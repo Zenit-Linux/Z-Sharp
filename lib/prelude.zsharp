@@ -55,7 +55,7 @@ func portedModules() {
  * `getMessage`/`throw` emitery wołają wprost (b_getmessage/b_throw_v) i pozostają w C, tak samo `zs_sget/zs_sset` (stan statyczny) i `zs_obj_*` poza listą.
 ##
 func lateNames() {
-    return ["typeof", "is_int", "is_float", "is_string", "is_bool", "is_array", "is_null", "is_callable", "count", "strlen", "substr",
+    return ["array_slice", "typeof", "is_int", "is_float", "is_string", "is_bool", "is_array", "is_null", "is_callable", "count", "strlen", "substr",
             "zs_obj_class", "zs_obj_peek", "zs_obj_get", "zs_obj_new", "zs_obj_set", "zs_obj_put", "zs_obj_take", "zs_no_method", "zs_no_class",
             "zs_mkfn", "zs_fn_id", "zs_fn_cap", "zs_getmessage", "zs_throw_v", "zs_sget", "zs_sset", "zs_ops_concat", "zs_ops_text"];
 }
@@ -83,7 +83,7 @@ func extSource() {
  * Służą testom parytetu (tests/rt_ops_parity, tests/rt_rawz_parity); emitery ich jeszcze nie wołają zamiast zv_*/m_Raw_*.
 ##
 func internalNames() {
-    return ["zs_ops_truthy", "zs_ops_f", "zs_ops_num", "zs_ops_isnum", "zs_ops_str_eq", "zs_ops_str_cmp", "zs_ops_key_eq", "zs_ops_at", "zs_ops_ident", "zs_ops_eq", "zs_ops_cmp", "zs_ops_norm_key", "zs_ops_floor", "zs_ops_hash_key", "zs_ops_bad", "zs_ops_ovf", "zs_ops_add", "zs_ops_sub", "zs_ops_imin", "zs_ops_mul", "zs_ops_div", "zs_ops_mod", "zs_ops_pow2", "zs_ops_bitop", "zs_ops_bitnot", "zs_ops_neg", "zs_ops_pow", "zs_ops_band", "zs_ops_bor", "zs_ops_bxor", "zs_ops_shl", "zs_ops_shr", "zs_ops_lt", "zs_ops_gt", "zs_ops_le", "zs_ops_ge", "zs_ops_exc_new", "zs_raw_load16", "zs_raw_load32", "zs_raw_load32s", "zs_raw_store16", "zs_raw_store32", "zs_raw_copy", "zs_raw_fill", "zs_raw_putStr", "zs_raw_getStr", "zs_raw_find", "zs_ops_cat2", "zs_ops_catn", "zs_ops_slice", "zs_ops_bytes", "zs_ops_itoa", "zs_ops_hexdig", "zs_ops_dump_str", "zs_ops_text", "zs_ops_concat", "zs_ops_uncaught"];
+    return ["zs_ops_truthy", "zs_ops_f", "zs_ops_num", "zs_ops_isnum", "zs_ops_str_eq", "zs_ops_str_cmp", "zs_ops_key_eq", "zs_ops_at", "zs_ops_ident", "zs_ops_eq", "zs_ops_cmp", "zs_ops_norm_key", "zs_ops_floor", "zs_ops_hash_key", "zs_ops_bad", "zs_ops_ovf", "zs_ops_add", "zs_ops_sub", "zs_ops_imin", "zs_ops_mul", "zs_ops_div", "zs_ops_mod", "zs_ops_pow2", "zs_ops_bitop", "zs_ops_bitnot", "zs_ops_neg", "zs_ops_pow", "zs_ops_band", "zs_ops_bor", "zs_ops_bxor", "zs_ops_shl", "zs_ops_shr", "zs_ops_lt", "zs_ops_gt", "zs_ops_le", "zs_ops_ge", "zs_ops_exc_new", "zs_raw_load16", "zs_raw_load32", "zs_raw_load32s", "zs_raw_store16", "zs_raw_store32", "zs_raw_copy", "zs_raw_fill", "zs_raw_putStr", "zs_raw_getStr", "zs_raw_find", "zs_ops_cat2", "zs_ops_catn", "zs_ops_slice", "zs_ops_bytes", "zs_ops_itoa", "zs_ops_hexdig", "zs_ops_dump_str", "zs_ops_text", "zs_ops_concat", "zs_ops_uncaught", "zs_ops_chk", "zs_ops_exc_is", "zs_raw_addw", "zs_raw_subw", "zs_raw_mulw", "zs_raw_shru", "zs_raw_divs", "zs_raw_mods", "zs_raw_loadf", "zs_raw_storef"];
 }
 
 ##
@@ -92,7 +92,7 @@ func internalNames() {
 ##
 func opsNames() {
     return ["zs_ops_add", "zs_ops_sub", "zs_ops_mul", "zs_ops_div", "zs_ops_mod", "zs_ops_pow", "zs_ops_band", "zs_ops_bor", "zs_ops_bxor", "zs_ops_shl", "zs_ops_shr",
-            "zs_ops_lt", "zs_ops_gt", "zs_ops_le", "zs_ops_ge", "zs_ops_eq", "zs_ops_ident", "zs_ops_neg", "zs_ops_bitnot", "zs_ops_truthy", "zs_ops_exc_new", "zs_ops_uncaught"];
+            "zs_ops_lt", "zs_ops_gt", "zs_ops_le", "zs_ops_ge", "zs_ops_eq", "zs_ops_ident", "zs_ops_neg", "zs_ops_bitnot", "zs_ops_truthy", "zs_ops_exc_new", "zs_ops_uncaught", "zs_ops_chk", "zs_ops_exc_is"];
 }
 
 func names() {
@@ -163,9 +163,9 @@ func source() {
 ##
 func portedSource() {
     $l = [];
-    $l[] = "func zs_need_arr($v, $fn, $pos) { if (!is_array($v)) { throw new Exception($fn . \": argument \" . $pos . \" musi być tablicą, jest \" . typeof($v)); } return null; }";
-    $l[] = "func zs_need_str($v, $fn, $pos) { if (!is_string($v)) { throw new Exception($fn . \": argument \" . $pos . \" musi być tekstem, jest \" . typeof($v)); } return null; }";
-    $l[] = "func zs_need_int($v, $fn, $pos) { if (!is_int($v)) { throw new Exception($fn . \": argument \" . $pos . \" musi być liczbą całkowitą, jest \" . typeof($v)); } return null; }";
+    $l[] = "func zs_need_arr($v, $fn, $pos) { if (!is_array($v)) { throw new Error($fn . \": argument #\" . $pos . \" powinien być tablicą, jest \" . typeof($v)); } return null; }";
+    $l[] = "func zs_need_str($v, $fn, $pos) { if (!is_string($v)) { throw new Error($fn . \": argument #\" . $pos . \" powinien być tekstem, jest \" . typeof($v)); } return null; }";
+    $l[] = "func zs_need_int($v, $fn, $pos) { if (!is_int($v)) { throw new Error($fn . \": argument #\" . $pos . \" powinien być liczbą całkowitą, jest \" . typeof($v)); } return null; }";
     $l[] = "func in_array($n, $a) { zs_need_arr($a, \"in_array\", 2); foreach ($a as $v) { if ($v === $n) { return true; } } return false; }";
     $l[] = "func keys($a) { zs_need_arr($a, \"keys\", 1); $o = []; foreach ($a as $k => $v) { $o[] = $k; } return $o; }";
     $l[] = "func values($a) { zs_need_arr($a, \"values\", 1); $o = []; foreach ($a as $v) { $o[] = $v; } return $o; }";
@@ -174,7 +174,7 @@ func portedSource() {
     $l[] = "func array_reverse_list($a) { $o = []; for ($i = count($a) - 1; $i >= 0; $i--) { $o[] = $a[$i]; } return $o; }";
     $l[] = "func to_hex($v) { zs_need_int($v, \"to_hex\", 1); $d = \"0123456789abcdef\"; $o = \"\"; $on = false; for ($i = 15; $i >= 0; $i--) { $x = ($v >> ($i * 4)) & 15; if ($x !== 0 || $on) { $o .= substr($d, $x, 1); $on = true; } } return $on ? $o : \"0\"; }";
     # klasyfikacja po pierwszym bajcie (jak first_is w C): -1 dla pustego tekstu; bajty >= 0x80 (początek znaku wielobajtowego) mają kod >= 128
-    $l[] = "func zs_first($v, $fn) { zs_need_str($v, $fn, 1); if ($v === \"\") { return -1; } return ord(substr($v, 0, 1)); }";
+    $l[] = "func zs_first($v, $fn) { zs_need_str($v, $fn, 1); if ($v === \"\") { return -1; } $c = Raw.load8(Raw.payload($v) + 8); if ($c < 128) { return $c; } return ord(substr($v, 0, 1)); }";
     $l[] = "func is_digit($v) { $c = zs_first($v, \"is_digit\"); return $c >= 48 && $c <= 57; }";
     $l[] = "func is_alpha($v) { $c = zs_first($v, \"is_alpha\"); return ($c >= 65 && $c <= 90) || ($c >= 97 && $c <= 122) || $c === 95 || $c >= 128; }";
     $l[] = "func is_alnum($v) { $c = zs_first($v, \"is_alnum\"); return ($c >= 48 && $c <= 57) || ($c >= 65 && $c <= 90) || ($c >= 97 && $c <= 122) || $c === 95 || $c >= 128; }";
@@ -185,8 +185,8 @@ func portedSource() {
     $l[] = "func zs_pad($s, $n, $p, $left, $fn) { zs_need_str($s, $fn, 1); zs_need_int($n, $fn, 2); $w = $n < 0 ? 0 : $n; $pc = \" \"; if (is_string($p) && $p !== \"\") { $pcs = chars($p); $pc = $pcs[0]; } $len = count(chars($s)); if ($len >= $w) { return $s; } $fill = repeat($pc, $w - $len); return $left ? $fill . $s : $s . $fill; }";
     $l[] = "func pad_left($s, $n, $p = null) { return zs_pad($s, $n, $p, true, \"pad_left\"); }";
     $l[] = "func pad_right($s, $n, $p = null) { return zs_pad($s, $n, $p, false, \"pad_right\"); }";
-    $l[] = "func contains($a, $b) { return index_of($a, $b) >= 0; }";
-    $l[] = "func starts_with($a, $b) { zs_need_str($a, \"starts_with\", 1); zs_need_str($b, \"starts_with\", 2); $n = strlen($b); if ($n > strlen($a)) { return false; } $p = substr($a, 0, $n); return strlen($p) === $n && $p === $b; }";
-    $l[] = "func ends_with($a, $b) { zs_need_str($a, \"ends_with\", 1); zs_need_str($b, \"ends_with\", 2); $la = strlen($a); $n = strlen($b); if ($n > $la) { return false; } $p = substr($a, $la - $n); return strlen($p) === $n && $p === $b; }";
+    $l[] = "func contains($a, $b) { zs_need_str($a, \"contains\", 1); zs_need_str($b, \"contains\", 2); return index_of($a, $b) >= 0; }";
+    $l[] = "func starts_with($a, $b) { zs_need_str($a, \"starts_with\", 1); zs_need_str($b, \"starts_with\", 2); $la = Raw.load64(Raw.payload($a)); $n = Raw.load64(Raw.payload($b)); if ($n > $la) { return false; } return zs_mem_eq(Raw.payload($a) + 8 + 0, Raw.payload($b) + 8, $n); }";
+    $l[] = "func ends_with($a, $b) { zs_need_str($a, \"ends_with\", 1); zs_need_str($b, \"ends_with\", 2); $la = Raw.load64(Raw.payload($a)); $n = Raw.load64(Raw.payload($b)); if ($n > $la) { return false; } return zs_mem_eq(Raw.payload($a) + 8 + $la - $n, Raw.payload($b) + 8, $n); }";
     return join($l, " ");
 }
