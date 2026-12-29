@@ -1,0 +1,36 @@
+start
+Nieobsłużony wyjątek Error: przepełnienie liczby całkowitej (linia 6)
+rc=1
+start
+Nieobsłużony wyjątek Error: przepełnienie liczby całkowitej (linia 6)
+rc=1
+start
+Nieobsłużony wyjątek Error: dzielenie przez zero (linia 6)
+rc=1
+start
+Nieobsłużony wyjątek Error: modulo przez zero (linia 6)
+rc=1
+start
+Nieobsłużony wyjątek Error: operacja Add niedostępna dla int i string (linia 6)
+rc=1
+start
+Nieobsłużony wyjątek Error: nie można porównać int z string (linia 6)
+rc=1
+start
+Nieobsłużony wyjątek Error: operator jednoargumentowy Neg niedostępny dla string (linia 6)
+rc=1
+start
+Nieobsłużony wyjątek Error: operacja Pow niedostępna dla int i string (linia 6)
+rc=1
+start
+Nieobsłużony wyjątek Error: operacja Sub niedostępna dla array i int (linia 6)
+rc=1
+start
+Nieobsłużony wyjątek Error: operacja Shl niedostępna dla int i array (linia 6)
+rc=1
+start
+Nieobsłużony wyjątek Error: operator jednoargumentowy BitNot niedostępny dla float (linia 6)
+rc=1
+start
+Nieobsłużony wyjątek Error: operacja BitAnd niedostępna dla int i float (linia 6)
+rc=1
